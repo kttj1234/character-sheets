@@ -3,6 +3,8 @@
 'use strict';
 
 var SPELLMAP = {"0": ["Spells 1014", "Spells 1016", "Spells 1017", "Spells 1018", "Spells 1019", "Spells 1020", "Spells 1021", "Spells 1022"], "1": ["Spells 1015", "Spells 1023", "Spells 1024", "Spells 1025", "Spells 1026", "Spells 1027", "Spells 1028", "Spells 1029", "Spells 1030", "Spells 1031", "Spells 1032", "Spells 1033"], "2": ["Spells 1046", "Spells 1034", "Spells 1035", "Spells 1036", "Spells 1037", "Spells 1038", "Spells 1039", "Spells 1040", "Spells 1041", "Spells 1042", "Spells 1043", "Spells 1044", "Spells 1045"], "3": ["Spells 1048", "Spells 1047", "Spells 1049", "Spells 1050", "Spells 1051", "Spells 1052", "Spells 1053", "Spells 1054", "Spells 1055", "Spells 1056", "Spells 1057", "Spells 1058", "Spells 1059"], "4": ["Spells 1061", "Spells 1060", "Spells 1062", "Spells 1063", "Spells 1064", "Spells 1065", "Spells 1066", "Spells 1067", "Spells 1068", "Spells 1069", "Spells 1070", "Spells 1071", "Spells 1072"], "5": ["Spells 1074", "Spells 1073", "Spells 1075", "Spells 1076", "Spells 1077", "Spells 1078", "Spells 1079", "Spells 1080", "Spells 1081"], "6": ["Spells 1083", "Spells 1082", "Spells 1084", "Spells 1085", "Spells 1086", "Spells 1087", "Spells 1088", "Spells 1089", "Spells 1090"], "7": ["Spells 1092", "Spells 1091", "Spells 1093", "Spells 1094", "Spells 1095", "Spells 1096", "Spells 1097", "Spells 1098", "Spells 1099"], "8": ["Spells 10101", "Spells 10100", "Spells 10102", "Spells 10103", "Spells 10104", "Spells 10105", "Spells 10106"], "9": ["Spells 10108", "Spells 10107", "Spells 10109", "Spells 101010", "Spells 101011", "Spells 101012", "Spells 101013"]};
+/* prepared-spell checkbox for each spell line, same order as SPELLMAP */
+var BOXMAP = {"1": ["Check Box 251", "Check Box 309", "Check Box 3010", "Check Box 3011", "Check Box 3012", "Check Box 3013", "Check Box 3014", "Check Box 3015", "Check Box 3016", "Check Box 3017", "Check Box 3018", "Check Box 3019"], "2": ["Check Box 313", "Check Box 310", "Check Box 3020", "Check Box 3021", "Check Box 3022", "Check Box 3023", "Check Box 3024", "Check Box 3025", "Check Box 3026", "Check Box 3027", "Check Box 3028", "Check Box 3029", "Check Box 3030"], "3": ["Check Box 315", "Check Box 314", "Check Box 3031", "Check Box 3032", "Check Box 3033", "Check Box 3034", "Check Box 3035", "Check Box 3036", "Check Box 3037", "Check Box 3038", "Check Box 3039", "Check Box 3040", "Check Box 3041"], "4": ["Check Box 317", "Check Box 316", "Check Box 3042", "Check Box 3043", "Check Box 3044", "Check Box 3045", "Check Box 3046", "Check Box 3047", "Check Box 3048", "Check Box 3049", "Check Box 3050", "Check Box 3051", "Check Box 3052"], "5": ["Check Box 319", "Check Box 318", "Check Box 3053", "Check Box 3054", "Check Box 3055", "Check Box 3056", "Check Box 3057", "Check Box 3058", "Check Box 3059"], "6": ["Check Box 321", "Check Box 320", "Check Box 3060", "Check Box 3061", "Check Box 3062", "Check Box 3063", "Check Box 3064", "Check Box 3065", "Check Box 3066"], "7": ["Check Box 323", "Check Box 322", "Check Box 3067", "Check Box 3068", "Check Box 3069", "Check Box 3070", "Check Box 3071", "Check Box 3072", "Check Box 3073"], "8": ["Check Box 325", "Check Box 324", "Check Box 3074", "Check Box 3075", "Check Box 3076", "Check Box 3077", "Check Box 3078"], "9": ["Check Box 327", "Check Box 326", "Check Box 3079", "Check Box 3080", "Check Box 3081", "Check Box 3082", "Check Box 3083"]};
 
 var AB = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 var SKILL_KEYS = ['acrobatics','animal_handling','arcana','athletics','deception','history','insight','intimidation','investigation','medicine','nature','perception','performance','persuasion','religion','sleight_of_hand','stealth','survival'];
@@ -21,7 +23,7 @@ var CHAR_TEXT = {
   personality: 'PersonalityTraits', ideals: 'Ideals', bonds: 'Bonds', flaws: 'Flaws', features: 'Features and Traits',
   /* page 2 */
   age: 'Age', height: 'Height', weight: 'Weight', eyes: 'Eyes', skin: 'Skin', hair: 'Hair',
-  allies: 'Allies', backstory: 'Backstory', additional_features: 'Feat+Traits', treasure: 'Treasure',
+  allies: 'Allies', faction_name: 'FactionName', backstory: 'Backstory', additional_features: 'Feat+Traits', treasure: 'Treasure',
   /* page 3 */
   spell_class: 'Spellcasting Class 2', spell_ability: 'SpellcastingAbility 2', spell_dc: 'SpellSaveDC 2', spell_attack: 'SpellAtkBonus 2'
 };
@@ -122,6 +124,14 @@ function fillTemplate(PDFLib, pdf, helv, helvB, specs) {
       text = text.split(' ')[0];
     }
     var font = t.bold ? helvB : helv;
+    if (t.truncate && !multi) {
+      /* single-line spell lines: shrink first, and as a last resort cut with "..." (never spill outside the line) */
+      var avail = rect.width - 6;
+      if (font.widthOfTextAtSize(text, 5) > avail) {
+        while (text.length > 1 && font.widthOfTextAtSize(text + '...', 5) > avail) text = text.slice(0, -1);
+        text = text.replace(/\s+$/, '') + '...';
+      }
+    }
     var size = multi ? fitMulti(text, font, rect.width, rect.height, t.max || 11, 4) : fitSingle(text, font, rect.width, rect.height, t.max || 12, 4);
     tf.setText(text);
     tf.setFontSize(size);
@@ -138,15 +148,23 @@ function fillTemplate(PDFLib, pdf, helv, helvB, specs) {
   return { form: form, missing: missing };
 }
 
-function lineFields(map, value, level) {
-  var fields = SPELLMAP[level], lines = String(value || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
-  var texts = [];
-  if (lines.length > fields.length) {
-    var head = lines.slice(0, fields.length - 1), tail = lines.slice(fields.length - 1).join('; ');
-    lines = head.concat([tail]);
+/* spell list -> one PDF line per row (row N = line N, so prepared flags stay aligned); extra rows are merged into the last line */
+function lineFields(d, level, listKey, texts, checks) {
+  var fields = SPELLMAP[level], boxes = BOXMAP[level];
+  var raw = d[listKey];
+  var rows = raw == null || raw === '' ? [] : String(raw).split(/\r?\n/);
+  for (var i = 0; i < fields.length && i < rows.length; i++) {
+    var text = rows[i].trim();
+    if (i === fields.length - 1 && rows.length > fields.length) {
+      text = rows.slice(i).map(function (r) { return r.trim(); }).filter(Boolean).join('; ');
+    }
+    if (text) texts.push({ field: fields[i], value: text, max: 9, truncate: true });
+    if (boxes) {
+      var on = false;
+      for (var k = i; k < rows.length && (i < fields.length - 1 ? k === i : true); k++) on = on || !!d[listKey + '_prep_' + (k + 1)];
+      if (on && text) checks.push({ field: boxes[i], on: true });
+    }
   }
-  lines.forEach(function (l, idx) { texts.push({ field: fields[idx], value: l, max: 9 }); });
-  return texts;
 }
 
 function buildCharacterSpecs(d) {
@@ -182,9 +200,9 @@ function buildCharacterSpecs(d) {
     return extra.concat(specs.extraNotes, d.attacks_notes ? [d.attacks_notes] : []).join('\n');
   } });
   /* spells */
-  texts.push.apply(texts, lineFields(null, d.cantrips, '0'));
+  lineFields(d, '0', 'cantrips', texts, checks);
   for (var L = 1; L <= 9; L++) {
-    texts.push.apply(texts, lineFields(null, d['spells_' + L], String(L)));
+    lineFields(d, String(L), 'spells_' + L, texts, checks);
     texts.push({ field: SLOT_FIELDS[L - 1][0], value: d['slots_' + L + '_total'], max: 11 });
     texts.push({ field: SLOT_FIELDS[L - 1][1], value: d['slots_' + L + '_expended'], max: 11 });
   }

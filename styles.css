@@ -139,3 +139,14 @@ input[type=checkbox]:checked::after{content:'';position:absolute;left:9px;top:4p
 .mbox h2{font-size:20px}
 .mmsg{margin:0;color:var(--muted);font-size:15px;word-break:break-word}
 .linkbtn{display:flex;align-items:center;justify-content:center;text-decoration:none}
+
+/* spell rows */
+.sprows{margin-top:6px}
+.sprow{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.sprow .spname{flex:1;min-width:0}
+.sprm{flex:0 0 44px;min-height:46px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--err);font-size:24px;line-height:1;cursor:pointer;padding:0}
+.sphd{display:flex;gap:10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:0 0 4px 2px}
+.sphd span:first-child{flex:0 0 52px}
+.spadd{width:100%;margin-top:2px}
+.spadd:disabled{opacity:.5}
+.tab{padding:0 6px !important}

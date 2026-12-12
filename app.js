@@ -15,6 +15,8 @@ var SKILLS = [
   ['stealth','Stealth','DEX'],['survival','Survival','WIS']
 ];
 var LEVELS = [1,2,3,4,5,6,7,8,9];
+// number of spell lines on the official 2014 sheet (cantrips = key 0)
+var SPELL_MAX = { 0: 8, 1: 12, 2: 13, 3: 13, 4: 13, 5: 9, 6: 9, 7: 9, 8: 7, 9: 7 };
 
 // item kinds: text | num | snum (signed: shows +/- button) | area | abilities | saves | skills | death | attacks | coins | slots
 function T(k, l, o) { return Object.assign({ t: 'text', k: k, l: l }, o || {}); }
@@ -68,24 +70,27 @@ var TYPES = {
           A('personality', 'Personality traits', 3), A('ideals', 'Ideals', 3), A('bonds', 'Bonds', 3), A('flaws', 'Flaws', 3)
         ]},
         { title: 'Features & traits', open: true, items: [A('features', 'Features & traits', 8)] },
+      ]},
+      { id: 'page2', title: 'Page 2', blocks: [
         { title: 'Appearance', open: true, items: [
           T('age', 'Age'), T('height', 'Height'), T('weight', 'Weight'),
           T('eyes', 'Eyes'), T('skin', 'Skin'), T('hair', 'Hair'),
           A('appearance', 'Character appearance', 3)
         ]},
         { title: 'Story', open: true, items: [
+          T('faction_name', 'Faction / organization name', { w: 'full' }),
           A('allies', 'Allies & organizations', 4), A('backstory', 'Character backstory', 6),
           A('additional_features', 'Additional features & traits', 4), A('treasure', 'Treasure', 3)
         ]}
       ]},
-      { id: 'spells', title: 'Spells', blocks: [
+      { id: 'spells', title: 'Page 3', blocks: [
         { title: 'Spellcasting', open: true, items: [
           T('spell_class', 'Spellcasting class'), T('spell_ability', 'Spellcasting ability'),
           N('spell_dc', 'Spell save DC'), S('spell_attack', 'Spell attack bonus')
         ]},
-        { title: 'Cantrips', open: true, items: [A('cantrips', 'Cantrips', 4)] }
+        { title: 'Cantrips (up to 8)', open: true, items: [{ t: 'spellrows', k: 'cantrips', n: 0, prep: false, w: 'full' }] }
       ].concat(LEVELS.map(function (n) {
-        return { title: 'Level ' + n + ' spells', open: n === 1, items: [{ t: 'slots', n: n, w: 'full' }, A('spells_' + n, 'Spells', 4)] };
+        return { title: 'Level ' + n + ' spells (up to ' + SPELL_MAX[n] + ')', open: n === 1, items: [{ t: 'slots', n: n, w: 'full' }, { t: 'spellrows', k: 'spells_' + n, n: n, prep: true, w: 'full' }] };
       })) }
     ]
   },
@@ -318,6 +323,54 @@ function slots(sheet, n) {
     el('label', {}, [el('span', { class: 'lbl', text: 'Slots expended' }), textInput(sheet, 'slots_' + n + '_expended', 'num', 'Level ' + n + ' slots expended')])
   ]);
 }
+/* A spell list as rows: [prepared checkbox] [spell name] [remove]. Stored as sheet.data[k] = names joined by newlines,
+   and sheet.data[k + '_prep_' + row] = true for prepared rows (row is 1-based). Old textarea data loads as rows unchanged. */
+function spellRows(sheet, it) {
+  var d = sheet.data, k = it.k, max = SPELL_MAX[it.n];
+  var rows = d[k] == null || d[k] === '' ? [] : String(d[k]).split(/\r?\n/);
+  var box = el('div', { class: 'sprows' });
+  var addBtn;
+  function commit() { d[k] = rows.join('\n'); touch(sheet); }
+  function prepKey(i) { return k + '_prep_' + (i + 1); }
+  function addRow(at) {
+    if (rows.length >= max) return;
+    // shift prepared flags of the rows after the insertion point
+    for (var i = rows.length - 1; i >= at; i--) { if (d[prepKey(i)]) d[prepKey(i + 1)] = true; else delete d[prepKey(i + 1)]; }
+    delete d[prepKey(at)];
+    rows.splice(at, 0, '');
+    commit(); render(at);
+  }
+  function removeRow(at) {
+    for (var i = at; i < rows.length - 1; i++) { if (d[prepKey(i + 1)]) d[prepKey(i)] = true; else delete d[prepKey(i)]; }
+    delete d[prepKey(rows.length - 1)];
+    rows.splice(at, 1);
+    commit(); render();
+  }
+  function render(focusAt) {
+    box.replaceChildren();
+    rows.forEach(function (text, i) {
+      var inp = el('input', { type: 'text', class: 'spname', inputmode: 'text', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'sentences', spellcheck: 'false', enterkeyhint: 'next', 'aria-label': (it.n ? 'Level ' + it.n + ' spell ' : 'Cantrip ') + (i + 1) });
+      inp.value = text;
+      inp.addEventListener('input', function () { rows[i] = inp.value; commit(); });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (rows.length < max) addRow(i + 1); else inp.blur(); } });
+      var kids = [];
+      if (it.prep) {
+        var c = el('input', { type: 'checkbox', 'aria-label': 'Prepared: ' + (it.n ? 'level ' + it.n + ' spell ' : '') + (i + 1) });
+        c.checked = !!d[prepKey(i)];
+        c.addEventListener('change', function () { if (c.checked) d[prepKey(i)] = true; else delete d[prepKey(i)]; touch(sheet); });
+        kids.push(c);
+      }
+      kids.push(inp, el('button', { type: 'button', class: 'sprm', 'aria-label': 'Remove ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: '×', onclick: function () { removeRow(i); } }));
+      box.append(el('div', { class: 'sprow' }, kids));
+      if (focusAt === i) setTimeout(function () { inp.focus(); }, 0);
+    });
+    addBtn = el('button', { type: 'button', class: 'btn alt small spadd', text: rows.length >= max ? 'Sheet is full (' + max + ' lines)' : '+ Add ' + (it.n ? 'spell' : 'cantrip') + ' (' + rows.length + '/' + max + ')', disabled: rows.length >= max, onclick: function () { addRow(rows.length); } });
+    if (it.prep && rows.length) box.prepend(el('div', { class: 'sphd' }, [el('span', { text: 'Prepared' }), el('span', { text: 'Spell' })]));
+    box.append(addBtn);
+  }
+  render();
+  return box;
+}
 function renderItem(sheet, it) {
   switch (it.t) {
     case 'abilities': return abilities(sheet);
@@ -327,6 +380,7 @@ function renderItem(sheet, it) {
     case 'attacks': return attacks(sheet, it.n);
     case 'coins': return coins(sheet);
     case 'slots': return slots(sheet, it.n);
+    case 'spellrows': return spellRows(sheet, it);
     default: return field(sheet, it);
   }
 }
