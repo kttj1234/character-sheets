@@ -1,0 +1,262 @@
+/* Print / PDF: fills the official-style blank PDFs with a sheet's values (client side, pdf-lib). */
+(function () {
+'use strict';
+
+var SPELLMAP = {"0": ["Spells 1014", "Spells 1016", "Spells 1017", "Spells 1018", "Spells 1019", "Spells 1020", "Spells 1021", "Spells 1022"], "1": ["Spells 1015", "Spells 1023", "Spells 1024", "Spells 1025", "Spells 1026", "Spells 1027", "Spells 1028", "Spells 1029", "Spells 1030", "Spells 1031", "Spells 1032", "Spells 1033"], "2": ["Spells 1046", "Spells 1034", "Spells 1035", "Spells 1036", "Spells 1037", "Spells 1038", "Spells 1039", "Spells 1040", "Spells 1041", "Spells 1042", "Spells 1043", "Spells 1044", "Spells 1045"], "3": ["Spells 1048", "Spells 1047", "Spells 1049", "Spells 1050", "Spells 1051", "Spells 1052", "Spells 1053", "Spells 1054", "Spells 1055", "Spells 1056", "Spells 1057", "Spells 1058", "Spells 1059"], "4": ["Spells 1061", "Spells 1060", "Spells 1062", "Spells 1063", "Spells 1064", "Spells 1065", "Spells 1066", "Spells 1067", "Spells 1068", "Spells 1069", "Spells 1070", "Spells 1071", "Spells 1072"], "5": ["Spells 1074", "Spells 1073", "Spells 1075", "Spells 1076", "Spells 1077", "Spells 1078", "Spells 1079", "Spells 1080", "Spells 1081"], "6": ["Spells 1083", "Spells 1082", "Spells 1084", "Spells 1085", "Spells 1086", "Spells 1087", "Spells 1088", "Spells 1089", "Spells 1090"], "7": ["Spells 1092", "Spells 1091", "Spells 1093", "Spells 1094", "Spells 1095", "Spells 1096", "Spells 1097", "Spells 1098", "Spells 1099"], "8": ["Spells 10101", "Spells 10100", "Spells 10102", "Spells 10103", "Spells 10104", "Spells 10105", "Spells 10106"], "9": ["Spells 10108", "Spells 10107", "Spells 10109", "Spells 101010", "Spells 101011", "Spells 101012", "Spells 101013"]};
+
+var AB = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+var SKILL_KEYS = ['acrobatics','animal_handling','arcana','athletics','deception','history','insight','intimidation','investigation','medicine','nature','perception','performance','persuasion','religion','sleight_of_hand','stealth','survival'];
+var SKILL_FIELDS = ['Acrobatics','Animal','Arcana','Athletics','Deception','History','Insight','Intimidation','Investigation','Medicine','Nature','Perception','Performance','Persuasion','Religion','SleightofHand','Stealth','Survival'];
+var SAVE_FIELDS = ['ST Strength','ST Dexterity','ST Constitution','ST Intelligence','ST Wisdom','ST Charisma'];
+var SAVE_BOXES = ['Check Box 11','Check Box 18','Check Box 19','Check Box 20','Check Box 21','Check Box 22'];
+var MOD_FIELDS = ['STRmod','DEXmod','CONmod','INTmod','WISmod','CHamod'];
+
+/* ---- character sheet: app key -> official PDF field name ---- */
+var CHAR_TEXT = {
+  name: 'CharacterName', class_level: 'ClassLevel', background: 'Background', player: 'PlayerName', race: 'Race',
+  alignment: 'Alignment', xp: 'XP', inspiration: 'Inspiration', prof_bonus: 'ProfBonus', passive_perception: 'Passive',
+  ac: 'AC', initiative: 'Initiative', speed: 'Speed', hp_max: 'HPMax', hp_current: 'HPCurrent', hp_temp: 'HPTemp',
+  hd_total: 'HDTotal', hd_current: 'HD',
+  cp: 'CP', sp: 'SP', ep: 'EP', gp: 'GP', pp: 'PP', equipment: 'Equipment', proficiencies: 'ProficienciesLang',
+  personality: 'PersonalityTraits', ideals: 'Ideals', bonds: 'Bonds', flaws: 'Flaws', features: 'Features and Traits',
+  /* page 2 */
+  age: 'Age', height: 'Height', weight: 'Weight', eyes: 'Eyes', skin: 'Skin', hair: 'Hair',
+  allies: 'Allies', backstory: 'Backstory', additional_features: 'Feat+Traits', treasure: 'Treasure',
+  /* page 3 */
+  spell_class: 'Spellcasting Class 2', spell_ability: 'SpellcastingAbility 2', spell_dc: 'SpellSaveDC 2', spell_attack: 'SpellAtkBonus 2'
+};
+var CHAR_PAGE2_NAME = 'CharacterName 2';
+var ATTACK_ROWS = [['Wpn Name', 'Wpn1 AtkBonus', 'Wpn1 Damage'], ['Wpn Name 2', 'Wpn2 AtkBonus', 'Wpn2 Damage'], ['Wpn Name 3', 'Wpn3 AtkBonus', 'Wpn3 Damage']];
+var DEATH_BOXES = { s: ['Check Box 12', 'Check Box 13', 'Check Box 14'], f: ['Check Box 15', 'Check Box 16', 'Check Box 17'] };
+var SKILL_BOXES = []; for (var i = 23; i <= 40; i++) SKILL_BOXES.push('Check Box ' + i);
+var SLOT_FIELDS = []; for (var n = 19; n <= 27; n++) SLOT_FIELDS.push(['SlotsTotal ' + n, 'SlotsRemaining ' + n]);
+var APPEARANCE_BOX = [36, 443, 199, 661]; /* the "character image" frame on page 2: appearance text goes here */
+
+/* ---- familiar sheet ---- */
+var FAM_TEXT = {
+  name: 'CharacterName', subtitle: 'Subtitle', ac: 'ArmorClass', hp: 'HitPoints', hp_formula: 'HitPointsFormula', speed: 'Speed',
+  initiative: 'Initiative', type: 'Type', origin: 'Origin', skills: 'Skills', senses: 'Senses', languages: 'Languages',
+  challenge: 'Challenge', trait: 'Trait', actions: 'Actions', bond: 'FamiliarBond', notes: 'Notes'
+};
+var FAM_BOLD = { CharacterName: 1, Subtitle: 1, ArmorClass: 1, HitPoints: 1, Speed: 1, Initiative: 1, STR_mod: 1, DEX_mod: 1, CON_mod: 1, INT_mod: 1, WIS_mod: 1, CHA_mod: 1,
+  STR_score: 1, DEX_score: 1, CON_score: 1, INT_score: 1, WIS_score: 1, CHA_score: 1, Challenge: 1 };
+
+function norm(s) { return String(s).replace(/\s+/g, ' ').trim(); }
+
+/* ---- text helpers ---- */
+function makeClean(font) {
+  var cs = {};
+  try { font.getCharacterSet().forEach(function (c) { cs[c] = 1; }); } catch (e) { cs = null; }
+  return function (text, multiline) {
+    var s = String(text == null ? '' : text).replace(/\r\n?/g, '\n').replace(/\t/g, ' ');
+    if (!multiline) s = s.replace(/\s*\n\s*/g, ' / ');
+    var out = '';
+    for (var k = 0; k < s.length;) {
+      var cp = s.codePointAt(k), ch = String.fromCodePoint(cp);
+      k += ch.length;
+      if (ch === '\n') { out += ch; continue; }
+      if (!cs || cs[cp]) { out += ch; continue; }
+      var base = ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (base && base !== ch && (!cs || cs[base.codePointAt(0)])) out += base;
+      else if (ch === '\u2192') out += '->';
+      else if (ch === '\u2713' || ch === '\u2714') out += 'x';
+      else out += '?';
+    }
+    return out;
+  };
+}
+function wrap(text, font, size, maxW) {
+  var lines = [];
+  var paras = text.split('\n');
+  for (var p = 0; p < paras.length; p++) {
+    var words = paras[p].split(' '), cur = '';
+    for (var w = 0; w < words.length; w++) {
+      var word = words[w];
+      if (font.widthOfTextAtSize(word, size) > maxW) return null; /* single word wider than the box: needs a smaller size */
+      var test = cur ? cur + ' ' + word : word;
+      if (cur && font.widthOfTextAtSize(test, size) > maxW) { lines.push(cur); cur = word; } else cur = test;
+    }
+    lines.push(cur);
+  }
+  return lines;
+}
+function fitMulti(text, font, w, h, max, min) {
+  var inset = 4;
+  for (var s = max; s >= min; s -= 0.25) {
+    var lines = wrap(text, font, s, w - inset * 2);
+    if (lines && lines.length * font.heightAtSize(s) * 1.22 <= h - inset - 2) return s;
+  }
+  return min;
+}
+function fitSingle(text, font, w, h, max, min) {
+  var cap = Math.min(max, Math.max(min, h - 3));
+  for (var s = cap; s >= min; s -= 0.25) {
+    if (font.widthOfTextAtSize(text, s) <= w - 5) return s;
+  }
+  return min;
+}
+
+/* ---- filling ---- */
+function fillTemplate(PDFLib, pdf, helv, helvB, specs) {
+  var form = pdf.getForm();
+  var byNorm = {};
+  form.getFields().forEach(function (f) { byNorm[norm(f.getName())] = f.getName(); });
+  var clean = makeClean(helv);
+  var missing = [];
+  function actual(name) { var a = byNorm[norm(name)]; if (!a) missing.push(name); return a; }
+  specs.texts.forEach(function (t) {
+    var val = typeof t.value === 'function' ? t.value() : t.value;
+    var a = actual(t.field); if (!a || val == null || String(val) === '') return;
+    t.value = val;
+    var tf = form.getTextField(a);
+    var da = tf.acroField.getDefaultAppearance();
+    /* normalise the field's default appearance to "/Helv 0 Tf" (keeping any text colour) so pdf-lib can set the size */
+    tf.acroField.setDefaultAppearance(da ? (/\/\S+\s+[\d.]+\s+Tf/.test(da) ? da.replace(/\/\S+\s+[\d.]+\s+Tf/, '/Helv 0 Tf') : '/Helv 0 Tf ' + da) : '/Helv 0 Tf 0 g');
+    var rect = tf.acroField.getWidgets()[0].getRectangle();
+    var multi = tf.isMultiline();
+    var text = clean(t.value, multi);
+    if (!text.trim()) return;
+    if (t.tight && !multi && helv.widthOfTextAtSize(text, 6.5) > rect.width - 5) {
+      /* too long for a tiny box (e.g. "12 (15 with Mage Armor)"): box gets the first word, the full text goes to the notes box */
+      specs.extraNotes.push(t.tight + ': ' + text);
+      text = text.split(' ')[0];
+    }
+    var font = t.bold ? helvB : helv;
+    var size = multi ? fitMulti(text, font, rect.width, rect.height, t.max || 11, 4) : fitSingle(text, font, rect.width, rect.height, t.max || 12, 4);
+    tf.setText(text);
+    tf.setFontSize(size);
+    t.font = font;
+  });
+  specs.checks.forEach(function (c) {
+    var a = actual(c.field); if (!a || !c.on) return;
+    form.getCheckBox(a).check();
+  });
+  form.updateFieldAppearances(helv);
+  specs.texts.forEach(function (t) {
+    if (t.bold && t.font) { var a = byNorm[norm(t.field)]; if (a && t.value != null && String(t.value) !== '') form.getTextField(a).updateAppearances(helvB); }
+  });
+  return { form: form, missing: missing };
+}
+
+function lineFields(map, value, level) {
+  var fields = SPELLMAP[level], lines = String(value || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+  var texts = [];
+  if (lines.length > fields.length) {
+    var head = lines.slice(0, fields.length - 1), tail = lines.slice(fields.length - 1).join('; ');
+    lines = head.concat([tail]);
+  }
+  lines.forEach(function (l, idx) { texts.push({ field: fields[idx], value: l, max: 9 }); });
+  return texts;
+}
+
+function buildCharacterSpecs(d) {
+  var texts = [], checks = [];
+  var TIGHT = { ac: 'AC', initiative: 'Initiative', speed: 'Speed', prof_bonus: 'Proficiency bonus', inspiration: 'Inspiration', passive_perception: 'Passive Perception', hp_max: 'HP max', hp_current: 'Current HP', hp_temp: 'Temp HP', hd_total: 'Hit dice total', hd_current: 'Hit dice' };
+  var specs = { texts: texts, checks: checks, extraNotes: [] };
+  Object.keys(CHAR_TEXT).forEach(function (k) { texts.push({ field: CHAR_TEXT[k], value: d[k], tight: TIGHT[k], max: /^(equipment|proficiencies|features|personality|ideals|bonds|flaws|allies|backstory|additional_features|treasure)$/.test(k) ? 10 : 12 }); });
+  texts.push({ field: CHAR_PAGE2_NAME, value: d.name });
+  AB.forEach(function (a, i) {
+    texts.push({ field: a.toUpperCase(), value: d[a], max: 18, tight: a.toUpperCase() + ' score' });
+    texts.push({ field: MOD_FIELDS[i], value: d[a + '_mod'] });
+    texts.push({ field: SAVE_FIELDS[i], value: d['save_' + a + '_v'], max: 8 });
+    checks.push({ field: SAVE_BOXES[i], on: !!d['save_' + a + '_p'] });
+  });
+  SKILL_KEYS.forEach(function (k, i) {
+    texts.push({ field: SKILL_FIELDS[i], value: d['skill_' + k + '_v'], max: 8 });
+    checks.push({ field: SKILL_BOXES[i], on: !!d['skill_' + k + '_p'] });
+  });
+  ['s', 'f'].forEach(function (x) { for (var j = 1; j <= 3; j++) checks.push({ field: DEATH_BOXES[x][j - 1], on: !!d['death_' + x + j] }); });
+  /* attacks: rows 1-3 into the official rows; rows 4-6 + notes into the Attacks & Spellcasting box */
+  var extra = [];
+  for (var r = 1; r <= 6; r++) {
+    var nm = d['attack_' + r + '_name'] || '', bn = d['attack_' + r + '_bonus'] || '', dm = d['attack_' + r + '_damage'] || '';
+    if (r <= 3) {
+      texts.push({ field: ATTACK_ROWS[r - 1][0], value: nm, max: 9 });
+      texts.push({ field: ATTACK_ROWS[r - 1][1], value: bn, max: 9 });
+      texts.push({ field: ATTACK_ROWS[r - 1][2], value: dm, max: 9 });
+    } else if (nm || bn || dm) {
+      extra.push([nm, bn && (bn + ' to hit'), dm].filter(Boolean).join(', '));
+    }
+  }
+  texts.push({ field: 'AttacksSpellcasting', max: 10, value: function () {
+    return extra.concat(specs.extraNotes, d.attacks_notes ? [d.attacks_notes] : []).join('\n');
+  } });
+  /* spells */
+  texts.push.apply(texts, lineFields(null, d.cantrips, '0'));
+  for (var L = 1; L <= 9; L++) {
+    texts.push.apply(texts, lineFields(null, d['spells_' + L], String(L)));
+    texts.push({ field: SLOT_FIELDS[L - 1][0], value: d['slots_' + L + '_total'], max: 11 });
+    texts.push({ field: SLOT_FIELDS[L - 1][1], value: d['slots_' + L + '_expended'], max: 11 });
+  }
+  return specs;
+}
+function buildFamiliarSpecs(d) {
+  var texts = [];
+  Object.keys(FAM_TEXT).forEach(function (k) {
+    var f = FAM_TEXT[k];
+    texts.push({ field: f, value: d[k], bold: !!FAM_BOLD[f], max: /^(Trait|Actions|FamiliarBond|Notes|Skills|Senses)$/.test(f) ? 11 : 16 });
+  });
+  AB.forEach(function (a) {
+    var A = a.toUpperCase();
+    texts.push({ field: A + '_score', value: d[a], bold: true, max: 14 });
+    texts.push({ field: A + '_mod', value: d[a + '_mod'], bold: true, max: 20 });
+  });
+  return { texts: texts, checks: [], extraNotes: [] };
+}
+
+function safeName(s) { return String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80); }
+
+function fetchBytes(url) {
+  return fetch(url).then(function (r) { if (!r.ok) throw new Error('Could not load ' + url + ' (' + r.status + ')'); return r.arrayBuffer(); });
+}
+
+/* Returns Promise<File> */
+function build(sheet) {
+  var PDFLib = window.PDFLib;
+  if (!PDFLib) return Promise.reject(new Error('pdf-lib is not loaded'));
+  var d = sheet.data || {};
+  var isChar = sheet.type === 'character';
+  var tpl = isChar ? 'assets/sheet-2014.pdf' : 'assets/familiar-sheet.pdf';
+  return fetchBytes(tpl).then(function (bytes) {
+    return PDFLib.PDFDocument.load(bytes).then(function (pdf) {
+      return Promise.all([pdf.embedFont(PDFLib.StandardFonts.Helvetica), pdf.embedFont(PDFLib.StandardFonts.HelveticaBold)]).then(function (fonts) {
+        var helv = fonts[0], helvB = fonts[1];
+        var res = fillTemplate(PDFLib, pdf, helv, helvB, isChar ? buildCharacterSpecs(d) : buildFamiliarSpecs(d));
+        if (isChar && d.appearance && String(d.appearance).trim()) {
+          /* the official sheet has a picture frame on page 2; there is no text field for appearance, so write it inside the frame */
+          var clean = makeClean(helv), txt = clean(d.appearance, true).trim();
+          var bw = APPEARANCE_BOX[2] - APPEARANCE_BOX[0] - 12, bh = APPEARANCE_BOX[3] - APPEARANCE_BOX[1] - 12;
+          var size = fitMulti(txt, helv, bw + 8, bh + 4, 10, 4);
+          var lines = wrap(txt, helv, size, bw) || [txt];
+          var page = pdf.getPage(1), y = APPEARANCE_BOX[3] - 8 - size;
+          lines.forEach(function (ln) {
+            if (y < APPEARANCE_BOX[1]) return;
+            page.drawText(ln, { x: APPEARANCE_BOX[0] + 6, y: y, size: size, font: helv, color: PDFLib.rgb(0, 0, 0) });
+            y -= helv.heightAtSize(size) * 1.2;
+          });
+        }
+        res.form.flatten({ updateFieldAppearances: false });
+        /* flatten leaves dangling /Annots references for the picture-button fields; drop them so every viewer opens a clean file */
+        pdf.getPages().forEach(function (pg) {
+          var annots = pg.node.Annots();
+          if (!annots) return;
+          for (var ai = annots.size() - 1; ai >= 0; ai--) {
+            var ref = annots.get(ai);
+            if (ref && ref.tag !== undefined && !pdf.context.lookup(ref)) annots.remove(ai);
+          }
+        });
+        pdf.setTitle((d.name || (isChar ? 'Character' : 'Familiar')) + (isChar ? ' - character sheet' : ' - familiar sheet'));
+        pdf.setCreator('Character Sheets app');
+        return pdf.save().then(function (out) {
+          var name = (safeName(d.name) || (isChar ? 'Character' : 'Familiar')) + (isChar ? ' - character sheet.pdf' : ' - familiar sheet.pdf');
+          var file = new File([out], name, { type: 'application/pdf' });
+          file.missingFields = res.missing;
+          return file;
+        });
+      });
+    });
+  });
+}
+
+window.SheetPrint = { build: build };
+})();

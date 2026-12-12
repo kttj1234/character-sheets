@@ -1,6 +1,6 @@
 'use strict';
 // Bump CACHE_VERSION whenever any app file changes so installed copies refresh.
-const CACHE_VERSION = 'sheets-v1';
+const CACHE_VERSION = 'sheets-v2';
 const FILES = [
   './',
   'index.html',
@@ -10,11 +10,15 @@ const FILES = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
-  'icons/apple-touch-icon.png'
+  'icons/apple-touch-icon.png',
+  'print.js',
+  'vendor/pdf-lib.min.js',
+  'assets/sheet-2014.pdf',
+  'assets/familiar-sheet.pdf'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE_VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE_VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -34,7 +38,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.open(CACHE_VERSION).then((cache) =>
       cache.match(req, { ignoreSearch: true }).then((hit) => {
-        const net = fetch(req).then((res) => {
+        const net = fetch(req, { cache: 'no-cache' }).then((res) => {
           if (res && res.ok) cache.put(req, res.clone());
           return res;
         }).catch(() => null);

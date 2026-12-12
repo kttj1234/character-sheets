@@ -419,7 +419,8 @@ function viewSheet(id) {
   var bar = el('div', { class: 'bar' }, [
     el('button', { class: 'back', id: 'back-btn', text: '‹ Sheets', onclick: function () { go('#/'); } }),
     el('h1', { id: 'sheet-title', text: sheetName(sheet) }),
-    statusEl
+    statusEl,
+    el('button', { class: 'hdr-pdf', id: 'print-btn-top', 'aria-label': 'Print / PDF', text: 'PDF', onclick: function () { printSheet(sheet); } })
   ]);
   var tabsEl = el('div', { class: 'tabs', role: 'tablist' });
   var panels = [];
@@ -441,6 +442,12 @@ function viewSheet(id) {
     panels.push(panel);
     body.append(panel);
   });
+  body.append(el('div', { class: 'printrow' }, [
+    el('button', { class: 'btn', id: 'print-btn', text: 'Print / PDF', onclick: function () { printSheet(sheet); } }),
+    el('p', { text: sheet.type === 'character'
+      ? 'Makes a PDF of this sheet on the official 2014 character sheet. Print it, save it, or share it.'
+      : 'Makes a PDF of this familiar sheet. Print it, save it, or share it.' })
+  ]));
   app.replaceChildren(bar, tabsEl, body);
   show(active);
   window.scrollTo(0, 0);
@@ -515,6 +522,71 @@ function importFile(file) {
   r.readAsText(file);
 }
 
+/* ---------- print / PDF ---------- */
+var scriptP = {};
+function loadScript(src) {
+  if (!scriptP[src]) {
+    scriptP[src] = new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = src; s.onload = res;
+      s.onerror = function () { delete scriptP[src]; rej(new Error('Could not load ' + src + '. Connect once to download it.')); };
+      document.head.append(s);
+    });
+  }
+  return scriptP[src];
+}
+var modalEl = null, modalUrl = null;
+function closeModal() {
+  if (modalEl) { modalEl.remove(); modalEl = null; }
+  if (modalUrl) { var u = modalUrl; modalUrl = null; setTimeout(function () { URL.revokeObjectURL(u); }, 60000); }
+}
+function openModal(title, kids) {
+  if (modalEl) modalEl.remove();
+  modalEl = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', onclick: function (e) { if (e.target === modalEl) closeModal(); } },
+    [el('div', { class: 'mbox' }, [el('h2', { text: title })].concat(kids))]);
+  document.body.append(modalEl);
+}
+function printSheet(sheet) {
+  openModal('Preparing PDF…', [el('p', { class: 'mmsg', text: 'Filling in the sheet. This takes a few seconds the first time.' })]);
+  var thisModal = modalEl;
+  loadScript('vendor/pdf-lib.min.js')
+    .then(function () { return loadScript('print.js'); })
+    .then(function () { return window.SheetPrint.build(sheet); })
+    .then(function (file) {
+      if (modalEl !== thisModal) return; // user closed it
+      showReady(file);
+    })
+    .catch(function (err) {
+      if (modalEl !== thisModal) return;
+      openModal('Could not make the PDF', [
+        el('p', { class: 'mmsg', text: String(err && err.message || err) }),
+        el('button', { class: 'btn', text: 'Close', onclick: closeModal })
+      ]);
+    });
+}
+function showReady(file) {
+  modalUrl = URL.createObjectURL(file);
+  var url = modalUrl;
+  var kids = [el('p', { class: 'mmsg', text: file.name })];
+  var canShare = false;
+  try { canShare = !!(navigator.canShare && navigator.share && navigator.canShare({ files: [file] })); } catch (e) { canShare = false; }
+  if (canShare) {
+    kids.push(el('button', { class: 'btn', id: 'pdf-share', text: 'Share / Print…', onclick: function () {
+      navigator.share({ files: [file], title: file.name }).catch(function (e) {
+        if (e && e.name !== 'AbortError') toast('Sharing failed – try Open or Download.', 3500);
+      });
+    } }));
+  }
+  kids.push(el('button', { class: 'btn' + (canShare ? ' alt' : ''), id: 'pdf-open', text: 'Open PDF', onclick: function () {
+    var w = null;
+    try { w = window.open(url, '_blank'); } catch (e) { w = null; }
+    if (!w) toast('Pop-up blocked – use Download instead.', 3500);
+  } }));
+  kids.push(el('a', { class: 'btn alt linkbtn', id: 'pdf-download', href: url, download: file.name, text: 'Download PDF' }));
+  kids.push(el('button', { class: 'btn alt', text: 'Close', onclick: closeModal }));
+  openModal('PDF ready', kids);
+}
+
 /* ---------- routing & boot ---------- */
 function route() {
   var m = /^#\/sheet\/([A-Za-z0-9_-]+)$/.exec(location.hash);
@@ -526,8 +598,16 @@ requestPersist();
 route();
 
 if ('serviceWorker' in navigator) {
+  // When a new version of the app takes over, reload once so the new files are used.
+  var hadController = !!navigator.serviceWorker.controller, reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!hadController) { hadController = true; return; }
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('service-worker.js').catch(function () { /* offline cache optional */ });
+    navigator.serviceWorker.register('service-worker.js').then(function (reg) { reg.update().catch(function () {}); }).catch(function () { /* offline cache optional */ });
   });
 }
 })();
