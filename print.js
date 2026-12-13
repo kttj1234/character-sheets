@@ -254,6 +254,25 @@ function coverJpeg(dataUrl, wPt, hPt, bias) {
   });
 }
 
+/* The template has the parchment as an image (resource /ParchImg) under everything. To hide the logo/ribbon we paint that same
+   image again, clipped to the cover rectangle, so the patch matches the paper exactly. Falls back to a cream rectangle. */
+function coverWithParchment(PDFLib, page, x, y, w, h) {
+  var ok = false;
+  try {
+    var res = page.node.Resources();
+    var xo = res && res.lookupMaybe(PDFLib.PDFName.of('XObject'), PDFLib.PDFDict);
+    ok = !!(xo && xo.has(PDFLib.PDFName.of('ParchImg')));
+  } catch (e) { ok = false; }
+  if (!ok) { page.drawRectangle({ x: x, y: y, width: w, height: h, color: PDFLib.rgb(0.97, 0.93, 0.82) }); return; }
+  page.pushOperators(
+    PDFLib.pushGraphicsState(),
+    PDFLib.rectangle(x, y, w, h), PDFLib.clip(), PDFLib.endPath(),
+    PDFLib.concatTransformationMatrix(page.getWidth(), 0, 0, page.getHeight(), 0, 0),
+    PDFLib.drawObject('ParchImg'),
+    PDFLib.popGraphicsState()
+  );
+}
+
 function drawPortrait(PDFLib, pdf, isChar, dataUrl, name, helvB, posY) {
   var rgb = PDFLib.rgb;
   var page = pdf.getPage(0), H = page.getHeight();
@@ -263,7 +282,7 @@ function drawPortrait(PDFLib, pdf, isChar, dataUrl, name, helvB, posY) {
     var y = H - box.top - box.h;
     if (isChar) {
       /* cover the D&D logo, ribbon and "character name" label with clean paper */
-      page.drawRectangle({ x: CHAR_COVER.x, y: H - CHAR_COVER.top - CHAR_COVER.h, width: CHAR_COVER.w, height: CHAR_COVER.h, color: rgb(1, 1, 1) });
+      coverWithParchment(PDFLib, page, CHAR_COVER.x, H - CHAR_COVER.top - CHAR_COVER.h, CHAR_COVER.w, CHAR_COVER.h);
     }
     page.drawImage(img, { x: box.x, y: y, width: box.w, height: box.h });
     if (!isChar) return;
@@ -280,7 +299,7 @@ function drawPortrait(PDFLib, pdf, isChar, dataUrl, name, helvB, posY) {
       while (text.length > 1 && helvB.widthOfTextAtSize(text + '...', size) > availW) text = text.slice(0, -1);
       text = text.replace(/\s+$/, '') + '...';
     }
-    page.drawRectangle({ x: box.x, y: y, width: box.w, height: bandH, color: rgb(1, 1, 1), opacity: 0.8 });
+    page.drawRectangle({ x: box.x, y: y, width: box.w, height: bandH, color: rgb(0.97, 0.93, 0.82), opacity: 0.88 });
     page.drawLine({ start: { x: box.x, y: y + bandH }, end: { x: box.x + box.w, y: y + bandH }, thickness: 0.6, color: rgb(0.05, 0.05, 0.05), opacity: 0.8 });
     var tw = helvB.widthOfTextAtSize(text, size);
     page.drawText(text, { x: box.x + (box.w - tw) / 2, y: y + (bandH - helvB.heightAtSize(size, { descender: false })) / 2 + 1, size: size, font: helvB, color: rgb(0.08, 0.06, 0.05) });
