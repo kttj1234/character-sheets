@@ -1,6 +1,6 @@
 'use strict';
 // Bump CACHE_VERSION whenever any app file changes so installed copies refresh.
-const CACHE_VERSION = 'sheets-v7';
+const CACHE_VERSION = 'sheets-v8';
 const FILES = [
   './',
   'index.html',
@@ -15,7 +15,9 @@ const FILES = [
   'vendor/pdf-lib.min.js',
   'assets/sheet-2014.pdf',
   'assets/familiar-sheet.pdf',
-  'assets/srd-spells.json'
+  'assets/srd-spells.json',
+  'assets/srd-rules.json',
+  'vendor/qrcode.js'
 ];
 
 self.addEventListener('install', (e) => {

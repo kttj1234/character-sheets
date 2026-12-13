@@ -537,6 +537,7 @@ function viewList() {
     el('button', { class: 'btn', id: 'new-character', text: '+ New character', onclick: function () { var s = createSheet('character'); if (s) go('#/sheet/' + s.id); } }),
     el('button', { class: 'btn alt', id: 'new-familiar', text: '+ New familiar', onclick: function () { var s = createSheet('familiar'); if (s) go('#/sheet/' + s.id); } })
   ]));
+  if (ST.build) home.append(el('button', { class: 'btn alt buildbtn', id: 'build-character', text: '✨ Build a character step by step', onclick: function () { BLD = null; go('#/build'); } }));
   if (!sheets.length) {
     home.append(el('div', { class: 'empty', id: 'empty' }, [el('b', { text: 'No sheets yet' }), 'Tap “New character” or “New familiar” to start. Everything saves automatically on this device.']));
   }
@@ -614,8 +615,9 @@ function viewSheet(id) {
   if (playOn) tabs.unshift({ id: 'play', title: 'Play', blocks: [], play: true });
   else if (sheet.type === 'character') tabs.filter(function (t) { return t.id === 'combat'; })[0].blocks.splice(2, 0, condBlk);
   else tabs[0].blocks.push(condBlk);
+  if (sheet.type === 'character') tabs.push({ id: 'notes', title: 'Notes', blocks: [], notes: true });
   var tabsEl = el('div', { class: 'tabs', role: 'tablist' });
-  var panels = [], playPanel = null;
+  var panels = [], playPanel = null, notesPanel = null;
   var active = lastTab[id] || type.tabs[0].id;
   if (!tabs.some(function (t) { return t.id === active; })) active = tabs[0].id;
   var body = el('div', { class: 'sheet' });
@@ -625,15 +627,24 @@ function viewSheet(id) {
     panels.forEach(function (p) { p.hidden = p.dataset.tab !== tid; });
     var cur = panels.filter(function (p) { return p.dataset.tab === tid; })[0];
     if (cur && cur === playPanel) renderPlay(sheet, playPanel);
+    if (cur && cur === notesPanel) renderNotes(sheet, notesPanel);
     if (cur) growAll(cur);
     window.scrollTo(0, 0);
   }
   autoBannerEl = ST.auto ? el('div', { class: 'autobanner', id: 'auto-banner' }) : null;
   if (autoBannerEl) body.append(autoBannerEl);
+  var und = sheet.type === 'character' ? getUndo(sheet.id) : null;
+  if (und) body.append(el('div', { class: 'autobanner warn', id: 'undo-banner' }, [el('span', { class: 'abtxt', text: und.label + ' applied ' + fmtDate(und.at) + '.' }),
+    el('button', { class: 'btn small', id: 'undo-levelup', text: 'Undo', onclick: function () { undoLevelUp(sheet); } }),
+    el('button', { class: 'btn alt small', id: 'undo-dismiss', 'aria-label': 'Keep the level up', text: 'Keep', onclick: function () { try { localStorage.removeItem(UNDO_KEY + sheet.id); } catch (e) { /* ignore */ } route(); } })]));
   tabs.forEach(function (tab) {
     tabsEl.append(el('button', { class: 'tab' + (tab.play ? ' playtab' : ''), role: 'tab', 'data-tab': tab.id, text: tab.title, onclick: function () { show(tab.id); } }));
     var panel = el('div', { class: 'panel', 'data-tab': tab.id, role: 'tabpanel' });
     if (tab.play) playPanel = panel;
+    if (tab.notes) notesPanel = panel;
+    if (tab.id === type.tabs[0].id) panel.append(el('div', { class: 'actrow' }, [
+      el('button', { class: 'btn alt small', id: 'share-btn', text: 'Share', onclick: function () { shareSheet(sheet); } }),
+      ST.level && sheet.type === 'character' ? el('button', { class: 'btn small', id: 'levelup-btn', text: '⬆ Level up', onclick: function () { levelUp(sheet); } }) : null]));
     tab.blocks.forEach(function (b) { panel.append(renderBlock(sheet, b)); });
     panels.push(panel);
     body.append(panel);
@@ -697,6 +708,12 @@ function importFile(file) {
     var list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.sheets) ? parsed.sheets : (parsed && parsed.type && parsed.data ? [parsed] : null));
     if (!list) { toast('No sheets found in that file.', 4000); return; }
     var added = 0, updated = 0, skipped = 0, bad = 0, failed = false;
+    var shared = parsed && parsed.kind === 'share';
+    if (shared) {
+      list.forEach(function (raw) { if (!raw || !TYPES[raw.type] || !raw.data || typeof raw.data !== 'object') { bad++; return; } if (addSharedCopy(raw.type, raw.data)) added++; else failed = true; });
+      toast(added ? 'Added ' + added + ' shared ' + (added === 1 ? 'sheet' : 'sheets') + ' as new copies.' : 'Nothing could be imported.', 4500);
+      route(); return;
+    }
     list.forEach(function (raw) {
       if (!raw || !TYPES[raw.type] || !raw.data || typeof raw.data !== 'object') { bad++; return; }
       var id = typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : uid();
@@ -793,10 +810,15 @@ var SETTINGS_KEY = 'cs-settings', ROLLS_KEY = 'cs-rolls';
 function getSettings() {
   var s = {};
   try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { s = {}; }
-  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true };
+  return normSettings(s);
+}
+function normSettings(s) {
+  s = s || {};
+  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, level: s.level !== false,
+    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto' };
 }
 var ST = getSettings();
-function setSettings(s) { ST = { play: !!s.play, dice: !!s.dice, auto: !!s.auto }; try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
+function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
 
 /* registry of inputs on the open sheet, so a change made in one place shows everywhere */
 var REG = {};
@@ -1329,7 +1351,14 @@ function openSettings() {
     sw('set-play', 'play', 'Play mode', 'A Play tab on characters: HP, spell slots, hit dice, death saves, rests.'),
     sw('set-dice', 'dice', 'Dice roller', 'Tap skills, saves, abilities, initiative and attacks to roll. Adds the dice tray button.'),
     sw('set-auto', 'auto', 'Auto-math', 'Calculates modifiers, proficiency, skills, saves, passive Perception, initiative and spell DC/attack. Never overwrites numbers you typed without asking.'),
-    el('p', { class: 'mmsg', text: 'Spell details, conditions and backups are always available. Settings are saved on this device.' }),
+    sw('set-build', 'build', 'Character builder', 'A step-by-step "Build a character" button on the home screen (SRD races, classes and spells, or your own).'),
+    sw('set-level', 'level', 'Level-up helper', 'A Level up button on characters: HP, slots, features, ASI and new spells, with a preview and Undo.'),
+    el('div', { class: 'swrow themerow' }, [el('span', { class: 'swt' }, [el('b', { text: 'Appearance' }), el('small', { text: 'App screens only — printed PDFs always stay parchment.' })]),
+      el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match device']].map(function (t) {
+        return el('button', { type: 'button', class: 'segb' + (ST.theme === t[0] ? ' on' : ''), id: 'theme-' + t[0], role: 'radio', 'aria-checked': String(ST.theme === t[0]), text: t[1],
+          onclick: function () { setSettings(Object.assign({}, ST, { theme: t[0] })); applyTheme(); openSettings(); } });
+      }))]),
+    el('p', { class: 'mmsg', text: 'Spell details, conditions, sharing, session notes and backups are always available. Settings are saved on this device.' }),
     el('button', { class: 'btn alt', id: 'settings-close', text: 'Done', onclick: closeModal })
   ]);
 }
@@ -1351,7 +1380,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v7', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v8', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -1397,22 +1426,772 @@ function doRestore(good, parsed, replace) {
     before.forEach(save);
     closeModal(); toast('Restore failed (storage full?). Your sheets were left as they were.', 5000); route(); return;
   }
-  if (replace && parsed.settings && typeof parsed.settings === 'object') setSettings({ play: parsed.settings.play !== false, dice: parsed.settings.dice !== false, auto: parsed.settings.auto === true });
+  if (replace && parsed.settings && typeof parsed.settings === 'object') { setSettings(parsed.settings); applyTheme(); }
   closeModal();
   toast((replace ? 'Replaced: ' + added + ' sheets restored.' : 'Merged: ' + added + ' added, ' + updated + ' updated' + (skipped ? ', ' + skipped + ' already up to date' : '') + '.') + (failed ? ' Some could not be saved (storage full?).' : ''), 5000);
   route();
+}
+
+
+/* =====================================================================
+   v8 features: theme, character builder, level-up helper, share (QR + file), session notes
+   ===================================================================== */
+var ABN = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+var XP_TABLE = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000];
+var ALIGNMENTS = ['Lawful good', 'Neutral good', 'Chaotic good', 'Lawful neutral', 'Neutral', 'Chaotic neutral', 'Lawful evil', 'Neutral evil', 'Chaotic evil'];
+var RULES = null, rulesP = null;
+function loadRules() {
+  if (RULES) return Promise.resolve(RULES);
+  if (!rulesP) rulesP = fetch('assets/srd-rules.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) { RULES = j; return j; }).catch(function (e) { rulesP = null; throw e; });
+  return rulesP;
+}
+function spellList() { return loadSpells().then(function (db) { return Object.keys(db.map).map(function (k) { return db.map[k]; }); }); }
+function hasClass(sp, cls) { var c = sp.cl; return Array.isArray(c) ? c.indexOf(cls) >= 0 : String(c || '').indexOf(cls) >= 0; }
+function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+function modOf(score) { var n = parseInt(score, 10); return isFinite(n) ? Math.floor((n - 10) / 2) : 0; }
+function firstSentence(t, max) { t = String(t || '').replace(/\s+/g, ' ').trim(); var m = /^(.+?[.!?])(\s|$)/.exec(t); var s = m ? m[1] : t; max = max || 170; return s.length > max ? s.slice(0, max - 1) + '\u2026' : s; }
+function sel(id, opts, value, onchange, label) {
+  var s = el('select', { id: id, 'aria-label': label || id });
+  opts.forEach(function (o) { var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; var op = el('option', { value: String(v), text: t }); if (String(v) === String(value)) op.selected = true; s.append(op); });
+  if (onchange) s.addEventListener('change', function () { onchange(s.value); });
+  return s;
+}
+function tin(id, value, oninput, label, ph, tag) {
+  var i = el(tag || 'input', tag === 'textarea' ? { id: id, 'aria-label': label || id, placeholder: ph || '', rows: 3 } : { id: id, type: 'text', 'aria-label': label || id, placeholder: ph || '', autocomplete: 'off' });
+  i.value = value == null ? '' : value;
+  i.addEventListener('input', function () { oninput(i.value); if (i.tagName === 'TEXTAREA') grow(i); });
+  return i;
+}
+function fl(label, ctl) { return el('label', { class: 'fld full' }, [el('span', { class: 'lbl', text: label }), ctl]); }
+
+/* ---------- theme ---------- */
+function applyTheme() {
+  var t = ST.theme, root = document.documentElement;
+  if (t === 'light' || t === 'dark') root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
+  var dark = t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute('content', dark ? '#1d1812' : '#f4ead5'); });
+}
+
+/* ---------- character builder ---------- */
+var BLD = null;
+function newBuild() {
+  return { step: 0, name: '', player: '', align: '', alignCustom: '', race: '', raceCustom: '', speed: '30', cab2: 'con', cab1: 'dex', rtraits: '', sub: '', subCustom: '', abo: [],
+    cls: '', clsCustom: '', hd: '8', save1: 'str', save2: 'con', cast: '', cfeat: '', subclass: '', bg: '', bgCustom: '', bgsk1: 'insight', bgsk2: 'perception', bgFeat: '', bgLangn: '0', bgEq: '', bgGold: '10',
+    method: 'array', arr: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, pb: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }, rolls: [], rollAs: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, man: { str: '10', dex: '10', con: '10', int: '10', wis: '10', cha: '10' },
+    skills: [], tools: null, langs: [], langCustom: '', eqo: {}, bgeqo: {}, eqCustom: '', cantrips: [], spells: [], cantripsCustom: '', spellsCustom: '', spellsDB: null };
+}
+function bRace() { return RULES && RULES.races.filter(function (r) { return r.n === BLD.race; })[0] || null; }
+function bSub() { var r = bRace(); return r && r.sub.filter(function (s) { return s.n === BLD.sub; })[0] || null; }
+function bCls() { return RULES && RULES.classes.filter(function (c) { return c.n === BLD.cls; })[0] || null; }
+function bBg() { return RULES && RULES.backgrounds.filter(function (b) { return b.n === BLD.bg; })[0] || null; }
+function raceBonus() {
+  var out = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, r = bRace(), s = bSub();
+  if (BLD.race === '__custom') { out[BLD.cab2] += 2; if (BLD.cab1) out[BLD.cab1] += 1; return out; }
+  if (r) { Object.keys(r.ab).forEach(function (k) { out[k] += r.ab[k]; }); if (r.abo) BLD.abo.forEach(function (k) { out[k] += r.abo.b; }); }
+  if (s) Object.keys(s.ab).forEach(function (k) { out[k] += s.ab[k]; });
+  return out;
+}
+var PB_COST = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
+function baseScores() {
+  var o = {};
+  ABIL.forEach(function (a) {
+    var k = a[0], v;
+    if (BLD.method === 'array') v = parseInt(BLD.arr[k], 10);
+    else if (BLD.method === 'point') v = BLD.pb[k];
+    else if (BLD.method === 'roll') v = BLD.rollAs[k] === '' ? NaN : BLD.rolls[+BLD.rollAs[k]];
+    else v = parseInt(BLD.man[k], 10);
+    o[k] = v;
+  });
+  return o;
+}
+function finalScores() { var b = baseScores(), rb = raceBonus(), o = {}; ABIL.forEach(function (a) { o[a[0]] = isFinite(b[a[0]]) ? b[a[0]] + rb[a[0]] : NaN; }); return o; }
+function clsInfo() {
+  var c = bCls();
+  if (c) return { name: c.n, hd: c.hd, saves: c.saves, cast: c.cast, style: c.style, sc: c.lv[0].sc, skN: c.sk ? c.sk.n : 2, skFrom: c.sk ? c.sk.sk : null, c: c };
+  if (BLD.cls === '__custom') return { name: BLD.clsCustom.trim() || 'Custom class', hd: +BLD.hd, saves: [BLD.save1, BLD.save2], cast: BLD.cast || null, style: BLD.cast ? 'custom' : null, sc: null, skN: 2, skFrom: null, c: null };
+  return null;
+}
+function raceName() {
+  if (BLD.race === '__custom') return BLD.raceCustom.trim();
+  if (BLD.sub === '__custom') return (BLD.subCustom.trim() ? BLD.subCustom.trim() + ' ' : '') + BLD.race;
+  return BLD.sub || BLD.race;
+}
+function fixedSkills() {
+  var o = {}, r = bRace(), s = bSub(), b = bBg();
+  if (r) r.sk.forEach(function (k) { o[k] = r.n; });
+  if (s) s.sk.forEach(function (k) { o[k] = s.n; });
+  if (b) b.sk.forEach(function (k) { o[k] = 'background'; });
+  if (BLD.bg === '__custom') [BLD.bgsk1, BLD.bgsk2].forEach(function (k) { if (k) o[k] = 'background'; });
+  return o;
+}
+function anySkillN() { var r = bRace(); if (!r) return 0; if (r.n === 'Half-Elf') return 2; return r.spo && r.spo.sk ? r.spo.n : 0; }
+function langNeeded() { var r = bRace(), s = bSub(), b = bBg(); return (r ? r.langn : 0) + (s ? s.langn : 0) + (b ? b.langn : (BLD.bg === '__custom' ? (+BLD.bgLangn || 0) : 0)); }
+function fixedLangs() { var r = bRace(); return r ? r.lang.slice() : (BLD.race === '__custom' ? ['Common'] : []); }
+function defaultTools() {
+  var c = bCls(), r = bRace(), s = bSub(), b = bBg(), parts = [];
+  var arm = c ? c.prof : [];
+  if (arm.length) parts.push('Armor & weapons: ' + arm.join(', '));
+  var other = [].concat(r ? r.op : [], s ? s.op : [], b ? b.op : []);
+  if (other.length) parts.push('Also: ' + other.join(', '));
+  if (c && c.tools.length) parts.push('Tools: ' + c.tools.map(function (t) { return t.d; }).join('; '));
+  if (r && r.n === 'Dwarf') parts.push('Tools: one of smith\u2019s, brewer\u2019s or mason\u2019s tools');
+  return parts.join('\n');
+}
+function chosenEquipment() {
+  var c = bCls(), b = bBg(), out = [];
+  if (c) { out = out.concat(c.eq); c.eqo.forEach(function (o, i) { var j = BLD.eqo[i] == null ? 0 : BLD.eqo[i]; out.push(o.o[j]); }); }
+  if (b) { out = out.concat(b.eq); b.eqo.forEach(function (o, i) { var j = BLD.bgeqo[i] == null ? 0 : BLD.bgeqo[i]; out.push(o.o[j]); }); }
+  if (BLD.bg === '__custom' && BLD.bgEq.trim()) out = out.concat(BLD.bgEq.split(/\n|,\s*/).filter(Boolean));
+  if (BLD.eqCustom.trim()) out = out.concat(BLD.eqCustom.split(/\n/).filter(Boolean));
+  return out.map(function (s) { return s.trim(); }).filter(Boolean);
+}
+function spellCounts() {
+  var ci = clsInfo(); if (!ci || !ci.c || !ci.sc) return null;
+  var c0 = ci.sc[0], s1 = ci.sc[2], n;
+  if (ci.style === 'spellbook') n = 6; else if (ci.style === 'known') n = ci.sc[1]; else if (ci.style === 'prepared') n = Math.max(1, modOf(finalScores()[ci.cast]) + 1); else n = 0;
+  if (!s1) n = 0;
+  if (!c0 && !n) return null;
+  return { c: c0, n: n };
+}
+function buildData() {
+  var d = {}, ci = clsInfo(), fs = finalScores(), pb = 2;
+  d.name = BLD.name.trim(); if (BLD.player.trim()) d.player = BLD.player.trim();
+  var al = BLD.align === '__custom' ? BLD.alignCustom.trim() : BLD.align; if (al) d.alignment = al;
+  d.race = raceName();
+  d.class_level = ci.name + ' 1' + (BLD.subclass.trim() ? ' (' + BLD.subclass.trim() + ')' : '');
+  d.background = BLD.bg === '__custom' ? BLD.bgCustom.trim() : BLD.bg;
+  d.xp = '0';
+  var mods = {};
+  ABIL.forEach(function (a) { var k = a[0]; d[k] = String(fs[k]); mods[k] = modOf(fs[k]); d[k + '_mod'] = sgn(mods[k]); });
+  d.prof_bonus = '+2';
+  ABIL.forEach(function (a) { var k = a[0], p = ci.saves.indexOf(k) >= 0; if (p) d['save_' + k + '_p'] = true; d['save_' + k + '_v'] = sgn(mods[k] + (p ? pb : 0)); });
+  var fx = fixedSkills(), have = {};
+  Object.keys(fx).concat(BLD.skills).forEach(function (k) { have[k] = true; });
+  SKILLS.forEach(function (s) { var ab = s[2].toLowerCase(), p = !!have[s[0]]; if (p) d['skill_' + s[0] + '_p'] = true; d['skill_' + s[0] + '_v'] = sgn(mods[ab] + (p ? pb : 0)); });
+  d.passive_perception = String(10 + mods.wis + (have.perception ? pb : 0));
+  d.initiative = sgn(mods.dex);
+  var r = bRace(); d.speed = (r ? r.spd : (parseInt(BLD.speed, 10) || 30)) + ' ft.';
+  var hp = Math.max(1, ci.hd + mods.con); d.hp_max = String(hp); d.hp_current = String(hp); d.hd_total = '1d' + ci.hd; d.hd_current = '1d' + ci.hd;
+  var eq = chosenEquipment(), eqTxt = eq.join('\n');
+  // armor class from equipment
+  var ac = 10 + mods.dex, armorName = null;
+  if (RULES) Object.keys(RULES.armor).forEach(function (n) {
+    var a = RULES.armor[n]; if (n === 'Shield' || a.cat === 'Shield') return;
+    if (new RegExp('(^|[^a-z])' + n.toLowerCase().replace(/[^a-z ]/g, '.') + '([^a-z]|$)').test(eqTxt.toLowerCase())) { armorName = n; ac = a.b + (a.dex ? (a.max ? Math.min(a.max, mods.dex) : mods.dex) : 0); }
+  });
+  if (!armorName && ci.name === 'Monk') ac = 10 + mods.dex + mods.wis;
+  if (!armorName && ci.name === 'Barbarian') ac = 10 + mods.dex + mods.con;
+  if (/\bshield\b/i.test(eqTxt)) ac += 2;
+  d.ac = String(ac);
+  // attacks from weapons in the equipment
+  var profTxt = ((ci.c ? ci.c.prof.join(', ') : '') + ' ' + (r ? r.op.join(', ') : '') + ' ' + (bSub() ? bSub().op.join(', ') : '')).toLowerCase();
+  var atk = 0;
+  if (RULES) Object.keys(RULES.weapons).forEach(function (n) {
+    if (atk >= 3) return;
+    var w = RULES.weapons[n], low = n.toLowerCase();
+    if (!new RegExp('(^|[^a-z])' + low.replace(/[^a-z ]/g, '.') + 's?([^a-z]|$)').test(eqTxt.toLowerCase())) return;
+    var m = w.fin ? Math.max(mods.str, mods.dex) : w.r === 'Ranged' ? mods.dex : mods.str;
+    var prof = profTxt.indexOf((w.c || '').toLowerCase() + ' weapons') >= 0 || profTxt.indexOf(low) >= 0;
+    atk++;
+    d['attack_' + atk + '_name'] = n; d['attack_' + atk + '_bonus'] = sgn(m + (prof ? pb : 0)); d['attack_' + atk + '_damage'] = w.dm + (m ? (m > 0 ? '+' : '') + m : '') + ' ' + w.ty;
+  });
+  d.equipment = eqTxt;
+  var b = bBg(); var gold = b ? b.gold : (BLD.bg === '__custom' ? parseInt(BLD.bgGold, 10) || 0 : 0); if (gold) d.gp = String(gold);
+  var tools = BLD.tools == null ? defaultTools() : BLD.tools;
+  var langs = fixedLangs().concat(BLD.langs).concat(BLD.langCustom.split(/,\s*|\n/).map(function (x) { return x.trim(); }).filter(Boolean));
+  d.proficiencies = (tools ? tools + '\n\n' : '') + 'Languages: ' + langs.filter(function (x, i) { return langs.indexOf(x) === i; }).join(', ');
+  var feats = [];
+  var s = bSub();
+  if (r) r.tr.forEach(function (t) { feats.push(t.n + ' (' + r.n + '). ' + firstSentence(t.d)); });
+  if (s) s.tr.forEach(function (t) { feats.push(t.n + ' (' + s.n + '). ' + firstSentence(t.d)); });
+  if (BLD.race === '__custom' && BLD.rtraits.trim()) feats.push(BLD.rtraits.trim());
+  if (BLD.sub === '__custom' && BLD.subCustom.trim()) feats.push('(' + BLD.subCustom.trim() + ' traits: type them here)');
+  if (ci.c) {
+    ci.c.lv[0].f.forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + '. ' + firstSentence(f.d)); });
+    var sc = ci.c.sub.filter(function (x) { return x.n.toLowerCase() === BLD.subclass.trim().toLowerCase(); })[0];
+    if (sc && sc.lv['1']) sc.lv['1'].forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + ' (' + sc.n + '). ' + firstSentence(f.d)); });
+  } else if (BLD.cfeat.trim()) feats.push(BLD.cfeat.trim());
+  if (b) feats.push(b.feat.n + ' (background). ' + firstSentence(b.feat.d));
+  if (BLD.bg === '__custom' && BLD.bgFeat.trim()) feats.push(BLD.bgFeat.trim());
+  d.features = feats.join('\n');
+  if (ci.cast) {
+    d.spell_class = ci.name; d.spell_ability = ABN[ci.cast];
+    d.spell_dc = String(8 + pb + mods[ci.cast]); d.spell_attack = sgn(pb + mods[ci.cast]);
+    if (ci.sc && ci.sc[2]) d.slots_1_total = String(ci.sc[2]);
+    var can = BLD.cantrips.concat(BLD.cantripsCustom.split('\n').map(function (x) { return x.trim(); }).filter(Boolean)).slice(0, SPELL_MAX[0]);
+    var sp = BLD.spells.concat(BLD.spellsCustom.split('\n').map(function (x) { return x.trim(); }).filter(Boolean)).slice(0, SPELL_MAX[1]);
+    if (can.length) d.cantrips = can.join('\n');
+    if (sp.length) { d.spells_1 = sp.join('\n'); if (ci.style === 'prepared' || ci.style === 'known') sp.forEach(function (x, i) { d['spells_1_prep_' + (i + 1)] = true; }); }
+  }
+  Object.keys(d).forEach(function (k) { if (d[k] === '' || d[k] === 'NaN') delete d[k]; });
+  return d;
+}
+var BSTEPS = ['Name', 'Race', 'Class', 'Background', 'Ability scores', 'Skills & tools', 'Languages', 'Equipment', 'Spells', 'Summary'];
+function bStepOn(i) { return i !== 8 || !!spellCounts() || (BLD.cls === '__custom' && !!BLD.cast); }
+function viewBuild() {
+  statusEl = null;
+  document.title = 'New character';
+  if (!BLD) BLD = newBuild();
+  var body = el('div', { class: 'home build', id: 'builder' }, [el('p', { class: 'mmsg', text: 'Loading rules\u2026' })]);
+  app.replaceChildren(el('div', { class: 'bar' }, [
+    el('button', { class: 'back', id: 'back-btn', text: '\u2039 Sheets', onclick: function () { go('#/'); } }),
+    el('h1', { text: 'New character' }), gearBtn()]), body);
+  loadRules().then(function () { return loadSpells().then(function () {}, function () {}); }).then(function () { renderBuild(body); })
+    .catch(function () { body.replaceChildren(el('p', { class: 'mmsg', text: 'Could not load the rules data. Check your connection and try again.' }), el('button', { class: 'btn', text: 'Retry', onclick: route })); });
+}
+function renderBuild(body) {
+  var i = BLD.step, kids = [];
+  var shown = BSTEPS.map(function (t, j) { return j; }).filter(bStepOn);
+  var pos = shown.indexOf(i);
+  kids.push(el('div', { class: 'bprog' }, [el('span', { id: 'b-step', text: 'Step ' + (pos + 1) + ' of ' + shown.length + ': ' + BSTEPS[i] }),
+    el('div', { class: 'bbar' }, [el('i', { style: 'width:' + Math.round((pos + 1) / shown.length * 100) + '%' })])]));
+  var card = el('div', { class: 'pcard bcard' });
+  var err = el('p', { class: 'pnote', id: 'b-err', hidden: true });
+  var rer = function () { renderBuild(body); };
+  STEPR[i](card, rer);
+  kids.push(card, err);
+  function nav(d) {
+    var j = i + d; while (j >= 0 && j < BSTEPS.length && !bStepOn(j)) j += d;
+    if (j < 0) { go('#/'); return; }
+    if (d > 0) { var m = bValidate(i); if (m) { err.textContent = m; err.hidden = false; return; } }
+    BLD.step = j; renderBuild(body); window.scrollTo(0, 0);
+  }
+  var navRow = el('div', { class: 'r2 bnav' }, [
+    el('button', { class: 'btn alt', id: 'b-back', text: i === 0 ? 'Cancel' : '\u2039 Back', onclick: function () { if (i === 0) { BLD = null; go('#/'); } else nav(-1); } }),
+    i === BSTEPS.length - 1 ? el('button', { class: 'btn', id: 'b-create', text: 'Create character', onclick: bCreate }) : el('button', { class: 'btn', id: 'b-next', text: 'Next \u203A', onclick: function () { nav(1); } })
+  ]);
+  kids.push(navRow);
+  if (RULES) kids.push(el('p', { class: 'attrib', text: RULES.attribution }));
+  body.replaceChildren.apply(body, kids);
+  growAll(body);
+}
+function bValidate(i) {
+  if (i === 0 && !BLD.name.trim()) return 'Give your character a name.';
+  if (i === 1) { if (!BLD.race) return 'Pick a race, or Custom.'; if (BLD.race === '__custom' && !BLD.raceCustom.trim()) return 'Type your custom race.'; var r = bRace(); if (r && r.abo && BLD.abo.length !== r.abo.n) return 'Choose ' + r.abo.n + ' abilities for your +' + r.abo.b + ' bonus.'; }
+  if (i === 2) { if (!BLD.cls) return 'Pick a class, or Custom.'; if (BLD.cls === '__custom' && !BLD.clsCustom.trim()) return 'Type your custom class.'; }
+  if (i === 3) { if (!BLD.bg) return 'Pick a background, or Custom.'; if (BLD.bg === '__custom' && !BLD.bgCustom.trim()) return 'Type your custom background.'; }
+  if (i === 4) {
+    var b = baseScores(); if (ABIL.some(function (a) { return !isFinite(b[a[0]]); })) return 'Every ability needs a score.';
+    if (BLD.method === 'array') { var vals = ABIL.map(function (a) { return BLD.arr[a[0]]; }); if (vals.some(function (v, j) { return vals.indexOf(v) !== j; })) return 'Use each standard-array number once.'; }
+    if (BLD.method === 'roll') { var r2 = ABIL.map(function (a) { return BLD.rollAs[a[0]]; }); if (r2.some(function (v, j) { return r2.indexOf(v) !== j; })) return 'Use each rolled score once.'; }
+    if (BLD.method === 'point' && pbSpent() > 27) return 'That spends more than 27 points.';
+  }
+  if (i === 5) { var need = clsInfo().skN + anySkillN(); if (BLD.skills.length !== need) return 'Choose ' + need + ' skill' + (need === 1 ? '' : 's') + ' (' + BLD.skills.length + ' chosen).'; }
+  return '';
+}
+function pbSpent() { return ABIL.reduce(function (t, a) { return t + PB_COST[BLD.pb[a[0]]]; }, 0); }
+function bCreate() {
+  var d = buildData();
+  var s = createSheet('character'); if (!s) return;
+  s.data = cleanData(d); touch(s);
+  BLD = null; toast('Character created'); go('#/sheet/' + s.id);
+}
+var STEPR = [
+  function (c) {
+    c.append(el('h3', { text: 'Who are you playing?' }),
+      fl('Character name', tin('b-name', BLD.name, function (v) { BLD.name = v; }, 'Character name')),
+      fl('Player name (optional)', tin('b-player', BLD.player, function (v) { BLD.player = v; }, 'Player name')),
+      fl('Alignment (optional)', sel('b-align', [['', '\u2014']].concat(ALIGNMENTS).concat([['__custom', 'Custom\u2026']]), BLD.align, function (v) { BLD.align = v; route(); }, 'Alignment')));
+    if (BLD.align === '__custom') c.append(fl('Custom alignment', tin('b-align-custom', BLD.alignCustom, function (v) { BLD.alignCustom = v; }, 'Custom alignment')));
+    c.append(el('p', { class: 'phint' }, ['Prefer to fill everything in yourself? ', el('button', { class: 'linkish', id: 'b-blank', text: 'Start a blank sheet instead', onclick: function () { BLD = null; var s = createSheet('character'); if (s) go('#/sheet/' + s.id); } })]));
+  },
+  function (c, rer) {
+    c.append(el('h3', { text: 'Race' }), fl('Race', sel('b-race', [['', 'Choose\u2026']].concat(RULES.races.map(function (r) { return r.n; })).concat([['__custom', 'Custom race\u2026']]), BLD.race, function (v) { BLD.race = v; BLD.sub = ''; BLD.abo = []; BLD.skills = []; BLD.langs = []; rer(); }, 'Race')));
+    var r = bRace();
+    if (BLD.race === '__custom') {
+      c.append(fl('Race name', tin('b-race-custom', BLD.raceCustom, function (v) { BLD.raceCustom = v; }, 'Custom race name', 'e.g. Aasimar')),
+        fl('Speed (ft.)', tin('b-speed', BLD.speed, function (v) { BLD.speed = v; }, 'Speed')),
+        el('div', { class: 'r2' }, [fl('+2 to', sel('b-cab2', ABIL.map(function (a) { return [a[0], a[2]]; }), BLD.cab2, function (v) { BLD.cab2 = v; }, '+2 ability')),
+          fl('+1 to', sel('b-cab1', [['', 'None']].concat(ABIL.map(function (a) { return [a[0], a[2]]; })), BLD.cab1, function (v) { BLD.cab1 = v; }, '+1 ability'))]),
+        fl('Racial traits', tin('b-rtraits', BLD.rtraits, function (v) { BLD.rtraits = v; }, 'Racial traits', 'Darkvision, resistances\u2026', 'textarea')));
+    } else if (r) {
+      if (r.sub.length) {
+        c.append(fl('Subrace', sel('b-subrace', [['', 'None']].concat(r.sub.map(function (s) { return s.n; })).concat([['__custom', 'Custom subrace\u2026']]), BLD.sub, function (v) { BLD.sub = v; rer(); }, 'Subrace')));
+        if (BLD.sub === '__custom') c.append(fl('Subrace name', tin('b-sub-custom', BLD.subCustom, function (v) { BLD.subCustom = v; }, 'Custom subrace', 'e.g. Wood')));
+      } else {
+        c.append(fl('Subrace / variant (optional)', sel('b-subrace', [['', 'None'], ['__custom', 'Custom\u2026']], BLD.sub, function (v) { BLD.sub = v; rer(); }, 'Subrace')));
+        if (BLD.sub === '__custom') c.append(fl('Subrace name', tin('b-sub-custom', BLD.subCustom, function (v) { BLD.subCustom = v; }, 'Custom subrace')));
+      }
+      if (r.abo) {
+        var box = el('div', { class: 'chips', id: 'b-abo' });
+        r.abo.from.forEach(function (k) {
+          var on = BLD.abo.indexOf(k) >= 0;
+          box.append(el('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), id: 'b-abo-' + k, text: ABN[k], onclick: function () {
+            if (on) BLD.abo = BLD.abo.filter(function (x) { return x !== k; }); else if (BLD.abo.length < r.abo.n) BLD.abo.push(k); rer(); } }));
+        });
+        c.append(el('div', { class: 'lbl', text: 'Choose ' + r.abo.n + ' abilities for +' + r.abo.b }), box);
+      }
+      var rb = raceBonus(), bon = ABIL.filter(function (a) { return rb[a[0]]; }).map(function (a) { return a[1] + ' +' + rb[a[0]]; }).join(', ');
+      var s = bSub();
+      c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Abilities' }), el('dd', { text: bon || '\u2014' }), el('dt', { text: 'Speed' }), el('dd', { text: r.spd + ' ft.' }), el('dt', { text: 'Size' }), el('dd', { text: r.size }),
+        el('dt', { text: 'Languages' }), el('dd', { text: r.lang.join(', ') + (langNeeded() ? ' + ' + langNeeded() + ' of your choice' : '') })]));
+      var tr = r.tr.concat(s ? s.tr : []);
+      if (tr.length) c.append(el('div', { class: 'lbl', text: 'Traits' }), el('div', {}, tr.map(function (t) { return el('details', { class: 'chelp' }, [el('summary', { text: t.n }), el('p', { text: t.d })]); })));
+    }
+  },
+  function (c, rer) {
+    c.append(el('h3', { text: 'Class (level 1)' }), fl('Class', sel('b-class', [['', 'Choose\u2026']].concat(RULES.classes.map(function (x) { return x.n; })).concat([['__custom', 'Custom class\u2026']]), BLD.cls, function (v) { BLD.cls = v; BLD.skills = []; BLD.eqo = {}; BLD.cantrips = []; BLD.spells = []; BLD.tools = null; rer(); }, 'Class')));
+    var cl = bCls();
+    if (BLD.cls === '__custom') {
+      var abo = ABIL.map(function (a) { return [a[0], a[2]]; });
+      c.append(fl('Class name', tin('b-class-custom', BLD.clsCustom, function (v) { BLD.clsCustom = v; }, 'Custom class name', 'e.g. Blood Hunter')),
+        fl('Hit die', sel('b-hd', [['6', 'd6'], ['8', 'd8'], ['10', 'd10'], ['12', 'd12']], BLD.hd, function (v) { BLD.hd = v; }, 'Hit die')),
+        el('div', { class: 'r2' }, [fl('Save proficiency 1', sel('b-save1', abo, BLD.save1, function (v) { BLD.save1 = v; }, 'Save 1')), fl('Save proficiency 2', sel('b-save2', abo, BLD.save2, function (v) { BLD.save2 = v; }, 'Save 2'))]),
+        fl('Spellcasting ability', sel('b-cast', [['', 'Not a spellcaster']].concat(abo), BLD.cast, function (v) { BLD.cast = v; }, 'Spellcasting ability')),
+        fl('Level 1 features', tin('b-cfeat', BLD.cfeat, function (v) { BLD.cfeat = v; }, 'Class features', 'Type your level 1 features', 'textarea')));
+    } else if (cl) {
+      var dl = el('datalist', { id: 'b-sub-list' }, cl.sub.map(function (s) { return el('option', { value: s.n }); }));
+      var si = tin('b-subclass', BLD.subclass, function (v) { BLD.subclass = v; }, 'Subclass', cl.subl[0] === 1 ? 'Chosen at level 1, e.g. ' + cl.sub[0].n : 'Optional now (chosen at level ' + cl.subl[0] + ')');
+      si.setAttribute('list', 'b-sub-list');
+      c.append(fl('Subclass (SRD or type your own)', si), dl);
+      var l1 = cl.lv[0];
+      c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Hit die' }), el('dd', { text: 'd' + cl.hd }), el('dt', { text: 'Saves' }), el('dd', { text: cl.saves.map(function (k) { return ABN[k]; }).join(', ') }),
+        el('dt', { text: 'Proficiencies' }), el('dd', { text: cl.prof.join(', ') || '\u2014' }), el('dt', { text: 'Spellcasting' }), el('dd', { text: cl.cast ? ABN[cl.cast] : 'None' })]));
+      if (l1.f.length) c.append(el('div', { class: 'lbl', text: 'Level 1 features' }), el('div', {}, l1.f.map(function (fi) { var f = RULES.features[fi]; return el('details', { class: 'chelp' }, [el('summary', { text: f.n }), el('p', { class: 'sptext', text: f.d })]); })));
+    }
+  },
+  function (c, rer) {
+    c.append(el('h3', { text: 'Background' }), fl('Background', sel('b-bg', [['', 'Choose\u2026']].concat(RULES.backgrounds.map(function (x) { return x.n; })).concat([['__custom', 'Custom background\u2026']]), BLD.bg, function (v) { BLD.bg = v; BLD.skills = []; BLD.langs = []; BLD.tools = null; rer(); }, 'Background')));
+    c.append(el('p', { class: 'phint', text: 'The SRD includes only one background (Acolyte). Use Custom for Sage, Soldier, Criminal and the rest.' }));
+    var b = bBg(), sk = SKILLS.map(function (s) { return [s[0], s[1]]; });
+    if (BLD.bg === '__custom') {
+      c.append(fl('Background name', tin('b-bg-custom', BLD.bgCustom, function (v) { BLD.bgCustom = v; }, 'Custom background', 'e.g. Sage')),
+        el('div', { class: 'r2' }, [fl('Skill 1', sel('b-bgsk1', sk, BLD.bgsk1, function (v) { BLD.bgsk1 = v; BLD.skills = []; }, 'Background skill 1')), fl('Skill 2', sel('b-bgsk2', sk, BLD.bgsk2, function (v) { BLD.bgsk2 = v; BLD.skills = []; }, 'Background skill 2'))]),
+        el('div', { class: 'r2' }, [fl('Extra languages', sel('b-bg-langn', ['0', '1', '2'], BLD.bgLangn, function (v) { BLD.bgLangn = v; }, 'Extra languages')), fl('Starting gold', tin('b-bg-gold', BLD.bgGold, function (v) { BLD.bgGold = v; }, 'Starting gold'))]),
+        fl('Feature', tin('b-bg-feat', BLD.bgFeat, function (v) { BLD.bgFeat = v; }, 'Background feature', 'e.g. Researcher. When you attempt to learn\u2026', 'textarea')),
+        fl('Equipment', tin('b-bg-eq', BLD.bgEq, function (v) { BLD.bgEq = v; }, 'Background equipment', 'One item per line', 'textarea')));
+    } else if (b) {
+      c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Skills' }), el('dd', { text: b.sk.map(function (k) { return SKILLS.filter(function (s) { return s[0] === k; })[0][1]; }).join(', ') }),
+        el('dt', { text: 'Languages' }), el('dd', { text: b.langn + ' of your choice' }), el('dt', { text: 'Equipment' }), el('dd', { text: b.eq.join(', ') + ', ' + b.gold + ' gp' })]),
+        el('details', { class: 'chelp' }, [el('summary', { text: 'Feature: ' + b.feat.n }), el('p', { class: 'sptext', text: b.feat.d })]));
+    }
+  },
+  function (c, rer) {
+    c.append(el('h3', { text: 'Ability scores' }));
+    var ms = el('div', { class: 'chips', role: 'tablist' });
+    [['array', 'Standard array'], ['point', 'Point buy'], ['roll', 'Roll 4d6'], ['manual', 'Custom']].forEach(function (m) {
+      ms.append(el('button', { type: 'button', class: 'chip' + (BLD.method === m[0] ? ' on' : ''), id: 'm-' + m[0], text: m[1], onclick: function () { BLD.method = m[0]; rer(); } }));
+    });
+    c.append(ms);
+    var rb = raceBonus(), fs = finalScores(), grid = el('div', { class: 'abtbl' });
+    grid.append(el('b', { text: 'Ability' }), el('b', { text: 'Base' }), el('b', { text: 'Race' }), el('b', { text: 'Score' }));
+    var arr = [15, 14, 13, 12, 10, 8];
+    ABIL.forEach(function (a) {
+      var k = a[0], ctl;
+      if (BLD.method === 'array') ctl = sel('ab-' + k, [['', '\u2014']].concat(arr.map(String)), BLD.arr[k], function (v) { BLD.arr[k] = v; rer(); }, a[2] + ' base score');
+      else if (BLD.method === 'point') ctl = el('div', { class: 'trrow' }, [
+        el('button', { type: 'button', class: 'sgn', id: 'pb-' + k + '-minus', 'aria-label': 'Lower ' + a[2], text: '\u2212', disabled: BLD.pb[k] <= 8, onclick: function () { BLD.pb[k]--; rer(); } }),
+        el('span', { class: 'trmod', id: 'pb-' + k, text: String(BLD.pb[k]) }),
+        el('button', { type: 'button', class: 'sgn', id: 'pb-' + k + '-plus', 'aria-label': 'Raise ' + a[2], text: '+', disabled: BLD.pb[k] >= 15 || pbSpent() - PB_COST[BLD.pb[k]] + PB_COST[BLD.pb[k] + 1] > 27, onclick: function () { BLD.pb[k]++; rer(); } })]);
+      else if (BLD.method === 'roll') ctl = sel('ab-' + k, [['', '\u2014']].concat(BLD.rolls.map(function (v, j) { return [String(j), String(v)]; })), BLD.rollAs[k], function (v) { BLD.rollAs[k] = v; rer(); }, a[2] + ' base score');
+      else { ctl = tin('ab-' + k, BLD.man[k], function (v) { BLD.man[k] = v; var o = document.getElementById('fs-' + k), f = finalScores()[k]; if (o) o.textContent = isFinite(f) ? f + ' (' + sgn(modOf(f)) + ')' : '—'; }, a[2] + ' base score'); ctl.setAttribute('inputmode', 'numeric'); }
+      grid.append(el('span', { text: a[2] }), ctl, el('span', { text: rb[k] ? '+' + rb[k] : '' }), el('b', { id: 'fs-' + k, text: isFinite(fs[k]) ? fs[k] + ' (' + sgn(modOf(fs[k])) + ')' : '\u2014' }));
+    });
+    if (BLD.method === 'point') c.append(el('p', { class: 'cnote', id: 'pb-left', text: 'Points left: ' + (27 - pbSpent()) + ' of 27' }));
+    if (BLD.method === 'array') c.append(el('p', { class: 'phint', text: 'Assign 15, 14, 13, 12, 10 and 8, one each.' }));
+    if (BLD.method === 'roll') {
+      c.append(el('button', { class: 'btn alt', id: 'roll-scores', text: BLD.rolls.length ? 'Roll again' : 'Roll 6 scores (4d6, drop lowest)', onclick: function () {
+        BLD.rolls = []; BLD.rollAs = { str: '', dex: '', con: '', int: '', wis: '', cha: '' };
+        for (var j = 0; j < 6; j++) { var ds = [rnd(6), rnd(6), rnd(6), rnd(6)].sort(function (x, y) { return y - x; }); var t = ds[0] + ds[1] + ds[2]; BLD.rolls.push(t); addRoll('Ability score', '4d6[' + ds.join(',') + '] drop ' + ds[3], t); }
+        rer(); } }));
+      if (BLD.rolls.length) c.append(el('p', { class: 'pool', id: 'rolled', text: BLD.rolls.join(', ') }));
+    }
+    if (BLD.method === 'manual') c.append(el('p', { class: 'phint', text: 'Type any scores (e.g. from a table roll or your DM\u2019s method).' }));
+    c.append(grid);
+  },
+  function (c, rer) {
+    var ci = clsInfo(), fx = fixedSkills(), any = anySkillN(), need = ci.skN + any;
+    var allowAll = any > 0 || !ci.skFrom || (ci.skFrom && ci.skFrom.some(function (k) { return fx[k]; }));
+    c.append(el('h3', { text: 'Skills & tools' }), el('p', { class: 'cnote', id: 'sk-count', text: 'Choose ' + need + ' skill' + (need === 1 ? '' : 's') + ' (' + BLD.skills.length + ' chosen)' + (ci.skFrom ? ' from your class list' + (allowAll ? ' (any skill allowed to replace overlaps / racial picks)' : '') : '') + '.' }));
+    var g = el('div', { class: 'skgrid' });
+    SKILLS.forEach(function (s) {
+      var k = s[0], fixed = fx[k], on = !!fixed || BLD.skills.indexOf(k) >= 0, inList = !ci.skFrom || ci.skFrom.indexOf(k) >= 0;
+      var c2 = el('input', { type: 'checkbox', id: 'sk-' + k, 'aria-label': s[1] });
+      c2.checked = on; c2.disabled = !!fixed || (!on && (BLD.skills.length >= need || (!inList && !allowAll)));
+      c2.addEventListener('change', function () { if (c2.checked) BLD.skills.push(k); else BLD.skills = BLD.skills.filter(function (x) { return x !== k; }); rer(); });
+      g.append(el('label', { class: 'skrow' + (inList ? ' inlist' : '') }, [c2, el('span', { text: s[1] + ' ' }), el('small', { text: fixed ? '(' + fixed + ')' : s[2] })]));
+    });
+    c.append(g, fl('Armor, weapon & tool proficiencies (edit freely)', tin('b-tools', BLD.tools == null ? defaultTools() : BLD.tools, function (v) { BLD.tools = v; }, 'Other proficiencies', '', 'textarea')));
+  },
+  function (c, rer) {
+    var need = langNeeded(), fixed = fixedLangs();
+    c.append(el('h3', { text: 'Languages' }), el('p', { class: 'cnote', text: 'You know ' + (fixed.join(', ') || '\u2014') + '. ' + (need ? 'Choose ' + need + ' more (' + BLD.langs.length + ' chosen).' : 'No extra languages to choose \u2014 add any your DM allows below.') }));
+    var box = el('div', { class: 'chips' });
+    RULES.languages.filter(function (l) { return fixed.indexOf(l) < 0; }).forEach(function (l) {
+      var on = BLD.langs.indexOf(l) >= 0;
+      box.append(el('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), id: 'lang-' + slug(l), text: l, onclick: function () { if (on) BLD.langs = BLD.langs.filter(function (x) { return x !== l; }); else BLD.langs.push(l); rer(); } }));
+    });
+    c.append(box, fl('Other languages (comma separated)', tin('b-lang-custom', BLD.langCustom, function (v) { BLD.langCustom = v; }, 'Custom languages', 'e.g. Thieves\u2019 Cant')));
+  },
+  function (c) {
+    var cl = bCls(), b = bBg();
+    c.append(el('h3', { text: 'Starting equipment' }));
+    function groups(list, store, pre) {
+      list.forEach(function (o, i) {
+        var g = el('fieldset', { class: 'eqgrp' }, [el('legend', { text: o.d || 'Choose one' })]);
+        o.o.forEach(function (t, j) {
+          var r = el('input', { type: 'radio', name: pre + i, id: pre + i + '-' + j }); r.checked = (store[i] == null ? 0 : store[i]) === j;
+          r.addEventListener('change', function () { store[i] = j; });
+          g.append(el('label', { class: 'skrow' }, [r, el('span', { text: t })]));
+        });
+        c.append(g);
+      });
+    }
+    if (cl) { c.append(el('p', { class: 'cnote', text: 'You get: ' + (cl.eq.join(', ') || 'nothing fixed') + '.' })); groups(cl.eqo, BLD.eqo, 'eq-'); }
+    if (b) { c.append(el('p', { class: 'cnote', text: 'From your background: ' + b.eq.join(', ') + ', ' + b.gold + ' gp.' })); groups(b.eqo, BLD.bgeqo, 'bgeq-'); }
+    c.append(fl('Other equipment (one per line)', tin('b-eq-custom', BLD.eqCustom, function (v) { BLD.eqCustom = v; }, 'Custom equipment', BLD.cls === '__custom' ? 'Your class\u2019s starting gear' : 'Anything else', 'textarea')));
+  },
+  function (c, rer) {
+    var ci = clsInfo(), cnt = spellCounts();
+    c.append(el('h3', { text: 'Spells' }));
+    if (!cnt) {
+      c.append(el('p', { class: 'cnote', text: 'Type your cantrips and level 1 spells, one per line.' }));
+    } else {
+      var note = ci.style === 'spellbook' ? 'Your spellbook starts with 6 level 1 spells.' : ci.style === 'prepared' ? 'You prepare ' + cnt.n + ' spells a day (level + ' + ABN[ci.cast] + ' modifier) from the whole list; pick today\u2019s.' : 'You know ' + cnt.n + ' level 1 spell' + (cnt.n === 1 ? '' : 's') + '.';
+      c.append(el('p', { class: 'cnote', text: 'Choose ' + cnt.c + ' cantrips (' + BLD.cantrips.length + ' chosen)' + (cnt.n ? ' and ' + cnt.n + ' level 1 spells (' + BLD.spells.length + ' chosen). ' + note : '.') }));
+      var srch = tin('sp-search', BLD.spq || '', function (v) { BLD.spq = v; filt(); }, 'Search spells', 'Search spells');
+      c.append(srch);
+      var lists = el('div');
+      c.append(lists);
+      spellList().then(function (all) {
+        function grp(lv, store, max, pre) {
+          var items = all.filter(function (s) { return s.l === lv && hasClass(s, ci.name); }).sort(function (a, b) { return a.n < b.n ? -1 : 1; });
+          var g = el('div', { class: 'spgrid' });
+          items.forEach(function (s) {
+            var key = store === 'cantrips' ? BLD.cantrips : BLD.spells, on = key.indexOf(s.n) >= 0;
+            var cb = el('input', { type: 'checkbox', id: pre + slug(s.n), 'aria-label': s.n }); cb.checked = on; cb.disabled = !on && key.length >= max;
+            cb.addEventListener('change', function () { if (cb.checked) key.push(s.n); else key.splice(key.indexOf(s.n), 1); rer(); });
+            g.append(el('label', { class: 'skrow sprowpick', 'data-n': s.n.toLowerCase() }, [cb, el('span', { text: s.n + ' ' }), el('small', { text: s.s }),
+              el('button', { type: 'button', class: 'spinfo', 'aria-label': 'Spell details: ' + s.n, text: 'i', onclick: function (e) { e.preventDefault(); showSpell(s.n); } })]));
+          });
+          return g;
+        }
+        if (cnt.c) lists.append(el('div', { class: 'lbl', text: 'Cantrips' }), grp(0, 'cantrips', cnt.c, 'spc-'));
+        if (cnt.n) lists.append(el('div', { class: 'lbl', text: 'Level 1 spells' }), grp(1, 'spells', cnt.n, 'sp1-'));
+        filt();
+      }, function () { lists.append(el('p', { class: 'cnote', text: 'Spell list unavailable offline \u2014 type them below.' })); });
+      function filt() { var q = (BLD.spq || '').toLowerCase(); lists.querySelectorAll('.sprowpick').forEach(function (r) { r.hidden = q && r.dataset.n.indexOf(q) < 0; }); }
+    }
+    c.append(fl('Other cantrips (one per line)', tin('b-cantrips-custom', BLD.cantripsCustom, function (v) { BLD.cantripsCustom = v; }, 'Custom cantrips', 'e.g. from your race', 'textarea')),
+      fl('Other level 1 spells (one per line)', tin('b-spells-custom', BLD.spellsCustom, function (v) { BLD.spellsCustom = v; }, 'Custom spells', '', 'textarea')));
+  },
+  function (c) {
+    var d = buildData();
+    c.append(el('h3', { text: 'Summary' }), el('p', { class: 'cnote', text: 'Check it over. You can change anything on the sheet afterwards.' }));
+    var rows = [['Name', d.name], ['Race', d.race], ['Class', d.class_level], ['Background', d.background], ['Alignment', d.alignment],
+      ['Abilities', ABIL.map(function (a) { return a[1] + ' ' + d[a[0]] + ' (' + d[a[0] + '_mod'] + ')'; }).join(', ')],
+      ['HP', d.hp_max + ' (hit die ' + d.hd_total + ')'], ['AC', d.ac], ['Initiative', d.initiative], ['Speed', d.speed], ['Proficiency', d.prof_bonus],
+      ['Saves', ABIL.filter(function (a) { return d['save_' + a[0] + '_p']; }).map(function (a) { return a[2] + ' ' + d['save_' + a[0] + '_v']; }).join(', ')],
+      ['Skills', SKILLS.filter(function (s) { return d['skill_' + s[0] + '_p']; }).map(function (s) { return s[1] + ' ' + d['skill_' + s[0] + '_v']; }).join(', ')],
+      ['Passive Perception', d.passive_perception],
+      ['Attacks', [1, 2, 3].filter(function (i) { return d['attack_' + i + '_name']; }).map(function (i) { return d['attack_' + i + '_name'] + ' ' + d['attack_' + i + '_bonus'] + ', ' + d['attack_' + i + '_damage']; }).join('; ')],
+      ['Equipment', (d.equipment || '').split('\n').join(', ') + (d.gp ? '; ' + d.gp + ' gp' : '')],
+      ['Proficiencies', d.proficiencies], ['Features', d.features],
+      ['Spellcasting', d.spell_ability ? d.spell_ability + ', DC ' + d.spell_dc + ', attack ' + d.spell_attack + (d.slots_1_total ? ', ' + d.slots_1_total + ' level 1 slots' : '') : ''],
+      ['Cantrips', (d.cantrips || '').split('\n').join(', ')], ['Level 1 spells', (d.spells_1 || '').split('\n').join(', ')]];
+    c.append(el('dl', { class: 'spdl bsum', id: 'b-summary' }, rows.filter(function (r) { return r[1]; }).reduce(function (a, r) { return a.concat([el('dt', { text: r[0] }), el('dd', { text: r[1] })]); }, [])));
+  }
+];
+
+/* ---------- level-up helper ---------- */
+var UNDO_KEY = 'cs-undo:';
+function getUndo(id) { try { return JSON.parse(localStorage.getItem(UNDO_KEY + id)); } catch (e) { return null; } }
+function classParts(cl) { var out = [], re = /([A-Za-z][A-Za-z'\u2019 -]*?)\s+(\d{1,2})\b/g, m; while ((m = re.exec(String(cl || '')))) { var n = +m[2]; if (n >= 1 && n <= 20) out.push({ name: m[1].trim(), level: n, index: m.index }); } return out; }
+function levelUp(sheet) {
+  loadRules().then(function (R) { return spellList().then(function (sp) { return [R, sp]; }, function () { return [R, []]; }); }).then(function (x) { luStart(sheet, x[0], x[1]); })
+    .catch(function () { toast('Could not load the rules data. Check your connection.', 4000); });
+}
+function luStart(sheet, R, allSpells) {
+  var d = sheet.data, parts = classParts(d.class_level);
+  if (!parts.length) { openModal('Level up', [el('p', { class: 'mmsg', text: 'Type your class and level on the Main tab first (for example "Wizard 2").' }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal })]); return; }
+  if (parts.length > 1) { openModal('Level up', [el('p', { class: 'mmsg', id: 'lu-multi', text: 'The level-up helper handles one class at a time. Multiclass characters (' + d.class_level + ') aren\u2019t supported yet \u2014 please update the sheet by hand.' }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal })]); return; }
+  var p = parts[0], from = p.level, to = from + 1;
+  if (from >= 20) { openModal('Level up', [el('p', { class: 'mmsg', text: 'Already level 20.' }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal })]); return; }
+  var cls = R.classes.filter(function (c) { return c.n.toLowerCase() === p.name.toLowerCase().split(' ').pop() || p.name.toLowerCase().indexOf(c.n.toLowerCase()) >= 0; })[0] || null;
+  var subM = /\(([^)]+)\)/.exec(d.class_level || ''), subName = subM ? subM[1].trim() : '';
+  var srdSub = cls && subName ? cls.sub.filter(function (s) { return s.n.toLowerCase() === subName.toLowerCase() || subName.toLowerCase().indexOf(s.n.toLowerCase()) >= 0; })[0] : null;
+  var hdm = /d(\d+)/i.exec(d.hd_total || ''), hd = cls ? cls.hd : (hdm ? +hdm[1] : 8);
+  var conM = abilMod(d, 'con');
+  var L = { hpMode: 'avg', roll: null, asiMode: '2', asiA: 'str', asiB: 'dex', feat: '', subclass: '', cantrips: [], spells: [], featTxt: '' };
+  var newLv = cls ? cls.lv[to - 1] : null, oldLv = cls ? cls.lv[from - 1] : null;
+  var pbOld = cls ? oldLv.pb : Math.ceil(from / 4) + 1, pbNew = cls ? newLv.pb : Math.ceil(to / 4) + 1;
+  var asi = cls ? newLv.asi : [4, 8, 12, 16, 19].indexOf(to) >= 0;
+  var maxSlot = 0; if (newLv && newLv.sc) for (var q = 9; q >= 1; q--) if (newLv.sc[q + 1]) { maxSlot = q; break; }
+  var newCantrips = newLv && newLv.sc && oldLv.sc ? Math.max(0, newLv.sc[0] - oldLv.sc[0]) : 0;
+  var newSpells = !cls || !newLv.sc ? 0 : cls.style === 'spellbook' ? 2 : cls.style === 'known' ? Math.max(0, newLv.sc[1] - (oldLv.sc ? oldLv.sc[1] : 0)) : 0;
+  function render() {
+    var k = [];
+    k.push(el('p', { class: 'mmsg', id: 'lu-head', text: (cls ? cls.n : p.name) + ' ' + from + ' \u2192 ' + to + '. XP needed for level ' + to + ': ' + XP_TABLE[to - 1].toLocaleString() + (d.xp ? ' (sheet shows ' + d.xp + ')' : '') + '.' }));
+    if (!cls) k.push(el('p', { class: 'pnote', text: '"' + p.name + '" isn\u2019t an SRD class, so slots and features aren\u2019t known \u2014 HP, hit dice and proficiency are still handled.' }));
+    // HP
+    var avg = Math.floor(hd / 2) + 1;
+    k.push(el('h3', { text: 'Hit points' }), el('div', { class: 'r2' }, [
+      el('button', { class: 'btn' + (L.hpMode === 'avg' ? '' : ' alt'), id: 'lu-hp-avg', text: 'Average: ' + avg, onclick: function () { L.hpMode = 'avg'; render(); } }),
+      el('button', { class: 'btn' + (L.hpMode === 'roll' ? '' : ' alt'), id: 'lu-hp-roll', text: L.roll ? 'Rolled ' + L.roll + ' (reroll)' : 'Roll d' + hd, onclick: function () { L.roll = rnd(hd); addRoll('Level ' + to + ' HP', 'd' + hd + '[' + L.roll + ']', L.roll); L.hpMode = 'roll'; render(); } })]),
+      el('p', { class: 'cnote', id: 'lu-hp', text: '+' + hpGain() + ' HP (' + (L.hpMode === 'roll' && L.roll ? L.roll : avg) + ' ' + sgn(conM) + ' CON, minimum 1)' }));
+    k.push(el('p', { class: 'cnote', text: 'Proficiency bonus: ' + sgn(pbOld) + (pbNew !== pbOld ? ' \u2192 ' + sgn(pbNew) : ' (no change)') }));
+    if (newLv && newLv.sc) {
+      var sl = []; for (var i = 1; i <= 9; i++) if (newLv.sc[i + 1]) sl.push('L' + i + ': ' + newLv.sc[i + 1]);
+      k.push(el('p', { class: 'cnote', id: 'lu-slots', text: 'Spell slots: ' + sl.join(', ') }));
+    }
+    // features
+    var fl2 = [];
+    if (cls) newLv.f.forEach(function (fi) { var f = R.features[fi]; if (f) fl2.push({ n: f.n, d: f.d }); });
+    var needSub = cls && cls.subl[0] === to && !subName;
+    if (cls && cls.subl.indexOf(to) >= 0) {
+      if (srdSub && srdSub.lv[String(to)]) srdSub.lv[String(to)].forEach(function (fi) { var f = R.features[fi]; if (f) fl2.push({ n: f.n + ' (' + srdSub.n + ')', d: f.d }); });
+      else if (subName && !srdSub) k.push(el('p', { class: 'pnote', id: 'lu-subnote', text: 'Your ' + subName + ' subclass gains a feature at level ' + to + '. It isn\u2019t in the SRD, so type it into Features & traits after applying.' }));
+    }
+    if (needSub) {
+      var dl = el('datalist', { id: 'lu-sub-list' }, cls.sub.map(function (s) { return el('option', { value: s.n }); }));
+      var si = tin('lu-subclass', L.subclass, function (v) { L.subclass = v; }, 'Subclass', 'Choose your subclass (SRD: ' + cls.sub.map(function (s) { return s.n; }).join(', ') + ', or your own)'); si.setAttribute('list', 'lu-sub-list');
+      k.push(el('h3', { text: 'Subclass' }), si, dl);
+    }
+    k.push(el('h3', { text: 'New features' }));
+    if (fl2.length) fl2.forEach(function (f) { k.push(el('details', { class: 'chelp' }, [el('summary', { text: f.n }), el('p', { class: 'sptext', text: f.d })])); });
+    else k.push(el('p', { class: 'cnote', id: 'lu-nofeat', text: cls ? 'No new class features at level ' + to + '.' : 'Type any new features into Features & traits.' }));
+    // ASI
+    if (asi) {
+      var ab = ABIL.map(function (a) { return [a[0], a[2]]; });
+      k.push(el('h3', { text: 'Ability Score Improvement' }), sel('lu-asi-mode', [['2', '+2 to one ability'], ['11', '+1 to two abilities'], ['feat', 'Take a feat instead']], L.asiMode, function (v) { L.asiMode = v; render(); }, 'ASI choice'));
+      if (L.asiMode === 'feat') k.push(tin('lu-feat', L.featTxt, function (v) { L.featTxt = v; }, 'Feat', 'Feat name and what it does (SRD: ' + R.feats.map(function (f) { return f.n; }).join(', ') + ')'));
+      else k.push(el('div', { class: 'r2' }, [sel('lu-asi-a', ab, L.asiA, function (v) { L.asiA = v; }, 'Ability A'), L.asiMode === '11' ? sel('lu-asi-b', ab, L.asiB, function (v) { L.asiB = v; }, 'Ability B') : el('span')]));
+    }
+    // spells
+    function pick(title, lvMax, lvMin, n, store, pre) {
+      var items = allSpells.filter(function (s) { return s.l >= lvMin && s.l <= lvMax && hasClass(s, cls.n); }).sort(function (a, b) { return a.l - b.l || (a.n < b.n ? -1 : 1); });
+      var have = {}; ['cantrips'].concat(LEVELS.map(function (x) { return 'spells_' + x; })).forEach(function (kk) { String(d[kk] || '').split('\n').forEach(function (s) { if (s.trim()) have[spellKey(s)] = true; }); });
+      items = items.filter(function (s) { return !have[spellKey(s.n)]; });
+      var g = el('div', { class: 'spgrid lu-pick' });
+      items.forEach(function (s) {
+        var on = store.indexOf(s.n) >= 0, cb = el('input', { type: 'checkbox', id: pre + slug(s.n), 'aria-label': s.n }); cb.checked = on; cb.disabled = !on && store.length >= n;
+        cb.addEventListener('change', function () { if (cb.checked) store.push(s.n); else store.splice(store.indexOf(s.n), 1); render(); });
+        g.append(el('label', { class: 'skrow' }, [cb, el('span', { text: s.n + ' ' }), el('small', { text: s.l ? 'L' + s.l : 'cantrip' })]));
+      });
+      k.push(el('h3', { text: title + ' (' + store.length + '/' + n + ')' }), g);
+    }
+    if (cls && newCantrips && allSpells.length) pick('New cantrips', 0, 0, newCantrips, L.cantrips, 'lu-c-');
+    if (cls && newSpells && allSpells.length) pick(cls.style === 'spellbook' ? 'Two spells for your spellbook' : 'New spells known', maxSlot, 1, newSpells, L.spells, 'lu-s-');
+    if (cls && cls.style === 'prepared') k.push(el('p', { class: 'phint', text: 'You prepare spells each day from the whole ' + cls.n + ' list, so there are no new spells to learn.' }));
+    k.push(el('button', { class: 'btn', id: 'lu-preview', text: 'Preview changes', onclick: preview }), el('button', { class: 'btn alt', text: 'Cancel', onclick: closeModal }));
+    if (R.attribution) k.push(el('p', { class: 'attrib', text: R.attribution }));
+    openModal('Level up to ' + to, k);
+    modalEl.classList.add('tall');
+  }
+  function hpGain() { var base = L.hpMode === 'roll' && L.roll ? L.roll : Math.floor(hd / 2) + 1; return Math.max(1, base + conM); }
+  function changes() {
+    var ch = {}, n = function (v) { var x = parseInt(String(v == null ? '' : v).replace(/^\+/, ''), 10); return isFinite(x) ? x : null; };
+    function set(key, val) { val = val == null ? '' : String(val); if (String(d[key] == null ? '' : d[key]) !== val) ch[key] = val; }
+    var cl = String(d.class_level);
+    cl = cl.slice(0, p.index) + cl.slice(p.index).replace(/(\d{1,2})\b/, String(to));
+    if (L.subclass.trim()) cl = cl.replace(/\s*$/, ' (' + L.subclass.trim() + ')');
+    set('class_level', cl);
+    var g = hpGain(), conDelta = 0;
+    // ASI
+    var inc = {};
+    if (asi && L.asiMode !== 'feat') { inc[L.asiA] = (inc[L.asiA] || 0) + (L.asiMode === '2' ? 2 : 1); if (L.asiMode === '11') inc[L.asiB] = (inc[L.asiB] || 0) + 1; }
+    var modDelta = {};
+    Object.keys(inc).forEach(function (a) {
+      var old = n(d[a]); if (old == null) return; var nv = Math.min(20, old + inc[a]);
+      set(a, nv); var md = modOf(nv) - modOf(old); modDelta[a] = md; if (md) set(a + '_mod', sgn(modOf(nv)));
+    });
+    conDelta = modDelta.con || 0;
+    var hpAdd = g + conDelta * to; // a higher CON raises HP retroactively
+    if (n(d.hp_max) != null) set('hp_max', n(d.hp_max) + hpAdd);
+    if (n(d.hp_current) != null) set('hp_current', n(d.hp_current) + hpAdd);
+    var hdT = /^\s*(\d+)\s*d\s*(\d+)/i.exec(d.hd_total || '');
+    set('hd_total', (hdT ? +hdT[1] + 1 : to) + 'd' + hd);
+    var hdC = /^\s*(\d+)\s*d/i.exec(d.hd_current || '');
+    set('hd_current', (hdC ? +hdC[1] + 1 : to) + 'd' + hd);
+    var pbD = pbNew - pbOld;
+    if (pbD) set('prof_bonus', sgn(pbNew));
+    // keep bonuses consistent when Auto-math is off (Auto-math recalculates on its own)
+    if (!ST.auto) {
+      var bump = function (key, delta) { if (!delta) return; var v = n(ch[key] != null ? ch[key] : d[key]); if (v != null) set(key, sgn(v + delta)); };
+      ABIL.forEach(function (a) { bump('save_' + a[0] + '_v', (d['save_' + a[0] + '_p'] ? pbD : 0) + (modDelta[a[0]] || 0)); });
+      SKILLS.forEach(function (s) { bump('skill_' + s[0] + '_v', (d['skill_' + s[0] + '_p'] ? pbD : 0) + (modDelta[s[2].toLowerCase()] || 0)); });
+      if (modDelta.dex) bump('initiative', modDelta.dex);
+      var pp = n(d.passive_perception), ppd = (d.skill_perception_p ? pbD : 0) + (modDelta.wis || 0); if (pp != null && ppd) set('passive_perception', pp + ppd);
+      var ca = cls && cls.cast ? cls.cast : castAbility(d), cd = pbD + (ca ? (modDelta[ca] || 0) : 0);
+      if (cd) { var dc = n(d.spell_dc); if (dc != null) set('spell_dc', dc + cd); bump('spell_attack', cd); }
+    }
+    if (newLv && newLv.sc) for (var i = 1; i <= 9; i++) { var t = newLv.sc[i + 1]; if (t || d['slots_' + i + '_total']) set('slots_' + i + '_total', t ? t : d['slots_' + i + '_total']); }
+    var add = [];
+    if (cls) newLv.f.forEach(function (fi) { var f = R.features[fi]; if (f) add.push(f.n + ' (' + cls.n + ' ' + to + '). ' + firstSentence(f.d)); });
+    var sub2 = srdSub || (L.subclass && cls ? cls.sub.filter(function (s) { return s.n.toLowerCase() === L.subclass.trim().toLowerCase(); })[0] : null);
+    if (cls && sub2 && sub2.lv[String(to)]) sub2.lv[String(to)].forEach(function (fi) { var f = R.features[fi]; if (f) add.push(f.n + ' (' + sub2.n + ' ' + to + '). ' + firstSentence(f.d)); });
+    if (asi && L.asiMode === 'feat' && L.featTxt.trim()) add.push('Feat (level ' + to + '): ' + L.featTxt.trim());
+    if (add.length) set('features', (String(d.features || '').replace(/\s+$/, '') + (d.features ? '\n' : '') + add.join('\n')));
+    if (L.cantrips.length) { var cr = String(d.cantrips || '').split('\n').filter(function (s) { return s.trim(); }); set('cantrips', cr.concat(L.cantrips).slice(0, SPELL_MAX[0]).join('\n')); }
+    if (L.spells.length) {
+      var byLv = {}; L.spells.forEach(function (nm) { var s = allSpells.filter(function (x) { return x.n === nm; })[0]; var lv = s ? s.l : 1; (byLv[lv] = byLv[lv] || []).push(nm); });
+      Object.keys(byLv).forEach(function (lv) { var key = 'spells_' + lv, rows = String(d[key] || '').split('\n').filter(function (s) { return s.trim(); }); set(key, rows.concat(byLv[lv]).slice(0, SPELL_MAX[lv]).join('\n')); });
+    }
+    return ch;
+  }
+  function preview() {
+    if (needSubCheck()) return;
+    var ch = changes(), keys = Object.keys(ch);
+    var list = el('div', { class: 'rvlist', id: 'lu-changes' }, keys.map(function (k2) {
+      var o = d[k2] == null ? '' : String(d[k2]), nv = ch[k2];
+      var long = o.length > 40 || nv.length > 40 || /\n/.test(nv);
+      var lm = /^spells_(\d)$/.exec(k2), lab = lm ? 'Level ' + lm[1] + ' spells' : k2 === 'cantrips' ? 'Cantrips' : k2 === 'features' ? 'Features & traits' : fieldLabel(k2);
+      return el('div', { class: 'rvrow lu-row', 'data-key': k2 }, [el('span', { class: 'rvn', text: lab }),
+        el('span', { class: 'rvv' }, long ? [el('small', { text: '+ ' + nv.slice(o.length).replace(/^\n/, '').split('\n').join(' \u00B7 ') })] : [el('s', { text: o || '\u2014' }), ' \u2192 ', el('b', { text: nv || '\u2014' })])]);
+    }));
+    openModal('Preview: level ' + to, [el('p', { class: 'mmsg', text: keys.length + ' field' + (keys.length === 1 ? '' : 's') + ' will change. Nothing is saved until you apply.' }), list,
+      el('button', { class: 'btn', id: 'lu-apply', text: 'Apply level ' + to, onclick: function () { apply(ch); } }),
+      el('button', { class: 'btn alt', id: 'lu-back', text: '\u2039 Back', onclick: render })]);
+    modalEl.classList.add('tall');
+  }
+  function needSubCheck() { return false; }
+  function apply(ch) {
+    var prev = {};
+    Object.keys(ch).forEach(function (k2) { prev[k2] = d.hasOwnProperty(k2) ? d[k2] : null; d[k2] = ch[k2]; if (ch[k2] === '') delete d[k2]; });
+    try { localStorage.setItem(UNDO_KEY + sheet.id, JSON.stringify({ at: Date.now(), label: 'Level ' + to, prev: prev })); } catch (e) { /* ignore */ }
+    touch(sheet); closeModal(); toast('Now level ' + to + '. Undo is at the top of the sheet.', 4000); route();
+  }
+  render();
+}
+function undoLevelUp(sheet) {
+  var u = getUndo(sheet.id); if (!u) return;
+  var cur = loadOne(sheet.id) || sheet;
+  Object.keys(u.prev).forEach(function (k) { if (u.prev[k] == null) delete cur.data[k]; else cur.data[k] = u.prev[k]; });
+  try { localStorage.removeItem(UNDO_KEY + sheet.id); } catch (e) { /* ignore */ }
+  touch(cur); toast('Level up undone'); route();
+}
+
+/* ---------- share: QR + file ---------- */
+var QR_MAX = 2000; // characters in the link; beyond this a phone camera struggles to read the code
+function b64u(bytes) { var s = '', i; for (i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function unb64u(str) { var s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); var b = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; }
+function packShare(sheet) {
+  var d = {}; Object.keys(sheet.data).forEach(function (k) { if (k !== 'portrait' && k !== 'notes_json' && k !== 'automath_last') d[k] = sheet.data[k]; });
+  var json = JSON.stringify({ v: 1, t: sheet.type, d: d });
+  var bytes = new TextEncoder().encode(json);
+  if (!window.CompressionStream) return Promise.resolve('j' + b64u(bytes));
+  return new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer().then(function (ab) { return 'z' + b64u(new Uint8Array(ab)); });
+}
+function unpackShare(p) {
+  var kind = p.charAt(0), bytes = unb64u(p.slice(1));
+  var txt = kind === 'z' ? new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : Promise.resolve(new TextDecoder().decode(bytes));
+  return txt.then(function (t) { var o = JSON.parse(t); if (!o || !TYPES[o.t] || !o.d) throw new Error('bad'); return o; });
+}
+function shareLink(p) { return location.origin + location.pathname + '#/import/' + p; }
+function shareSheet(sheet) {
+  openModal('Share ' + sheetName(sheet), [el('p', { class: 'mmsg', text: 'Making the QR code\u2026' })]);
+  var m0 = modalEl;
+  Promise.all([packShare(sheet), loadScript('vendor/qrcode.js')]).then(function (x) {
+    if (modalEl !== m0) return;
+    var link = shareLink(x[0]), kids = [];
+    var omitted = [sheet.data.portrait ? 'portrait' : null, sheet.data.notes_json && sheet.data.notes_json !== '[]' ? 'session notes' : null].filter(Boolean);
+    if (link.length > QR_MAX) {
+      kids.push(el('p', { class: 'pnote', id: 'share-too-big', text: 'This sheet is too big for a QR code a phone can read (' + link.length + ' characters). Use Share as file instead \u2014 it includes everything.' }));
+    } else {
+      var qr = window.qrcode(0, 'L'); qr.addData(link, 'Byte'); qr.make();
+      var n = qr.getModuleCount(), cell = Math.max(2, Math.floor(600 / (n + 8)));
+      kids.push(el('div', { class: 'qrbox' }, [el('img', { id: 'share-qr', src: qr.createDataURL(cell, cell * 4), alt: 'QR code to import ' + sheetName(sheet), 'data-link-length': String(link.length) })]),
+        el('p', { class: 'mmsg', text: 'Scan with a phone camera to open the app and add a copy of this character.' + (omitted.length ? ' The QR leaves out the ' + omitted.join(' and ') + ' to fit \u2014 Share as file includes everything.' : '') }));
+      if (navigator.clipboard) kids.push(el('button', { class: 'btn alt', id: 'share-copy', text: 'Copy link', onclick: function () { navigator.clipboard.writeText(link).then(function () { toast('Link copied'); }, function () { toast('Could not copy'); }); } }));
+    }
+    kids.push(el('button', { class: 'btn', id: 'share-file', text: 'Share as file', onclick: function () { shareFile(sheet); } }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal }));
+    openModal('Share ' + sheetName(sheet), kids);
+    modalEl.classList.add('tall');
+  }).catch(function (e) { openModal('Share', [el('p', { class: 'mmsg', text: 'Could not make the QR code (' + (e && e.message || e) + '). Share as file still works.' }), el('button', { class: 'btn', id: 'share-file', text: 'Share as file', onclick: function () { shareFile(sheet); } }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal })]); });
+}
+function shareFile(sheet) {
+  var cur = loadOne(sheet.id) || sheet;
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'share', exported: new Date().toISOString(), sheets: [{ type: cur.type, created: cur.created, updated: cur.updated, data: cur.data }] };
+  var nm = (sheetName(cur).replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'character') + '.json';
+  shareOrDownload(JSON.stringify(payload), nm, sheetName(cur), 'Shared');
+}
+function addSharedCopy(type, data) {
+  var names = loadAll().map(function (s) { return (s.data.name || '').trim(); });
+  var s = createSheet(type); if (!s) return null;
+  s.data = cleanData(data);
+  if (s.data.name && names.indexOf(s.data.name.trim()) >= 0) s.data.name = s.data.name.trim() + ' (shared copy)';
+  touch(s); return s;
+}
+function importShared(p) {
+  viewList();
+  unpackShare(p).then(function (o) {
+    var nm = (o.d.name || '').trim() || 'Unnamed ' + TYPES[o.t].label.toLowerCase();
+    openModal('Add shared ' + TYPES[o.t].label.toLowerCase() + '?', [
+      el('p', { class: 'mmsg', id: 'share-import-msg', text: nm + (o.d.class_level ? ' \u2014 ' + o.d.class_level : '') + '. This adds a new copy to this device; nothing already here is changed. (Portraits and notes don\u2019t travel by QR.)' }),
+      el('button', { class: 'btn', id: 'share-import-ok', text: 'Add to my sheets', onclick: function () { var s = addSharedCopy(o.t, o.d); closeModal(); if (s) { history.replaceState(null, '', '#/sheet/' + s.id); toast('Added'); route(); } } }),
+      el('button', { class: 'btn alt', id: 'share-import-cancel', text: 'Cancel', onclick: function () { closeModal(); history.replaceState(null, '', '#/'); route(); } })]);
+  }).catch(function () { history.replaceState(null, '', '#/'); toast('That share link is damaged or incomplete.', 4000); route(); });
+}
+
+/* ---------- session notes ---------- */
+function getNotes(sheet) { try { var a = JSON.parse(sheet.data.notes_json || '[]'); return Array.isArray(a) ? a.filter(function (n) { return n && typeof n === 'object'; }) : []; } catch (e) { return []; } }
+function setNotes(sheet, list) { if (list.length) sheet.data.notes_json = JSON.stringify(list); else delete sheet.data.notes_json; touch(sheet); }
+function today() { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+function fmtDay(s) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s || ''); if (!m) return s || ''; try { return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }); } catch (e) { return s; } }
+function renderNotes(sheet, panel, state) {
+  state = state || { q: '', edit: null };
+  var notes = getNotes(sheet).sort(function (a, b) { return (b.date || '').localeCompare(a.date || '') || (b.created || 0) - (a.created || 0); });
+  var kids = [];
+  var rer = function () { renderNotes(sheet, panel, state); };
+  var search = el('input', { type: 'search', id: 'notes-search', 'aria-label': 'Search notes', placeholder: 'Search notes', value: state.q });
+  search.addEventListener('input', function () { state.q = search.value; drawList(); });
+  kids.push(el('div', { class: 'notebar' }, [search, el('button', { class: 'btn', id: 'note-add', text: '+ Add note', onclick: function () { state.edit = 'new'; rer(); } })]));
+  function form(n) {
+    var date = el('input', { type: 'date', id: 'note-date', 'aria-label': 'Note date', value: n ? n.date : today() });
+    var title = el('input', { type: 'text', id: 'note-title', 'aria-label': 'Note title', placeholder: 'Title (e.g. Session 4: The crypt)', value: n ? n.title || '' : '' });
+    var text = el('textarea', { id: 'note-text', 'aria-label': 'Note text', rows: 6, placeholder: 'What happened, loot, NPCs, open threads\u2026' });
+    text.value = n ? n.text || '' : ''; text.addEventListener('input', function () { grow(text); });
+    return el('div', { class: 'pcard noteform' }, [el('h3', { text: n ? 'Edit note' : 'New note' }), fl('Date', date), fl('Title', title), fl('Notes', text),
+      el('div', { class: 'r2' }, [el('button', { class: 'btn alt', id: 'note-cancel', text: 'Cancel', onclick: function () { state.edit = null; rer(); } }),
+        el('button', { class: 'btn', id: 'note-save', text: 'Save note', onclick: function () {
+          if (!title.value.trim() && !text.value.trim()) { toast('Add a title or some text.'); return; }
+          var all = getNotes(sheet), now = Date.now();
+          if (n) all = all.map(function (x) { return x.id === n.id ? Object.assign({}, x, { date: date.value || today(), title: title.value.trim(), text: text.value, updated: now }) : x; });
+          else all.push({ id: uid(), date: date.value || today(), title: title.value.trim(), text: text.value, created: now, updated: now });
+          setNotes(sheet, all); state.edit = null; rer(); toast('Note saved'); } })])]);
+  }
+  if (state.edit === 'new') kids.push(form(null));
+  var listEl = el('div', { class: 'notes', id: 'notes-list' });
+  kids.push(listEl);
+  function drawList() {
+    var q = state.q.trim().toLowerCase();
+    var shown = notes.filter(function (n) { return !q || ((n.title || '') + ' ' + (n.text || '') + ' ' + (n.date || '') + ' ' + fmtDay(n.date)).toLowerCase().indexOf(q) >= 0; });
+    listEl.replaceChildren();
+    if (!notes.length) listEl.append(el('div', { class: 'empty', id: 'notes-empty' }, [el('b', { text: 'No session notes yet' }), 'Keep track of each session: what happened, loot, names and open threads. Notes are kept in backups and shared files, and never printed.']));
+    else if (!shown.length) listEl.append(el('p', { class: 'cnote', id: 'notes-none', text: 'No notes match \u201C' + state.q + '\u201D.' }));
+    shown.forEach(function (n) {
+      if (state.edit === n.id) { listEl.append(form(n)); return; }
+      listEl.append(el('article', { class: 'pcard note', 'data-id': n.id }, [
+        el('div', { class: 'notedate', text: fmtDay(n.date) }), n.title ? el('h3', { class: 'notetitle', text: n.title }) : null,
+        n.text ? el('p', { class: 'notetext', text: n.text }) : null,
+        el('div', { class: 'acts' }, [el('button', { class: 'btn alt small note-edit', text: 'Edit', onclick: function () { state.edit = n.id; rer(); } }),
+          el('button', { class: 'btn danger small note-del', text: 'Delete', onclick: function () {
+            if (!window.confirm('Delete the note "' + (n.title || fmtDay(n.date)) + '"?')) return;
+            setNotes(sheet, getNotes(sheet).filter(function (x) { return x.id !== n.id; })); rer(); toast('Note deleted'); } })])]));
+    });
+  }
+  drawList();
+  panel.replaceChildren.apply(panel, kids);
+  growAll(panel);
+  var f = panel.querySelector('#note-title'); if (f && state.edit === 'new') f.focus();
 }
 
 function gearBtn() { return el('button', { class: 'hdr-pdf gear', id: 'settings-btn', 'aria-label': 'Settings', text: '\u2699\uFE0E', onclick: openSettings }); }
 function fab() { return el('button', { class: 'fab', id: 'dice-fab', 'aria-label': 'Dice tray', text: '\uD83C\uDFB2', onclick: diceTray }); }
 /* ---------- routing & boot ---------- */
 function route() {
-  var m = /^#\/sheet\/([A-Za-z0-9_-]+)$/.exec(location.hash);
-  if (m) viewSheet(m[1]); else viewList();
+  var h = location.hash, m = /^#\/sheet\/([A-Za-z0-9_-]+)$/.exec(h), im = /^#\/import\/([A-Za-z0-9_-]+)$/.exec(h);
+  if (m) viewSheet(m[1]);
+  else if (im) importShared(im[1]);
+  else if (h === '#/build' && ST.build) viewBuild();
+  else viewList();
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('pageshow', function (e) { if (e.persisted) route(); });
 requestPersist();
+applyTheme();
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) { /* old Safari */ }
 route();
 
 if ('serviceWorker' in navigator) {
