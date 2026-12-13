@@ -31,6 +31,7 @@ var TYPES = {
     summary: function (d) { return [d.class_level, d.race].filter(Boolean).join(' · '); },
     tabs: [
       { id: 'main', title: 'Main', blocks: [
+        { title: 'Portrait', open: true, items: [{ t: 'portrait', w: 'full' }] },
         { title: 'Character', open: true, items: [
           T('name', 'Character name', { w: 'full' }),
           T('class_level', 'Class & level'), T('background', 'Background'),
@@ -100,6 +101,7 @@ var TYPES = {
     summary: function (d) { return [d.subtitle, d.type].filter(Boolean).join(' · '); },
     tabs: [
       { id: 'stats', title: 'Stats', blocks: [
+        { title: 'Portrait', open: true, items: [{ t: 'portrait', w: 'full' }] },
         { title: 'Familiar', open: true, items: [
           T('name', 'Name', { w: 'full' }), T('subtitle', 'Subtitle', { w: 'full' }),
           T('type', 'Type'), T('origin', 'Origin')
@@ -371,6 +373,104 @@ function spellRows(sheet, it) {
   render();
   return box;
 }
+/* ---------- portrait ---------- */
+var PORTRAIT_MAX = 800;        // longest side in pixels
+var PORTRAIT_TARGET = 320000;  // aim for a data URL no longer than this many characters
+function loadImage(file) {
+  // <img> applies the photo's EXIF rotation in current browsers; fall back to createImageBitmap
+  return new Promise(function (resolve, reject) {
+    var url = URL.createObjectURL(file), im = new Image();
+    im.onload = function () { resolve({ src: im, w: im.naturalWidth, h: im.naturalHeight, done: function () { URL.revokeObjectURL(url); } }); };
+    im.onerror = function () {
+      URL.revokeObjectURL(url);
+      if (!window.createImageBitmap) { reject(new Error('decode')); return; }
+      createImageBitmap(file, { imageOrientation: 'from-image' }).catch(function () { return createImageBitmap(file); }).then(function (bm) {
+        resolve({ src: bm, w: bm.width, h: bm.height, done: function () { if (bm.close) bm.close(); } });
+      }, function () { reject(new Error('decode')); });
+    };
+    im.src = url;
+  });
+}
+function compressPhoto(file) {
+  return loadImage(file).then(function (img) {
+    if (!img.w || !img.h) { img.done(); throw new Error('decode'); }
+    var scale = Math.min(1, PORTRAIT_MAX / Math.max(img.w, img.h)), q = 0.85, out = '';
+    for (var attempt = 0; attempt < 6; attempt++) {
+      var cw = Math.max(1, Math.round(img.w * scale)), ch = Math.max(1, Math.round(img.h * scale));
+      var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      var x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, cw, ch);   // transparent PNGs get a white background
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(img.src, 0, 0, cw, ch);
+      out = c.toDataURL('image/jpeg', q);
+      if (out.length <= PORTRAIT_TARGET) break;
+      if (q > 0.65) q -= 0.1; else scale *= 0.8;
+    }
+    img.done();
+    if (!/^data:image\/jpeg/.test(out)) throw new Error('decode');
+    return out;
+  });
+}
+function portraitControl(sheet) {
+  var d = sheet.data;
+  var wrap = el('div', { class: 'portrait' });
+  var file = el('input', { type: 'file', accept: 'image/*', hidden: true, id: 'portrait-file' });
+  var thumb = el('div', { class: 'pthumb ' + (sheet.type === 'character' ? 'wide' : 'sq'), id: 'portrait-thumb' });
+  var defY = sheet.type === 'character' ? 25 : 35;
+  var info = el('div', { class: 'pinfo' });
+  function render() {
+    thumb.replaceChildren();
+    info.replaceChildren();
+    if (d.portrait) {
+      var pimg = el('img', { src: d.portrait, alt: 'Portrait' });
+      var py = isFinite(parseFloat(d.portrait_y)) ? parseFloat(d.portrait_y) : defY;
+      pimg.style.objectPosition = '50% ' + py + '%';
+      thumb.append(pimg);
+      var slider = el('input', { type: 'range', min: '0', max: '100', step: '1', id: 'portrait-y', 'aria-label': 'Move the picture up or down in the printed frame' });
+      slider.value = String(py);
+      slider.addEventListener('input', function () { d.portrait_y = slider.value; pimg.style.objectPosition = '50% ' + slider.value + '%'; touch(sheet); });
+      info.append(
+        el('div', { class: 'pbtns' }, [
+          el('button', { type: 'button', class: 'btn alt small', id: 'portrait-change', text: 'Change', onclick: function () { file.click(); } }),
+          el('button', { type: 'button', class: 'btn danger small', id: 'portrait-remove', text: 'Remove', onclick: function () {
+            if (!window.confirm('Remove this portrait?')) return;
+            delete d.portrait; delete d.portrait_y; touch(sheet); render();
+          } })
+        ]),
+        el('label', { class: 'pslide' }, [el('span', { class: 'lbl', text: 'Move picture up / down (this is how it prints)' }), slider]),
+        el('p', { class: 'phint', text: sheet.type === 'character' ? 'Shown at the top of page 1 when you print, with the name over it.' : 'Printed in the portrait frame on the familiar sheet.' })
+      );
+    } else {
+      thumb.append(el('span', { text: 'No portrait' }));
+      info.append(
+        el('button', { type: 'button', class: 'btn small', id: 'portrait-choose', text: 'Choose photo', onclick: function () { file.click(); } }),
+        el('p', { class: 'phint', text: 'Pick a photo from your library or take one. It is shrunk to fit and stored on this device.' })
+      );
+    }
+  }
+  file.addEventListener('change', function () {
+    var f = file.files && file.files[0];
+    file.value = '';
+    if (!f) return;
+    thumb.classList.add('busy');
+    compressPhoto(f).then(function (url) {
+      var old = d.portrait;
+      d.portrait = url;
+      delete d.portrait_y;
+      sheet.updated = Date.now();
+      if (!save(sheet)) {
+        if (old === undefined) delete d.portrait; else d.portrait = old;
+        toast('Not enough storage on this device for that photo. Remove another portrait or export a backup and delete old sheets, then try again.', 6000);
+        setStatus('err');
+      } else setStatus('ok');
+    }, function () {
+      toast('Could not read that photo. Try a JPEG or PNG (HEIC only works in browsers that can display it).', 6000);
+    }).then(function () { thumb.classList.remove('busy'); render(); });
+  });
+  render();
+  wrap.append(thumb, info, file);
+  return wrap;
+}
 function renderItem(sheet, it) {
   switch (it.t) {
     case 'abilities': return abilities(sheet);
@@ -380,6 +480,7 @@ function renderItem(sheet, it) {
     case 'attacks': return attacks(sheet, it.n);
     case 'coins': return coins(sheet);
     case 'slots': return slots(sheet, it.n);
+    case 'portrait': return portraitControl(sheet);
     case 'spellrows': return spellRows(sheet, it);
     default: return field(sheet, it);
   }
@@ -423,6 +524,7 @@ function viewList() {
     var sum = t.summary(s.data);
     var card = el('div', { class: 'card', 'data-id': s.id }, [
       el('button', { class: 'open', onclick: function () { go('#/sheet/' + s.id); } }, [
+        s.data.portrait ? el('img', { class: 'cardimg', src: s.data.portrait, alt: '' }) : null,
         el('div', { class: 't', text: sheetName(s) }),
         el('div', { class: 'm' }, [el('span', { class: 'badge', text: t.label }), sum]),
         el('div', { class: 'm', text: 'Edited ' + fmtDate(s.updated) })
@@ -539,6 +641,7 @@ function cleanData(d) {
   Object.keys(d).forEach(function (k) {
     var v = d[k];
     if (typeof v === 'boolean') out[k] = v;
+    else if (k === 'portrait') { if (typeof v === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,/.test(v) && v.length < 4000000) out[k] = v; }
     else if (typeof v === 'string') out[k] = v;
     else if (typeof v === 'number' && isFinite(v)) out[k] = String(v);
   });

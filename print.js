@@ -222,6 +222,71 @@ function buildFamiliarSpecs(d) {
   return { texts: texts, checks: [], extraNotes: [] };
 }
 
+/* ---- portrait ---- */
+/* Familiar sheet: the square frame on the parchment (points from the top-left of the page, inside the thick border). */
+var FAM_PORTRAIT = { x: 18.2, top: 18.0, w: 203.2, h: 203.6, bias: 0.35 };
+/* Character sheet page 1: the logo + ribbon + name area is covered, and the picture goes there. */
+var CHAR_COVER = { x: 7, top: 13, w: 248, h: 107 };
+var CHAR_PORTRAIT = { x: 12, top: 17, w: 238, h: 99, bias: 0.25 };
+
+function validPortrait(s) { return typeof s === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,/.test(s) && s.length < 4000000; }
+
+/* crop (cover-fit, centred horizontally, vertical position by "bias" 0=top 1=bottom) to the box's aspect ratio, at ~4 px per point */
+function coverJpeg(dataUrl, wPt, hPt, bias) {
+  return new Promise(function (resolve, reject) {
+    var im = new Image();
+    im.onload = function () {
+      var sc = Math.min(4, 1800 / Math.max(wPt, hPt));
+      var cw = Math.round(wPt * sc), ch = Math.round(hPt * sc);
+      var c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      var x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, cw, ch);
+      var iw = im.naturalWidth, ih = im.naturalHeight;
+      var k = Math.max(cw / iw, ch / ih), dw = iw * k, dh = ih * k;
+      x.drawImage(im, (cw - dw) / 2, (ch - dh) * bias, dw, dh);
+      c.toBlob(function (b) {
+        if (!b) { reject(new Error('Could not prepare the portrait')); return; }
+        b.arrayBuffer().then(function (ab) { resolve(new Uint8Array(ab)); }, reject);
+      }, 'image/jpeg', 0.9);
+    };
+    im.onerror = function () { reject(new Error('Could not read the portrait image')); };
+    im.src = dataUrl;
+  });
+}
+
+function drawPortrait(PDFLib, pdf, isChar, dataUrl, name, helvB, posY) {
+  var rgb = PDFLib.rgb;
+  var page = pdf.getPage(0), H = page.getHeight();
+  var box = isChar ? CHAR_PORTRAIT : FAM_PORTRAIT;
+  var bias = isFinite(posY) ? Math.max(0, Math.min(100, posY)) / 100 : box.bias;
+  return coverJpeg(dataUrl, box.w, box.h, bias).then(function (jpg) { return pdf.embedJpg(jpg); }).then(function (img) {
+    var y = H - box.top - box.h;
+    if (isChar) {
+      /* cover the D&D logo, ribbon and "character name" label with clean paper */
+      page.drawRectangle({ x: CHAR_COVER.x, y: H - CHAR_COVER.top - CHAR_COVER.h, width: CHAR_COVER.w, height: CHAR_COVER.h, color: rgb(1, 1, 1) });
+    }
+    page.drawImage(img, { x: box.x, y: y, width: box.w, height: box.h });
+    if (!isChar) return;
+    /* sheet-style border: heavy outer line plus a hairline just outside it */
+    page.drawRectangle({ x: box.x - 2.2, y: y - 2.2, width: box.w + 4.4, height: box.h + 4.4, borderColor: rgb(0.15, 0.15, 0.15), borderWidth: 0.5 });
+    page.drawRectangle({ x: box.x, y: y, width: box.w, height: box.h, borderColor: rgb(0.05, 0.05, 0.05), borderWidth: 1.3 });
+    /* name banner over the bottom of the picture */
+    var clean = makeClean(helvB), text = clean(name || '', false).trim();
+    if (!text) return;
+    var bandH = 20, availW = box.w - 16;
+    var size = 13;
+    while (size > 5 && helvB.widthOfTextAtSize(text, size) > availW) size -= 0.25;
+    if (helvB.widthOfTextAtSize(text, size) > availW) {
+      while (text.length > 1 && helvB.widthOfTextAtSize(text + '...', size) > availW) text = text.slice(0, -1);
+      text = text.replace(/\s+$/, '') + '...';
+    }
+    page.drawRectangle({ x: box.x, y: y, width: box.w, height: bandH, color: rgb(1, 1, 1), opacity: 0.8 });
+    page.drawLine({ start: { x: box.x, y: y + bandH }, end: { x: box.x + box.w, y: y + bandH }, thickness: 0.6, color: rgb(0.05, 0.05, 0.05), opacity: 0.8 });
+    var tw = helvB.widthOfTextAtSize(text, size);
+    page.drawText(text, { x: box.x + (box.w - tw) / 2, y: y + (bandH - helvB.heightAtSize(size, { descender: false })) / 2 + 1, size: size, font: helvB, color: rgb(0.08, 0.06, 0.05) });
+  });
+}
+
 function safeName(s) { return String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80); }
 
 function fetchBytes(url) {
@@ -239,7 +304,11 @@ function build(sheet) {
     return PDFLib.PDFDocument.load(bytes).then(function (pdf) {
       return Promise.all([pdf.embedFont(PDFLib.StandardFonts.Helvetica), pdf.embedFont(PDFLib.StandardFonts.HelveticaBold)]).then(function (fonts) {
         var helv = fonts[0], helvB = fonts[1];
-        var res = fillTemplate(PDFLib, pdf, helv, helvB, isChar ? buildCharacterSpecs(d) : buildFamiliarSpecs(d));
+        var portrait = validPortrait(d.portrait) ? d.portrait : null;
+        var specs = isChar ? buildCharacterSpecs(d) : buildFamiliarSpecs(d);
+        /* with a portrait the name goes on the picture, so page 1's own name field stays empty */
+        if (isChar && portrait) specs.texts = specs.texts.filter(function (t) { return t.field !== 'CharacterName'; });
+        var res = fillTemplate(PDFLib, pdf, helv, helvB, specs);
         if (isChar && d.appearance && String(d.appearance).trim()) {
           /* the official sheet has a picture frame on page 2; there is no text field for appearance, so write it inside the frame */
           var clean = makeClean(helv), txt = clean(d.appearance, true).trim();
@@ -265,7 +334,7 @@ function build(sheet) {
         });
         pdf.setTitle((d.name || (isChar ? 'Character' : 'Familiar')) + (isChar ? ' - character sheet' : ' - familiar sheet'));
         pdf.setCreator('Character Sheets app');
-        return pdf.save().then(function (out) {
+        return (portrait ? drawPortrait(PDFLib, pdf, isChar, portrait, d.name, helvB, parseFloat(d.portrait_y)) : Promise.resolve()).then(function () { return pdf.save(); }).then(function (out) {
           var name = (safeName(d.name) || (isChar ? 'Character' : 'Familiar')) + (isChar ? ' - character sheet.pdf' : ' - familiar sheet.pdf');
           var file = new File([out], name, { type: 'application/pdf' });
           file.missingFields = res.missing;

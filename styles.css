@@ -150,3 +150,21 @@ input[type=checkbox]:checked::after{content:'';position:absolute;left:9px;top:4p
 .spadd{width:100%;margin-top:2px}
 .spadd:disabled{opacity:.5}
 .tab{padding:0 6px !important}
+
+/* portrait */
+.portrait{display:flex;flex-direction:column;gap:10px}
+.pthumb{width:100%;border:2px solid var(--line);border-radius:12px;background:var(--field);display:flex;align-items:center;justify-content:center;
+  overflow:hidden;color:var(--muted);font-size:13px;text-align:center}
+.pthumb img{width:100%;height:100%;object-fit:cover}
+.pthumb.busy{opacity:.5}
+.pinfo{flex:1;min-width:0}
+.pbtns{display:flex;gap:8px;flex-wrap:wrap}
+.phint{color:var(--muted);font-size:13px;margin:8px 0 0}
+.card .open{position:relative}
+.cardimg{float:right;width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-left:10px}
+
+.pthumb.wide{aspect-ratio:238/99;max-width:340px}
+.pthumb.sq{width:170px;aspect-ratio:1}
+.pthumb:not(:has(img)){min-height:70px}
+.pslide{display:block;margin-top:10px}
+.pslide input[type=range]{width:100%;height:36px;accent-color:var(--accent)}
