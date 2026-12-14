@@ -1408,7 +1408,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v12', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v13', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -1481,6 +1481,20 @@ function hasClass(sp, cls) { var c = sp.cl; return Array.isArray(c) ? c.indexOf(
 function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 function modOf(score) { var n = parseInt(score, 10); return isFinite(n) ? Math.floor((n - 10) / 2) : 0; }
 function firstSentence(t, max) { t = String(t || '').replace(/\s+/g, ' ').trim(); var m = /^(.+?[.!?])(\s|$)/.exec(t); var s = m ? m[1] : t; max = max || 170; return s.length > max ? s.slice(0, max - 1) + '\u2026' : s; }
+/* v13: ability-score picker as buttons, one per pool slot (tracked by slot index, so equal rolled values are separate).
+   Slots used by another ability are shown greyed out and disabled; this ability's own pick stays enabled and highlighted. */
+function scorePicker(k, pool, chosen, usedBy, onpick, label) {
+  var box = el('div', { class: 'spick', role: 'group', id: 'ab-' + k, 'aria-label': label });
+  pool.forEach(function (v, j) {
+    var mine = chosen[k] === String(j), used = !mine && usedBy.indexOf(String(j)) >= 0;
+    var b = el('button', { type: 'button', class: 'spk' + (mine ? ' on' : '') + (used ? ' used' : ''), id: 'ab-' + k + '-' + j,
+      'aria-pressed': String(mine), 'aria-label': label + ': ' + v + (used ? ' (already used)' : ''), disabled: used, text: String(v),
+      onclick: function () { onpick(mine ? '' : String(j)); } });
+    box.append(b);
+  });
+  if (!pool.length) box.append(el('span', { class: 'spnone', text: 'Roll first' }));
+  return box;
+}
 function sel(id, opts, value, onchange, label) {
   var s = el('select', { id: id, 'aria-label': label || id });
   opts.forEach(function (o) { var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; var op = el('option', { value: String(v), text: t }); if (String(v) === String(value)) op.selected = true; s.append(op); });
@@ -1527,7 +1541,7 @@ function baseScores() {
   var o = {};
   ABIL.forEach(function (a) {
     var k = a[0], v;
-    if (BLD.method === 'array') v = parseInt(BLD.arr[k], 10);
+    if (BLD.method === 'array') v = BLD.arr[k] === '' ? NaN : [15, 14, 13, 12, 10, 8][+BLD.arr[k]];
     else if (BLD.method === 'point') v = BLD.pb[k];
     else if (BLD.method === 'roll') v = BLD.rollAs[k] === '' ? NaN : BLD.rolls[+BLD.rollAs[k]];
     else v = parseInt(BLD.man[k], 10);
@@ -1691,6 +1705,7 @@ function renderBuild(body) {
     el('button', { class: 'btn alt', id: 'b-back', text: i === 0 ? 'Cancel' : '\u2039 Back', onclick: function () { if (i === 0) { BLD = null; go('#/'); } else nav(-1); } }),
     i === BSTEPS.length - 1 ? el('button', { class: 'btn', id: 'b-create', text: 'Create character', onclick: bCreate }) : el('button', { class: 'btn', id: 'b-next', text: 'Next \u203A', onclick: function () { nav(1); } })
   ]);
+  if (i === 4 && (BLD.method === 'roll' || BLD.method === 'array') && bValidate(4)) { var nb = navRow.querySelector('#b-next'); if (nb) { nb.disabled = true; nb.title = bValidate(4); } }
   kids.push(navRow);
   if (RULES) kids.push(el('p', { class: 'attrib', text: RULES.attribution }));
   body.replaceChildren.apply(body, kids);
@@ -1809,23 +1824,23 @@ var STEPR = [
     var arr = [15, 14, 13, 12, 10, 8];
     ABIL.forEach(function (a) {
       var k = a[0], ctl;
-      if (BLD.method === 'array') ctl = sel('ab-' + k, [['', '\u2014']].concat(arr.map(String)), BLD.arr[k], function (v) { BLD.arr[k] = v; rer(); }, a[2] + ' base score');
+      if (BLD.method === 'array') ctl = scorePicker(k, arr, BLD.arr, ABIL.map(function (x) { return BLD.arr[x[0]]; }), function (v) { BLD.arr[k] = v; rer(); }, a[2] + ' base score');
       else if (BLD.method === 'point') ctl = el('div', { class: 'trrow' }, [
         el('button', { type: 'button', class: 'sgn', id: 'pb-' + k + '-minus', 'aria-label': 'Lower ' + a[2], text: '\u2212', disabled: BLD.pb[k] <= 8, onclick: function () { BLD.pb[k]--; rer(); } }),
         el('span', { class: 'trmod', id: 'pb-' + k, text: String(BLD.pb[k]) }),
         el('button', { type: 'button', class: 'sgn', id: 'pb-' + k + '-plus', 'aria-label': 'Raise ' + a[2], text: '+', disabled: BLD.pb[k] >= 15 || pbSpent() - PB_COST[BLD.pb[k]] + PB_COST[BLD.pb[k] + 1] > 27, onclick: function () { BLD.pb[k]++; rer(); } })]);
-      else if (BLD.method === 'roll') ctl = sel('ab-' + k, [['', '\u2014']].concat(BLD.rolls.map(function (v, j) { return [String(j), String(v)]; })), BLD.rollAs[k], function (v) { BLD.rollAs[k] = v; rer(); }, a[2] + ' base score');
+      else if (BLD.method === 'roll') ctl = scorePicker(k, BLD.rolls, BLD.rollAs, ABIL.map(function (x) { return BLD.rollAs[x[0]]; }), function (v) { BLD.rollAs[k] = v; rer(); }, a[2] + ' base score');
       else { ctl = tin('ab-' + k, BLD.man[k], function (v) { BLD.man[k] = v; var o = document.getElementById('fs-' + k), f = finalScores()[k]; if (o) o.textContent = isFinite(f) ? f + ' (' + sgn(modOf(f)) + ')' : '—'; }, a[2] + ' base score'); ctl.setAttribute('inputmode', 'numeric'); }
       grid.append(el('span', { text: a[2] }), ctl, el('span', { text: rb[k] ? '+' + rb[k] : '' }), el('b', { id: 'fs-' + k, text: isFinite(fs[k]) ? fs[k] + ' (' + sgn(modOf(fs[k])) + ')' : '\u2014' }));
     });
     if (BLD.method === 'point') c.append(el('p', { class: 'cnote', id: 'pb-left', text: 'Points left: ' + (27 - pbSpent()) + ' of 27' }));
-    if (BLD.method === 'array') c.append(el('p', { class: 'phint', text: 'Assign 15, 14, 13, 12, 10 and 8, one each.' }));
+    if (BLD.method === 'array') c.append(el('p', { class: 'phint', text: 'Assign 15, 14, 13, 12, 10 and 8, one each. Tap a number for each ability; numbers already used are greyed out. Tap a chosen number again to clear it.' }));
     if (BLD.method === 'roll') {
       c.append(el('button', { class: 'btn alt', id: 'roll-scores', text: BLD.rolls.length ? 'Roll again' : 'Roll 6 scores (4d6, drop lowest)', onclick: function () {
         BLD.rolls = []; BLD.rollAs = { str: '', dex: '', con: '', int: '', wis: '', cha: '' };
         for (var j = 0; j < 6; j++) { var ds = [rnd(6), rnd(6), rnd(6), rnd(6)].sort(function (x, y) { return y - x; }); var t = ds[0] + ds[1] + ds[2]; BLD.rolls.push(t); addRoll('Ability score', '4d6[' + ds.join(',') + '] drop ' + ds[3], t); }
         rollFx(0); rer(); } }));
-      if (BLD.rolls.length) c.append(el('p', { class: 'pool', id: 'rolled', text: BLD.rolls.join(', ') }));
+      if (BLD.rolls.length) c.append(el('p', { class: 'pool', id: 'rolled', text: BLD.rolls.join(', ') }), el('p', { class: 'phint', text: 'Tap a number for each ability. Each rolled number can be used once; numbers already used are greyed out. Tap a chosen number again to clear it.' }));
     }
     if (BLD.method === 'manual') c.append(el('p', { class: 'phint', text: 'Type any scores (e.g. from a table roll or your DM\u2019s method).' }));
     c.append(grid);

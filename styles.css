@@ -353,3 +353,12 @@ select:focus,input[type=search]:focus,input[type=date]:focus{outline:none;border
 .panel.locked input[type=checkbox].lk:checked::after{border-color:var(--accent-ink)}
 .panel.locked input[type=range].lk{opacity:.7}
 .panel.locked button.lk{opacity:.45;cursor:default}
+
+/* ---------- v13: builder ability-score picker ---------- */
+.spick{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-start}
+.spk{min-width:38px;min-height:38px;padding:2px 8px;border-radius:9px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);
+  font:600 16px/1.2 var(--sans);cursor:pointer}
+.spk.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.spk.used,.spk:disabled{background:color-mix(in srgb,var(--muted) 16%,var(--card));border-style:dashed;border-color:var(--line);color:var(--muted);opacity:.55;cursor:default;text-decoration:line-through}
+.spnone{font-size:14px;color:var(--muted)}
+#b-next:disabled{opacity:.45;cursor:default}
