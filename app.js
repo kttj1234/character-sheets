@@ -646,17 +646,33 @@ function renderBlock(sheet, blk) {
 var lastTab = {};
 function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
 
+/* v20: "New character" opens a chooser (blank sheet / step by step / quick character),
+   honouring the Builder and Quick character switches. With both off it makes a blank sheet directly. */
+function newBlankCharacter() { var s = createSheet('character'); if (s) go('#/sheet/' + s.id); }
+function newChoice(id, icon, title, sub, fn) {
+  return el('button', { type: 'button', class: 'newopt', id: id, onclick: function () { closeModal(); fn(); } }, [
+    el('span', { class: 'newoptic', 'aria-hidden': 'true', text: icon }),
+    el('span', { class: 'newoptt' }, [el('b', { text: title }), el('small', { text: sub })])
+  ]);
+}
+function newCharacterStart() {
+  if (!ST.build && !ST.quick) { newBlankCharacter(); return; }
+  var kids = [newChoice('new-blank', '\uD83D\uDCC4', 'Blank sheet', 'Start from an empty character sheet and fill it in yourself.', newBlankCharacter)];
+  if (ST.build) kids.push(newChoice('build-character', '\u2728', 'Step by step', 'Choose race, class, background and more, one step at a time.', function () { BLD = null; go('#/build'); }));
+  if (ST.quick) kids.push(newChoice('quick-character', '\uD83C\uDFB2', 'Quick character', 'Pick a level and get a ready-to-play character.', quickCharacter));
+  kids.push(el('button', { type: 'button', class: 'btn alt', id: 'new-cancel', text: 'Cancel', onclick: closeModal }));
+  openModal('New character', kids);
+  if (modalEl) modalEl.classList.add('newchoose');
+}
 function viewList() {
   statusEl = null;
   document.title = 'Character Sheets';
   var sheets = loadAll();
   var home = el('div', { class: 'home' });
   home.append(el('div', { class: 'newrow' }, [
-    el('button', { class: 'btn', id: 'new-character', text: '+ New character', onclick: function () { var s = createSheet('character'); if (s) go('#/sheet/' + s.id); } }),
+    el('button', { class: 'btn', id: 'new-character', text: '+ New character', onclick: newCharacterStart }),
     el('button', { class: 'btn alt', id: 'new-familiar', text: '+ New familiar', onclick: function () { var s = createSheet('familiar'); if (s) go('#/sheet/' + s.id); } })
   ]));
-  if (ST.build) home.append(el('button', { class: 'btn alt buildbtn', id: 'build-character', text: '✨ Build a character step by step', onclick: function () { BLD = null; go('#/build'); } }));
-  if (ST.quick) home.append(el('button', { class: 'btn alt buildbtn', id: 'quick-character', text: '\uD83C\uDFB2 Quick character (pick a level and go)', onclick: quickCharacter }));
   if (!sheets.length) {
     home.append(el('div', { class: 'empty', id: 'empty' }, [el('b', { text: 'No sheets yet' }), 'Tap “New character” or “New familiar” to start. Everything saves automatically on this device.']));
   }
