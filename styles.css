@@ -362,3 +362,14 @@ select:focus,input[type=search]:focus,input[type=date]:focus{outline:none;border
 .spk.used,.spk:disabled{background:color-mix(in srgb,var(--muted) 16%,var(--card));border-style:dashed;border-color:var(--line);color:var(--muted);opacity:.55;cursor:default;text-decoration:line-through}
 .spnone{font-size:14px;color:var(--muted)}
 #b-next:disabled{opacity:.45;cursor:default}
+
+/* ---------- v14: divider between abilities on builder step 5 (standard array + rolled) ---------- */
+.abtbl.absep{display:block}
+.abrow.abhead{border-top:0;padding:0 0 4px;align-items:end}
+.abrow.abhead>b{font-size:13px;color:var(--muted);text-align:center}
+.abrow.abhead>b:first-child{text-align:left}
+.abrow{display:grid;grid-template-columns:1.2fr 1.3fr .5fr 1fr;gap:6px 8px;align-items:start;
+  border-top:1px solid var(--line);padding:10px 0 9px}
+.abrow .abname{font-weight:600;padding-top:8px}
+.abrow>span:not(.abname),.abrow>b{padding-top:9px;text-align:center}
+.abrow .spick{justify-content:center}

@@ -1408,7 +1408,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v13', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v14', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -1819,8 +1819,10 @@ var STEPR = [
       ms.append(el('button', { type: 'button', class: 'chip' + (BLD.method === m[0] ? ' on' : ''), id: 'm-' + m[0], text: m[1], onclick: function () { BLD.method = m[0]; rer(); } }));
     });
     c.append(ms);
-    var rb = raceBonus(), fs = finalScores(), grid = el('div', { class: 'abtbl' });
-    grid.append(el('b', { text: 'Ability' }), el('b', { text: 'Base' }), el('b', { text: 'Race' }), el('b', { text: 'Score' }));
+    var rb = raceBonus(), fs = finalScores(), pick = BLD.method === 'array' || BLD.method === 'roll', grid = el('div', { class: 'abtbl' + (pick ? ' absep' : '') });
+    var hd = pick ? el('div', { class: 'abrow abhead' }) : grid;
+    hd.append(el('b', { text: 'Ability' }), el('b', { text: 'Base' }), el('b', { text: 'Race' }), el('b', { text: 'Score' }));
+    if (pick) grid.append(hd);
     var arr = [15, 14, 13, 12, 10, 8];
     ABIL.forEach(function (a) {
       var k = a[0], ctl;
@@ -1831,7 +1833,9 @@ var STEPR = [
         el('button', { type: 'button', class: 'sgn', id: 'pb-' + k + '-plus', 'aria-label': 'Raise ' + a[2], text: '+', disabled: BLD.pb[k] >= 15 || pbSpent() - PB_COST[BLD.pb[k]] + PB_COST[BLD.pb[k] + 1] > 27, onclick: function () { BLD.pb[k]++; rer(); } })]);
       else if (BLD.method === 'roll') ctl = scorePicker(k, BLD.rolls, BLD.rollAs, ABIL.map(function (x) { return BLD.rollAs[x[0]]; }), function (v) { BLD.rollAs[k] = v; rer(); }, a[2] + ' base score');
       else { ctl = tin('ab-' + k, BLD.man[k], function (v) { BLD.man[k] = v; var o = document.getElementById('fs-' + k), f = finalScores()[k]; if (o) o.textContent = isFinite(f) ? f + ' (' + sgn(modOf(f)) + ')' : '—'; }, a[2] + ' base score'); ctl.setAttribute('inputmode', 'numeric'); }
-      grid.append(el('span', { text: a[2] }), ctl, el('span', { text: rb[k] ? '+' + rb[k] : '' }), el('b', { id: 'fs-' + k, text: isFinite(fs[k]) ? fs[k] + ' (' + sgn(modOf(fs[k])) + ')' : '\u2014' }));
+      var row = pick ? el('div', { class: 'abrow', 'data-ab': k }) : grid;
+      row.append(el('span', { class: 'abname', text: a[2] }), ctl, el('span', { text: rb[k] ? '+' + rb[k] : '' }), el('b', { id: 'fs-' + k, text: isFinite(fs[k]) ? fs[k] + ' (' + sgn(modOf(fs[k])) + ')' : '\u2014' }));
+      if (pick) grid.append(row);
     });
     if (BLD.method === 'point') c.append(el('p', { class: 'cnote', id: 'pb-left', text: 'Points left: ' + (27 - pbSpent()) + ' of 27' }));
     if (BLD.method === 'array') c.append(el('p', { class: 'phint', text: 'Assign 15, 14, 13, 12, 10 and 8, one each. Tap a number for each ability; numbers already used are greyed out. Tap a chosen number again to clear it.' }));
