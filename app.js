@@ -72,7 +72,7 @@ var TYPES = {
         ]},
         { title: 'Features & traits', open: true, items: [A('features', 'Features & traits', 8)] },
       ]},
-      { id: 'page2', title: 'Page 2', blocks: [
+      { id: 'page2', title: 'Story', blocks: [
         { title: 'Appearance', open: true, items: [
           T('age', 'Age'), T('height', 'Height'), T('weight', 'Weight'),
           T('eyes', 'Eyes'), T('skin', 'Skin'), T('hair', 'Hair'),
@@ -84,7 +84,7 @@ var TYPES = {
           A('additional_features', 'Additional features & traits', 4), A('treasure', 'Treasure', 3)
         ]}
       ]},
-      { id: 'spells', title: 'Page 3', blocks: [
+      { id: 'spells', title: 'Spells', blocks: [
         { title: 'Spellcasting', open: true, items: [
           T('spell_class', 'Spellcasting class'), T('spell_ability', 'Spellcasting ability'),
           N('spell_dc', 'Spell save DC'), S('spell_attack', 'Spell attack bonus')
@@ -1221,7 +1221,7 @@ function renderPlay(sheet, panel) {
     return el('div', { class: 'slotrow', id: 'slots-' + n }, [el('span', { class: 'slv', text: 'Lv ' + n }), el('div', { class: 'pips' }, pips), el('span', { class: 'slc', text: (s.t - s.e) + '/' + s.t })]);
   }).filter(Boolean);
   kids.push(card('Spell slots', slotRows.length ? [el('p', { class: 'phint', text: 'Tap a filled pip to use a slot, an empty one to get it back.' })].concat(slotRows)
-    : [el('p', { class: 'mmsg', text: 'No spell slots on this sheet (set \u201CSlots total\u201D on the Page 3 tab).' })], 'play-slots'));
+    : [el('p', { class: 'mmsg', text: 'No spell slots on this sheet (set \u201CSlots total\u201D on the Spells tab).' })], 'play-slots'));
   kids.push(card('Rest', [el('div', { class: 'r2' }, [
     el('button', { class: 'btn alt', id: 'short-rest', text: 'Short rest', onclick: function () { shortRest(sheet, rerender); } }),
     el('button', { class: 'btn', id: 'long-rest', text: 'Long rest', onclick: function () { longRest(sheet, rerender); } })])], 'play-rest'));
