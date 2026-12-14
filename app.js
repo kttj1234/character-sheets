@@ -583,7 +583,7 @@ function viewList() {
     ]),
     fileIn, restIn
   ]));
-  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), gearBtn()]), home, ST.dice ? fab() : '');
+  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
   window.scrollTo(0, 0);
 }
 
@@ -662,7 +662,7 @@ function viewSheet(id) {
       ? 'Makes a PDF of this sheet on the official 2014 character sheet. Print it, save it, or share it.'
       : 'Makes a PDF of this familiar sheet. Print it, save it, or share it.' })
   ]));
-  app.replaceChildren(bar, tabsEl, body, ST.dice ? fab() : '');
+  app.replaceChildren(bar, tabsEl, body, ST.dice ? fab() : '', ambDock() || '');
   if (ST.auto) recalc(sheet);
   show(active);
   window.scrollTo(0, 0);
@@ -819,9 +819,11 @@ function getSettings() {
   try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; } catch (e) { s = {}; }
   return normSettings(s);
 }
+var SCENE_IDS = ['tavern', 'forest', 'dungeon', 'storm', 'campfire', 'ocean', 'market', 'battle'];
 function normSettings(s) {
   s = s || {};
-  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, level: s.level !== false, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false,
+  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, level: s.level !== false, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
+    ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto' };
 }
 var ST = getSettings();
@@ -1370,9 +1372,10 @@ function openSettings() {
     sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
     hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' }),
+    
+  ].slice(0).concat(ambSettingsBlock(), [
     el('p', { class: 'mmsg', text: 'Spell details, conditions, sharing, session notes and backups are always available. Settings are saved on this device.' }),
-    el('button', { class: 'btn alt', id: 'settings-close', text: 'Done', onclick: closeModal })
-  ]);
+    el('button', { class: 'btn alt', id: 'settings-close', text: 'Done', onclick: closeModal })]));
 }
 
 /* ---------- full backup / restore ---------- */
@@ -1392,7 +1395,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v8', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v10', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -1438,7 +1441,7 @@ function doRestore(good, parsed, replace) {
     before.forEach(save);
     closeModal(); toast('Restore failed (storage full?). Your sheets were left as they were.', 5000); route(); return;
   }
-  if (replace && parsed.settings && typeof parsed.settings === 'object') { setSettings(parsed.settings); applyTheme(); }
+  if (replace && parsed.settings && typeof parsed.settings === 'object') { setSettings(parsed.settings); applyTheme(); if (!ST.amb) ambPause(); else ambSetVol(ST.ambVol); }
   closeModal();
   toast((replace ? 'Replaced: ' + added + ' sheets restored.' : 'Merged: ' + added + ' added, ' + updated + ' updated' + (skipped ? ', ' + skipped + ' already up to date' : '') + '.') + (failed ? ' Some could not be saved (storage full?).' : ''), 5000);
   route();
@@ -2216,16 +2219,19 @@ function noise(c) {
 function sTone(c, f, t, dur, type, gain, slideTo) {
   var o = c.createOscillator(), g = c.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
   if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  gain = gain * sndVolF();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(gain, 0.0002), t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
 }
 function sClack(c, t, gain) {
   var s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
   s.buffer = noise(c); f.type = 'bandpass'; f.frequency.value = 1500 + Math.random() * 2800; f.Q.value = 2.5;
+  gain = Math.max(gain * sndVolF(), 0.0002);
   g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
   s.connect(f); f.connect(g); g.connect(c.destination); s.start(t); s.stop(t + 0.06);
 }
 function clatter(c, t) { var x = t; for (var i = 0; i < 6; i++) { sClack(c, x, 0.5 - i * 0.05); x += 0.035 + i * 0.012 + Math.random() * 0.02; } return x; }
+function sndVolF() { return ST.sndVol == null ? 1 : ST.sndVol; }
 function playSound(kind) {
   if (!ST.sounds) return;
   var c = audioCtx(); if (!c) return;
@@ -2371,6 +2377,209 @@ function artDialog(sheet, onUse) {
   me = modalEl; modalEl.classList.add('tall'); grow(desc);
 }
 
+
+/* =====================================================================
+   v10: ambient soundscapes
+   ===================================================================== */
+var SCENES = [
+  { id: 'tavern', name: 'Tavern', icon: '\uD83C\uDF7A', sec: 75 },
+  { id: 'forest', name: 'Forest', icon: '\uD83C\uDF32', sec: 56 },
+  { id: 'dungeon', name: 'Dungeon / cave', icon: '\uD83D\uDD73\uFE0E', sec: 75 },
+  { id: 'storm', name: 'Storm & rain', icon: '\u26C8\uFE0E', sec: 71 },
+  { id: 'campfire', name: 'Campfire', icon: '\uD83D\uDD25', sec: 60 },
+  { id: 'ocean', name: 'Ocean & harbor', icon: '\uD83C\uDF0A', sec: 75 },
+  { id: 'market', name: 'City market', icon: '\uD83C\uDFEA', sec: 75 },
+  { id: 'battle', name: 'Battle', icon: '\u2694\uFE0E', sec: 75 }
+];
+var AMB_CACHE = 'sheets-ambience';
+var AMB_DELAY = 1105 / 44100;   // MP3 encoder delay left in by decodeAudioData; loop points skip it
+var AMB_FADE = 2.5;             // crossfade seconds
+var AMB = { voices: [], playing: false, scene: null, master: null, loading: null, err: '', wantPlay: false, unlocked: false, bufs: {}, interrupted: false };
+function sceneOf(id) { return SCENES.filter(function (s) { return s.id === id; })[0] || SCENES[0]; }
+function ambVol() { return Math.max(0, Math.min(1, ST.ambVol == null ? 0.6 : ST.ambVol)); }
+function ambMaster() {
+  var c = audioCtx(); if (!c) return null;
+  if (!AMB.master || AMB.master.context !== c) { AMB.master = c.createGain(); AMB.master.gain.value = ambVol(); AMB.master.connect(c.destination); }
+  return AMB.master;
+}
+function ambCacheGet(url) {
+  if (!window.caches) return Promise.resolve(null);
+  return caches.open(AMB_CACHE).then(function (c) { return c.match(url); }).then(function (r) { return r ? r.arrayBuffer() : null; }).catch(function () { return null; });
+}
+function ambCachePut(url, buf) {
+  if (!window.caches) return;
+  var copy = buf.slice(0);   // copy now: decodeAudioData detaches buf before the async put runs
+  caches.open(AMB_CACHE).then(function (c) { return c.put(url, new Response(copy, { headers: { 'Content-Type': 'audio/mpeg' } })); }).catch(function () { /* ignore */ });
+}
+function ambLoad(id) {
+  if (AMB.bufs[id]) return Promise.resolve(AMB.bufs[id]);
+  var c = audioCtx(); if (!c) return Promise.reject(new Error('no audio'));
+  var url = 'assets/sound/' + id + '.mp3';
+  return ambCacheGet(url).then(function (hit) {
+    if (hit) return hit;
+    if (navigator.onLine === false) { var e = new Error('offline'); e.offline = true; throw e; }
+    return fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(function (b) { ambCachePut(url, b); return b; });
+  }).then(function (buf) {
+    return new Promise(function (res, rej) { c.decodeAudioData(buf, res, rej); });
+  }).then(function (audio) { AMB.bufs[id] = audio; return audio; });
+}
+function ambStartVoice(id, buf, fadeIn) {
+  var c = audioCtx(), sc = sceneOf(id), g = c.createGain(), src = c.createBufferSource();
+  src.buffer = buf; src.loop = true;
+  var start = Math.min(AMB_DELAY, buf.duration / 4);
+  src.loopStart = start; src.loopEnd = Math.min(buf.duration, start + sc.sec);
+  src.connect(g); g.connect(ambMaster());
+  var t = c.currentTime;
+  if (fadeIn) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(1, t + AMB_FADE); } else g.gain.setValueAtTime(1, t);
+  src.start(t, start);
+  var v = { id: id, src: src, gain: g };
+  AMB.voices.push(v);
+  return v;
+}
+function ambStopVoice(v, fade) {
+  var c = audioCtx(), t = c.currentTime;
+  try {
+    if (fade) { v.gain.gain.cancelScheduledValues(t); v.gain.gain.setValueAtTime(v.gain.gain.value, t); v.gain.gain.linearRampToValueAtTime(0.0001, t + fade); v.src.stop(t + fade + 0.05); }
+    else v.src.stop();
+  } catch (e) { /* already stopped */ }
+  if (!fade) AMB.voices = AMB.voices.filter(function (x) { return x !== v; });
+  if (fade && !v.fading) { v.fading = true; v.src.onended = function () { AMB.voices = AMB.voices.filter(function (x) { return x !== v; }); }; }
+}
+function ambStopAll(fade) { AMB.voices.slice().forEach(function (v) { ambStopVoice(v, fade); }); }
+function ambPlay(id) {
+  id = id || ST.ambScene;
+  var c = audioCtx(); if (!c) { AMB.err = 'This browser cannot play audio.'; ambSync(); return; }
+  unlockAudio();
+  AMB.wantPlay = true; AMB.err = '';
+  var token = {}; AMB.loading = token;
+  ambSync();
+  ambLoad(id).then(function (buf) {
+    if (AMB.loading !== token || !AMB.wantPlay) return;
+    AMB.loading = null;
+    var current = AMB.voices.filter(function (v) { return v.id === id && !v.fading; });
+    if (!(AMB.playing && current.length)) {
+      var others = AMB.voices.filter(function (v) { return !v.fading; });
+      ambStartVoice(id, buf, others.length > 0 || AMB.playing);
+      others.forEach(function (v) { ambStopVoice(v, AMB_FADE); });
+    }
+    AMB.playing = true; AMB.scene = id;
+    ambMediaSession(); ambSync();
+  }).catch(function (e) {
+    if (AMB.loading !== token) return;
+    AMB.loading = null; AMB.wantPlay = false;
+    AMB.err = e && e.offline ? 'You\u2019re offline and this scene hasn\u2019t been downloaded yet. Scenes you\u2019ve played before work offline.' : 'Couldn\u2019t load this scene. Check your connection and try again.';
+    if (!AMB.voices.length) AMB.playing = false;
+    ambSync();
+  });
+}
+function ambPause() {
+  AMB.wantPlay = false; AMB.loading = null; AMB.interrupted = false;
+  ambStopAll(0.6); AMB.playing = false;
+  ambMediaSession(); ambSync();
+}
+function ambSetScene(id) {
+  setSettings(Object.assign({}, ST, { ambScene: id }));
+  if (AMB.playing || AMB.wantPlay) ambPlay(id); else { AMB.scene = id; ambSync(); }
+}
+function ambSetVol(v) {
+  setSettings(Object.assign({}, ST, { ambVol: v }));
+  if (AMB.master) { var c = audioCtx(); AMB.master.gain.cancelScheduledValues(c.currentTime); AMB.master.gain.setTargetAtTime(ambVol(), c.currentTime, 0.03); }
+  ambSync();
+}
+function ambSetDiceVol(v) { setSettings(Object.assign({}, ST, { sndVol: v })); }
+function ambMediaSession() {
+  try {
+    if (!navigator.mediaSession) return;
+    if (window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: sceneOf(ST.ambScene).name + ' ambience', artist: 'Character Sheets' });
+    navigator.mediaSession.playbackState = AMB.playing ? 'playing' : 'paused';
+    navigator.mediaSession.setActionHandler('play', function () { if (ST.amb) ambPlay(); });
+    navigator.mediaSession.setActionHandler('pause', function () { ambPause(); });
+  } catch (e) { /* optional */ }
+}
+/* iPhone can stop audio when the screen locks or the app goes to the background: resume when it comes back */
+function ambResumeIfNeeded() {
+  if (!AC) return;
+  if (AMB.wantPlay && AC.state !== 'running' && AC.resume) {
+    AC.resume().then(function () { ambSync(); }).catch(function () { ambSync(); });
+  }
+}
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') ambResumeIfNeeded(); });
+window.addEventListener('pageshow', ambResumeIfNeeded);
+window.addEventListener('focus', ambResumeIfNeeded);
+['pointerdown', 'touchend', 'click'].forEach(function (ev) { document.addEventListener(ev, function () { if (ST.amb && AMB.wantPlay) ambResumeIfNeeded(); }, true); });
+
+/* ---------- UI ---------- */
+var ambBtnEl = null;
+function ambIcon() { return AMB.loading ? '\u2026' : AMB.playing ? '\uD83C\uDFB5' : '\uD83C\uDFB6'; }
+function ambDock() {
+  if (!ST.amb) return null;
+  ambBtnEl = el('button', { class: 'ambbtn', id: 'amb-btn', 'aria-label': 'Soundscapes', title: 'Soundscapes', onclick: ambPanel });
+  ambSyncBtn();
+  return ambBtnEl;
+}
+function ambSyncBtn() {
+  if (!ambBtnEl || !ambBtnEl.isConnected) return;
+  var sc = sceneOf(AMB.playing || AMB.wantPlay ? (AMB.scene || ST.ambScene) : ST.ambScene);
+  ambBtnEl.textContent = ambIcon();
+  ambBtnEl.classList.toggle('on', !!AMB.playing);
+  ambBtnEl.setAttribute('aria-label', 'Soundscapes: ' + sc.name + (AMB.playing ? ', playing' : ', paused'));
+}
+var ambPanels = [];
+function ambSync() { ambSyncBtn(); ambPanels = ambPanels.filter(function (p) { return p.isConnected; }); ambPanels.forEach(function (p) { p.refresh(); }); }
+function ambControls(compact) {
+  var box = el('div', { class: 'ambctl' + (compact ? ' compact' : '') });
+  var chips = el('div', { class: 'ambscenes', id: compact ? 'amb-scenes-panel' : 'amb-scenes' });
+  var play = el('button', { class: 'btn', id: compact ? 'amb-play-panel' : 'amb-play' });
+  var vol = el('input', { type: 'range', min: '0', max: '100', step: '1', id: compact ? 'amb-vol-panel' : 'amb-vol', 'aria-label': 'Soundscape volume' });
+  var stat = el('p', { class: 'ambstat', id: compact ? 'amb-status-panel' : 'amb-status', 'aria-live': 'polite' });
+  vol.addEventListener('input', function () { ambSetVol(+vol.value / 100); });
+  play.addEventListener('click', function () { if (AMB.playing || AMB.wantPlay) ambPause(); else ambPlay(); });
+  SCENES.forEach(function (s) {
+    chips.append(el('button', { type: 'button', class: 'chip ambchip', id: (compact ? 'ambp-' : 'amb-') + s.id, 'data-scene': s.id, text: s.icon + ' ' + s.name, onclick: function () { ambSetScene(s.id); } }));
+  });
+  box.append(chips, el('div', { class: 'ambrow' }, [play, el('label', { class: 'ambvol' }, [el('span', { class: 'lbl', text: 'Volume' }), vol])]), stat);
+  box.refresh = function () {
+    var sel = AMB.playing || AMB.wantPlay ? (AMB.scene && AMB.loading ? ST.ambScene : ST.ambScene) : ST.ambScene;
+    chips.querySelectorAll('.ambchip').forEach(function (b) { b.classList.toggle('on', b.dataset.scene === sel); b.setAttribute('aria-pressed', String(b.dataset.scene === sel)); });
+    play.textContent = AMB.playing || AMB.wantPlay ? '\u23F8 Pause' : '\u25B6 Play';
+    if (document.activeElement !== vol) vol.value = String(Math.round(ambVol() * 100));
+    var sc = sceneOf(ST.ambScene);
+    stat.textContent = AMB.err ? AMB.err : AMB.loading ? 'Loading ' + sc.name + '\u2026' : AMB.playing ? 'Playing: ' + sceneOf(AMB.scene || ST.ambScene).name : 'Paused';
+    stat.classList.toggle('err', !!AMB.err);
+  };
+  box.refresh();
+  ambPanels.push(box);
+  return box;
+}
+function ambPanel() {
+  var ctl = ambControls(true);
+  openModal('Soundscapes', [ctl,
+    el('p', { class: 'attrib', text: 'Change scenes, volume and the on/off switch in Settings \u2699\uFE0E.' }),
+    el('button', { class: 'btn alt', id: 'amb-close', text: 'Close', onclick: closeModal })]);
+}
+function ambSettingsBlock() {
+  var on = !!ST.amb;
+  var c = el('input', { type: 'checkbox', class: 'switch', id: 'set-amb', role: 'switch', 'aria-label': 'Ambient soundscapes' });
+  c.checked = on;
+  c.addEventListener('change', function () {
+    setSettings(Object.assign({}, ST, { amb: c.checked }));
+    if (c.checked) { unlockAudio(); ambPlay(ST.ambScene); } else ambPause();
+    route(); openSettings();
+  });
+  var kids = [el('label', { class: 'swrow' }, [el('span', { class: 'swt' }, [el('b', { text: 'Ambient soundscapes' }), el('small', { text: 'Looping background scenes (tavern, forest, storm\u2026) with a small player button on every screen.' })]), c])];
+  if (on) {
+    kids.push(ambControls(false));
+    var dv = el('input', { type: 'range', min: '0', max: '100', step: '1', id: 'snd-vol', 'aria-label': 'Dice sounds volume' });
+    dv.value = String(Math.round((ST.sndVol == null ? 1 : ST.sndVol) * 100));
+    dv.addEventListener('input', function () { ambSetDiceVol(+dv.value / 100); });
+    dv.addEventListener('change', function () { if (ST.sounds) { unlockAudio(); playSound('roll'); } });
+    kids.push(el('label', { class: 'ambvol dicevol' }, [el('span', { class: 'lbl', text: 'Dice sounds volume' }), dv]));
+    kids.push(el('p', { class: 'phint', text: 'On iPhone, sound starts only after a tap, and the ring/silent switch mutes it. Audio may stop when the screen locks or you switch apps; it picks up again when you return (tap the screen if it doesn\u2019t).' }));
+    kids.push(el('p', { class: 'attrib', id: 'amb-credits' }, ['Soundscapes: recordings from Wikimedia Commons that are CC0 or public domain (cafe ambience by Marble Toast; cave drips by Bojan Maru\u0161i\u010D; market by Aishatu98; waves by Dsw4; forest and storm from PD/CC0 sources), trimmed and looped. Campfire adds synthesized crackle and rumble; Battle adds synthesized sword clashes and drums over a CC0 crowd recording. Full credits: ', el('a', { href: 'SOUND-CREDITS.md', target: '_blank', rel: 'noopener', text: 'SOUND-CREDITS.md' }), '.']));
+  }
+  return kids;
+}
+
 function gearBtn() { return el('button', { class: 'hdr-pdf gear', id: 'settings-btn', 'aria-label': 'Settings', text: '\u2699\uFE0E', onclick: openSettings }); }
 function fab() { return el('button', { class: 'fab', id: 'dice-fab', 'aria-label': 'Dice tray', text: '\uD83C\uDFB2', onclick: diceTray }); }
 /* ---------- routing & boot ---------- */
@@ -2401,4 +2610,5 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('service-worker.js').then(function (reg) { reg.update().catch(function () {}); }).catch(function () { /* offline cache optional */ });
   });
 }
+  window.__sheetsAudio = function () { return { AMB: AMB, AC: AC }; };
 })();

@@ -321,3 +321,19 @@ select:focus,input[type=search]:focus,input[type=date]:focus{outline:none;border
 .mmsg.loading::before{content:'';display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .pbtns .btn{flex:0 1 auto}
+
+/* ---------- v10: ambient soundscapes ---------- */
+.ambbtn{position:fixed;left:calc(14px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));z-index:40;width:46px;height:46px;border-radius:50%;
+  border:1.5px solid var(--line);background:var(--card);color:var(--muted);font-size:21px;box-shadow:0 3px 12px rgba(0,0,0,.22);cursor:pointer;opacity:.88}
+.ambbtn.on{border-color:var(--accent);color:var(--accent);opacity:1}
+.ambctl{margin:6px 0 4px}
+.ambscenes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.ambchip{font-size:14px}
+.ambchip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.ambrow{display:flex;gap:12px;align-items:center}
+.ambrow .btn{flex:0 0 auto;min-width:110px}
+.ambvol{flex:1;display:block;min-width:0}
+.ambvol input[type=range],.dicevol input[type=range]{width:100%;accent-color:var(--accent);min-height:36px}
+.dicevol{display:block;margin:8px 0 4px}
+.ambstat{margin:6px 0 0;font-size:14px;color:var(--muted)}
+.ambstat.err{color:var(--err);font-weight:600}

@@ -1,6 +1,6 @@
 'use strict';
 // Bump CACHE_VERSION whenever any app file changes so installed copies refresh.
-const CACHE_VERSION = 'sheets-v9';
+const CACHE_VERSION = 'sheets-v10';
 const FILES = [
   './',
   'index.html',
@@ -27,7 +27,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== 'sheets-ambience').map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -37,6 +37,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Ambient sound files are cached separately (sheets-ambience) only after they are played.
+  if (url.pathname.indexOf('/assets/sound/') !== -1) return;
   // Cache first (fast + offline); refresh the cache in the background.
   e.respondWith(
     caches.open(CACHE_VERSION).then((cache) =>
