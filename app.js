@@ -554,7 +554,7 @@ function viewList() {
     var card = el('div', { class: 'card', 'data-id': s.id }, [
       el('button', { class: 'open', onclick: function () { go('#/sheet/' + s.id); } }, [
         s.data.portrait ? el('img', { class: 'cardimg', src: s.data.portrait, alt: '' }) : null,
-        el('div', { class: 't', text: sheetName(s) }),
+        el('div', { class: 't' }, [isLocked(s) ? lockGlyph(true, 'lockglyph cardlock') : null, sheetName(s)]),
         el('div', { class: 'm' }, [el('span', { class: 'badge', text: t.label }), sum]),
         el('div', { class: 'm', text: 'Edited ' + fmtDate(s.updated) })
       ]),
@@ -595,6 +595,7 @@ function duplicate(s) {
   if (save(c)) { toast('Duplicated'); route(); } else toast('Could not save the copy – storage full?', 4000);
 }
 function remove(s) {
+  if (isLocked(s)) { openModal('Sheet is locked', [el('p', { class: 'mmsg', id: 'locked-delete-msg', text: '"' + sheetName(s) + '" is locked. Unlock it first (open the sheet and tap the padlock at the top), then delete it.' }), el('button', { class: 'btn alt', text: 'OK', onclick: closeModal })]); return; }
   if (window.confirm('Delete "' + sheetName(s) + '"? This cannot be undone.')) {
     try { localStorage.removeItem(PREFIX + s.id); } catch (e) { /* ignore */ }
     toast('Deleted');
@@ -613,6 +614,7 @@ function viewSheet(id) {
     el('h1', { id: 'sheet-title', text: sheetName(sheet) }),
     statusEl,
     gearBtn(),
+    lockBtn(sheet),
     el('button', { class: 'hdr-pdf', id: 'print-btn-top', 'aria-label': 'Print / PDF', text: 'PDF', onclick: function () { printSheet(sheet); } })
   ]);
   REG = {};
@@ -663,6 +665,11 @@ function viewSheet(id) {
       : 'Makes a PDF of this familiar sheet. Print it, save it, or share it.' })
   ]));
   app.replaceChildren(bar, tabsEl, body, ST.dice ? fab() : '', ambDock() || '');
+  if (isLocked(sheet)) {
+    body.classList.add('sheetlocked');
+    panels.forEach(function (p) { if (p !== playPanel && p !== notesPanel) applySheetLock(p); });
+    var lb = lockBanner(); if (autoBannerEl) body.insertBefore(lb, autoBannerEl); else body.insertBefore(lb, body.firstChild);
+  }
   if (ST.auto) recalc(sheet);
   show(active);
   window.scrollTo(0, 0);
@@ -729,6 +736,7 @@ function importFile(file) {
         id: id, type: raw.type, data: cleanData(raw.data),
         created: Number(raw.created) || now, updated: Number(raw.updated) || now
       };
+      if (raw.locked === true) inc.locked = true;
       var have = loadOne(id);
       if (have && have.type === inc.type) {
         if (inc.updated > (have.updated || 0)) { if (save(inc)) updated++; else failed = true; } else skipped++;
@@ -760,6 +768,9 @@ function loadScript(src) {
 var modalEl = null, modalUrl = null;
 function closeModal() {
   if (modalEl) { modalEl.remove(); modalEl = null; }
+  // level up opened via "Unlock and level up" but closed without applying: lock the sheet again
+  var relock = Object.keys(LU_RELOCK);
+  if (relock.length && !modalEl) { relock.forEach(function (id) { var sh = loadOne(id); if (sh) { sh.locked = true; save(sh); } }); LU_RELOCK = {}; setTimeout(route, 0); }
   if (modalUrl) { var u = modalUrl; modalUrl = null; setTimeout(function () { URL.revokeObjectURL(u); }, 60000); }
 }
 function openModal(title, kids) {
@@ -824,7 +835,7 @@ function normSettings(s) {
   s = s || {};
   return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, level: s.level !== false, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
-    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto' };
+    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false };
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -912,6 +923,7 @@ function markAuto(sheet) {
    wrote last time. Anything else is a value the user typed: it is reported as a conflict and left alone. */
 function recalc(sheet) {
   if (!ST.auto) return [];
+  if (isLocked(sheet)) { markAuto(sheet); return []; }
   var d = sheet.data, der = derive(sheet), last = autoLast(sheet), conflicts = [], changed = false;
   Object.keys(der).forEach(function (k) {
     if (d['auto_keep_' + k]) return;
@@ -927,7 +939,7 @@ function recalc(sheet) {
   return conflicts;
 }
 function afterEdit(sheet, key) {
-  if (!ST.auto) return;
+  if (!ST.auto || isLocked(sheet)) return;
   if (derivedKeys(sheet).indexOf(key) >= 0) {
     var der = derive(sheet);
     if (!same(sheet.data[key], der[key])) { sheet.data['auto_keep_' + key] = true; touch(sheet); }
@@ -1370,6 +1382,7 @@ function openSettings() {
       }))]),
     sw('set-art', 'art', 'Character art', 'A "Create art from description" button next to the portrait photo picker. Uploading your own photo always works.'),
     sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
+    sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, notes, share and print still work.'),
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
     hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' }),
     
@@ -1395,14 +1408,16 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v10', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v12', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
   if (!raw || !TYPES[raw.type] || !raw.data || typeof raw.data !== 'object') return null;
   var now = Date.now();
-  return { id: typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : uid(), type: raw.type, data: cleanData(raw.data),
+  var o = { id: typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : uid(), type: raw.type, data: cleanData(raw.data),
     created: Number(raw.created) || now, updated: Number(raw.updated) || now };
+  if (raw.locked === true) o.locked = true;
+  return o;
 }
 function restoreFile(file) {
   var r = new FileReader();
@@ -1911,9 +1926,16 @@ var STEPR = [
 
 /* ---------- level-up helper ---------- */
 var UNDO_KEY = 'cs-undo:';
+var LU_RELOCK = {};   // sheets unlocked just for a level up: lock again after applying (or leaving)
 function getUndo(id) { try { return JSON.parse(localStorage.getItem(UNDO_KEY + id)); } catch (e) { return null; } }
 function classParts(cl) { var out = [], re = /([A-Za-z][A-Za-z'\u2019 -]*?)\s+(\d{1,2})\b/g, m; while ((m = re.exec(String(cl || '')))) { var n = +m[2]; if (n >= 1 && n <= 20) out.push({ name: m[1].trim(), level: n, index: m.index }); } return out; }
 function levelUp(sheet) {
+  if (isLocked(sheet)) {
+    openModal('Sheet is locked', [el('p', { class: 'mmsg', id: 'locked-levelup-msg', text: '"' + sheetName(sheet) + '" is locked. Unlock it to level up? It will be locked again afterwards.' }),
+      el('button', { class: 'btn', id: 'lu-unlock', text: 'Unlock and level up', onclick: function () { closeModal(); setLocked(sheet, false); LU_RELOCK[sheet.id] = true; levelUp(sheet); } }),
+      el('button', { class: 'btn alt', id: 'lu-unlock-cancel', text: 'Cancel', onclick: closeModal })]);
+    return;
+  }
   loadRules().then(function (R) { return spellList().then(function (sp) { return [R, sp]; }, function () { return [R, []]; }); }).then(function (x) { luStart(sheet, x[0], x[1]); })
     .catch(function () { toast('Could not load the rules data. Check your connection.', 4000); });
 }
@@ -2065,11 +2087,21 @@ function luStart(sheet, R, allSpells) {
     var prev = {};
     Object.keys(ch).forEach(function (k2) { prev[k2] = d.hasOwnProperty(k2) ? d[k2] : null; d[k2] = ch[k2]; if (ch[k2] === '') delete d[k2]; });
     try { localStorage.setItem(UNDO_KEY + sheet.id, JSON.stringify({ at: Date.now(), label: 'Level ' + to, prev: prev })); } catch (e) { /* ignore */ }
-    touch(sheet); closeModal(); toast('Now level ' + to + '. Undo is at the top of the sheet.', 4000); route();
+    touch(sheet);
+    var relk = !!LU_RELOCK[sheet.id]; delete LU_RELOCK[sheet.id];
+    closeModal();
+    if (relk) { setLocked(sheet, true); toast('Now level ' + to + '. The sheet is locked again. Undo is at the top of the sheet.', 4000); }
+    else toast('Now level ' + to + '. Undo is at the top of the sheet.', 4000);
+    route();
   }
   render();
 }
 function undoLevelUp(sheet) {
+  if (isLocked(sheet)) {
+    if (!window.confirm('This sheet is locked. Unlock it to undo the level up? It will be locked again afterwards.')) return;
+    setLocked(sheet, false);
+    undoLevelUp(sheet); setLocked(sheet, true); route(); return;
+  }
   var u = getUndo(sheet.id); if (!u) return;
   var cur = loadOne(sheet.id) || sheet;
   Object.keys(u.prev).forEach(function (k) { if (u.prev[k] == null) delete cur.data[k]; else cur.data[k] = u.prev[k]; });
@@ -2582,6 +2614,56 @@ function ambSettingsBlock() {
 
 function gearBtn() { return el('button', { class: 'hdr-pdf gear', id: 'settings-btn', 'aria-label': 'Settings', text: '\u2699\uFE0E', onclick: openSettings }); }
 function fab() { return el('button', { class: 'fab', id: 'dice-fab', 'aria-label': 'Dice tray', text: '\uD83C\uDFB2', onclick: diceTray }); }
+
+/* =====================================================================
+   v12: lock mode
+   ===================================================================== */
+/* Lock state is a top-level flag on the sheet (sheet.locked), so it never touches sheet data or print output. */
+function lockOn() { return ST.lock !== false; }
+function isLocked(sheet) { return lockOn() && !!sheet && sheet.locked === true; }
+function setLocked(sheet, v) {
+  var cur = loadOne(sheet.id) || sheet;
+  if (v) { cur.locked = true; sheet.locked = true; } else { delete cur.locked; delete sheet.locked; }
+  return save(cur);
+}
+var LOCK_SVG_CLOSED = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3H9zm3 4a1.6 1.6 0 0 1 .8 3v1.6a.8.8 0 0 1-1.6 0V17A1.6 1.6 0 0 1 12 14z"/></svg>';
+var LOCK_SVG_OPEN = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v1h2V7a3 3 0 0 1 6 0v3h-1H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5zm0 12a1.6 1.6 0 0 1 .8 3v1.6a.8.8 0 0 1-1.6 0V17A1.6 1.6 0 0 1 12 14z"/></svg>';
+function lockGlyph(locked, cls) { var s = el('span', { class: cls || 'lockglyph', 'aria-hidden': 'true' }); s.innerHTML = locked ? LOCK_SVG_CLOSED : LOCK_SVG_OPEN; return s; }
+function lockBtn(sheet) {
+  if (!lockOn()) return null;
+  var locked = isLocked(sheet);
+  var b = el('button', { class: 'hdr-pdf lockbtn' + (locked ? ' locked' : ''), id: 'lock-btn', type: 'button',
+    'aria-label': locked ? 'Sheet locked. Tap to unlock' : 'Sheet unlocked. Tap to lock', 'aria-pressed': String(locked), title: locked ? 'Locked' : 'Unlocked' });
+  b.append(lockGlyph(locked));
+  b.addEventListener('click', function () {
+    if (isLocked(sheet)) {
+      if (!window.confirm('Unlock "' + sheetName(sheet) + '" so it can be edited?')) return;
+      setLocked(sheet, false); toast('Unlocked');
+    } else { setLocked(sheet, true); toast('Locked. Stats are read-only; Play, dice, notes and conditions still work.'); }
+    route();
+  });
+  return b;
+}
+/* Make every stat control read-only, except conditions & concentration (class .conds), which stay usable. */
+function applySheetLock(panel) {
+  panel.classList.add('locked');
+  panel.querySelectorAll('input, textarea, select').forEach(function (n) {
+    if (n.closest('.conds')) return;
+    if (n.type === 'checkbox' || n.type === 'radio' || n.type === 'range' || n.type === 'file') {
+      n.disabled = true; n.setAttribute('aria-disabled', 'true'); n.classList.add('lk');
+    } else { n.readOnly = true; n.setAttribute('aria-readonly', 'true'); n.classList.add('lk'); }
+  });
+  panel.querySelectorAll('button').forEach(function (b) {
+    if (b.closest('.conds') || b.classList.contains('rollb') || b.classList.contains('rollnm') || b.classList.contains('spinfo')) return;
+    if (b.classList.contains('sgn') || b.classList.contains('sprm') || b.classList.contains('spadd') || /^portrait-/.test(b.id)) {
+      b.disabled = true; b.classList.add('lk');
+    }
+  });
+}
+function lockBanner() {
+  return el('div', { class: 'lockbanner', id: 'lock-banner' }, [lockGlyph(true), el('span', { text: 'Locked: stats are read-only. Play, dice, conditions and notes still work. Tap the padlock at the top to unlock.' })]);
+}
+
 /* ---------- routing & boot ---------- */
 function route() {
   var h = location.hash, m = /^#\/sheet\/([A-Za-z0-9_-]+)$/.exec(h), im = /^#\/import\/([A-Za-z0-9_-]+)$/.exec(h);
