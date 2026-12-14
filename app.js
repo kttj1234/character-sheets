@@ -390,6 +390,7 @@ function positionSpellPop() {
 }
 function openSpellPop(sheet, inp, level, filterText) {
   closeSpellPop();
+  if (comboLocked(sheet, inp)) return;
   var pop = el('div', { class: 'sppop', role: 'listbox', id: 'spell-pop' });
   spellPopEl = pop; spellPopFor = inp.parentNode;
   document.body.append(pop);
@@ -422,24 +423,27 @@ function renderSpellPop(sheet, inp, level, filterText, all) {
       el('span', { class: 'spoptn', text: s.n }),
       el('span', { class: 'spopti', text: s.s + (marks ? ' \u00B7 ' + marks.split('').join(' ') : '') })]);
     b.addEventListener('pointerdown', function (e) { e.preventDefault(); });
-    b.addEventListener('click', function () { inp.value = s.n; inp.dispatchEvent(new Event('input', { bubbles: true })); closeSpellPop(); inp.focus(); });
+    b.addEventListener('click', function () { if (comboLocked(sheet, inp)) { closeSpellPop(); return; } inp.value = s.n; inp.dispatchEvent(new Event('input', { bubbles: true })); closeSpellPop(); inp.focus(); });
     kids.push(b);
   });
   pop.replaceChildren.apply(pop, kids);
   positionSpellPop();
 }
+/* v19: a locked sheet must not open the list or change a spell through it. */
+function comboLocked(sheet, inp) { return isLocked(sheet) || !!(inp && (inp.readOnly || inp.disabled)); }
 function attachSpellCombo(sheet, inp, wrap, level) {
   var typed = false;
   var btn = el('button', { type: 'button', class: 'spdrop', tabindex: '-1', 'aria-label': 'Show ' + (level ? 'level ' + level + ' spells' : 'cantrips'), text: '\u25BE' });
   btn.addEventListener('pointerdown', function (e) { e.preventDefault(); });
   btn.addEventListener('click', function () {
+    if (comboLocked(sheet, inp)) { closeSpellPop(); return; }
     if (spellPopEl && spellPopFor === wrap) { closeSpellPop(); return; }
     typed = false; inp.focus(); openSpellPop(sheet, inp, level, '');
   });
   inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-expanded', 'false');
-  inp.addEventListener('focus', function () { typed = false; openSpellPop(sheet, inp, level, ''); inp.setAttribute('aria-expanded', 'true'); });
-  inp.addEventListener('click', function () { if (!(spellPopEl && spellPopFor === wrap)) { typed = false; openSpellPop(sheet, inp, level, ''); inp.setAttribute('aria-expanded', 'true'); } });
-  inp.addEventListener('input', function () { typed = true; if (spellPopEl && spellPopFor === wrap && PHB_SPELLS) renderSpellPop(sheet, inp, level, inp.value, PHB_SPELLS); else if (!spellPopEl) openSpellPop(sheet, inp, level, inp.value); });
+  inp.addEventListener('focus', function () { if (comboLocked(sheet, inp)) return; typed = false; openSpellPop(sheet, inp, level, ''); inp.setAttribute('aria-expanded', 'true'); });
+  inp.addEventListener('click', function () { if (comboLocked(sheet, inp)) return; if (!(spellPopEl && spellPopFor === wrap)) { typed = false; openSpellPop(sheet, inp, level, ''); inp.setAttribute('aria-expanded', 'true'); } });
+  inp.addEventListener('input', function () { if (comboLocked(sheet, inp)) { closeSpellPop(); return; } typed = true; if (spellPopEl && spellPopFor === wrap && PHB_SPELLS) renderSpellPop(sheet, inp, level, inp.value, PHB_SPELLS); else if (!spellPopEl) openSpellPop(sheet, inp, level, inp.value); });
   inp.addEventListener('blur', function () { inp.setAttribute('aria-expanded', 'false'); setTimeout(function () { if (spellPopFor === wrap && document.activeElement !== inp) closeSpellPop(); }, 150); });
   inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSpellPop(); });
   wrap.append(btn);
@@ -691,6 +695,7 @@ function viewList() {
     ]),
     fileIn, restIn
   ]));
+  home.append(el('p', { class: 'appver', id: 'app-version', text: 'Version ' + APP_VERSION }));
   app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
   window.scrollTo(0, 0);
 }
@@ -1518,7 +1523,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v18', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v' + APP_VERSION, exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -1852,8 +1857,9 @@ function bgField(sheet) {
   var wrap = el('div', { class: 'bgpick' }, [selEl, custom]);
   function showCustom() { custom.hidden = selEl.value !== '__custom'; }
   showCustom();
-  custom.addEventListener('input', function () { sheet.data.background = custom.value; touch(sheet); });
+  custom.addEventListener('input', function () { if (isLocked(sheet) || custom.readOnly) return; sheet.data.background = custom.value; touch(sheet); });
   selEl.addEventListener('change', function () {
+    if (isLocked(sheet) || selEl.disabled) { selEl.value = selFor(sheet.data.background == null ? '' : String(sheet.data.background)); showCustom(); return; }
     var v = selEl.value, before = sheet.data.background == null ? '' : String(sheet.data.background);
     if (v === '__custom') {
       if (names.indexOf(before) < 0 && before) { showCustom(); return; }
@@ -1909,6 +1915,7 @@ function bgAskChange(sheet, oldName, newName, revert) {
   kids.push(err);
   function done() { closeModal(); route(); }
   kids.push(el('button', { class: 'btn', id: 'bg-apply', text: 'Apply', onclick: function () {
+    if (isLocked(sheet)) { done(); return; }
     var langs = langSels.map(function (s) { return s.value; }), repl = replSels.map(function (s) { return s.value; });
     var tools = toolSels.map(function (s) { return s.value; });
     if (extraSel && tools.indexOf('An additional language') >= 0) { if (!extraSel.value) langs = langs.concat(['']); else langs = langs.concat([extraSel.value]); }
@@ -1918,6 +1925,7 @@ function bgAskChange(sheet, oldName, newName, revert) {
     done(); toast('Background applied');
   } }));
   kids.push(el('button', { class: 'btn alt', id: 'bg-name-only', text: 'Just change the name', onclick: function () {
+    if (isLocked(sheet)) { done(); return; }
     sheet.data.background = nb ? nb.n : oldName;
     if (nb && gear.checked) bgAppendGear(sheet.data, nb);
     touch(sheet); done();
@@ -3103,7 +3111,7 @@ function lockBtn(sheet) {
     if (isLocked(sheet)) {
       if (!window.confirm('Unlock "' + sheetName(sheet) + '" so it can be edited?')) return;
       setLocked(sheet, false); toast('Unlocked');
-    } else { setLocked(sheet, true); toast('Locked. Stats are read-only; Play, dice, notes and conditions still work.'); }
+    } else { closeSpellPop(); setLocked(sheet, true); toast('Locked. Stats are read-only; Play, dice, notes and conditions still work.'); }
     route();
   });
   return b;
@@ -3113,6 +3121,7 @@ function applySheetLock(panel) {
   panel.classList.add('locked');
   panel.querySelectorAll('input, textarea, select').forEach(function (n) {
     if (n.closest('.conds')) return;
+    if (n.tagName === 'SELECT') { n.disabled = true; n.setAttribute('aria-disabled', 'true'); n.classList.add('lk'); return; }
     if (n.type === 'checkbox' || n.type === 'radio' || n.type === 'range' || n.type === 'file') {
       n.disabled = true; n.setAttribute('aria-disabled', 'true'); n.classList.add('lk');
     } else { n.readOnly = true; n.setAttribute('aria-readonly', 'true'); n.classList.add('lk'); }

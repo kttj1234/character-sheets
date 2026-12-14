@@ -400,3 +400,5 @@ select:focus,input[type=search]:focus,input[type=date]:focus{outline:none;border
 .sppopnote{font-weight:600;border-bottom:1px solid var(--line)}
 .spcltoggle{margin:4px 0 10px}
 .spcltoggle .swrow{margin:0}
+/* v19: version footer on the home screen */
+.appver{margin:18px 0 6px;text-align:center;font-size:12px;color:var(--muted);opacity:.8;letter-spacing:.02em}

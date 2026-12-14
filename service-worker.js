@@ -1,9 +1,11 @@
 'use strict';
 // Bump CACHE_VERSION whenever any app file changes so installed copies refresh.
-const CACHE_VERSION = 'sheets-v18';
+importScripts('version.js');
+const CACHE_VERSION = 'sheets-v' + APP_VERSION;
 const FILES = [
   './',
   'index.html',
+  'version.js',
   'app.js',
   'styles.css',
   'manifest.webmanifest',
