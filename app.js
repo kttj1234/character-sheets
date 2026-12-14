@@ -265,6 +265,7 @@ function field(sheet, it) {
     bindText(sheet, it.k, ta);
     return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), ta])]);
   }
+  if (it.k === 'background' && sheet.type === 'character') return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), bgField(sheet)])]);
   var ctr = it.t !== 'text' ? ' ctr' : '';
   var inner = textInput(sheet, it.k, it.t, it.l);
   if (ST.dice && (it.k === 'initiative' || it.k === 'spell_attack')) {
@@ -1410,7 +1411,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v16', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v17', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -1605,6 +1606,247 @@ function bgRaceOverlapN() {
   return bsk.filter(function (k, i) { return k && got[k] && bsk.indexOf(k) === i; }).length;
 }
 
+/* =====================================================================
+   v17: Background picker on the sheet, with optional "Apply" of the new background's grants.
+   Source tracking: characters made by the builder or Quick character store bg_src (JSON) listing what the background gave them.
+   ===================================================================== */
+var BG_SRC_KEY = 'bg_src';
+function bgByName(n) { return RULES ? (RULES.backgrounds.filter(function (b) { return b.n === n; })[0] || null) : null; }
+function bgNames() { return PHB_BACKGROUNDS.map(function (b) { return b.n; }); }
+function bgNorm(s) { return String(s || '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase(); }
+function bgEsc(s) { return s.replace(/[.*+?^()|[\]\\]/g, '\\$&'); }
+function bgReadSrc(d) { try { var o = JSON.parse(d[BG_SRC_KEY] || 'null'); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } }
+function bgAbility(k) { var s = SKILLS.filter(function (x) { return x[0] === k; })[0]; return s ? s[2].toLowerCase() : 'str'; }
+function bgScoreMod(d, ab) { var m = num(d[ab + '_mod']); if (isFinite(m)) return m; m = num(d[ab]); return isFinite(m) ? Math.floor((m - 10) / 2) : 0; }
+function bgPB(d) { var p = profOf(d); return isFinite(p) ? p : 2; }
+function bgRaceFixed(raceText) {
+  var t = bgNorm(raceText), out = [];
+  if (!RULES) return out;
+  RULES.races.forEach(function (r) {
+    if (bgNorm(r.n) === t) out = out.concat(r.sk);
+    r.sub.forEach(function (s) { if (bgNorm(s.n) === t) out = out.concat(r.sk, s.sk); });
+  });
+  return out;
+}
+/* what the builder / generator gave from the background, recorded on the new sheet */
+function bgRecordSource() {
+  var b = bBg(); if (!b) return null;
+  var rf = bgRaceFixed(raceName()), skills = b.sk.filter(function (k) { return rf.indexOf(k) < 0; });
+  var tools = bgToolText().concat(b.op || []);
+  var n = (b.langn || 0) + bgExtraLang();
+  var langs = n ? BLD.langs.slice(Math.max(0, BLD.langs.length - n)) : [];
+  return JSON.stringify({ name: b.n, skills: skills, tools: tools, langs: langs, feat: b.feat.n, repl: [] });
+}
+function bgLines(t) { return String(t || '').split('\n'); }
+function bgSplitLang(text) {
+  var lines = bgLines(text), idx = -1;
+  for (var i = 0; i < lines.length; i++) if (/^\s*languages\s*:/i.test(lines[i])) idx = i;
+  return { lines: lines, idx: idx };
+}
+function bgLangList(text) {
+  var s = bgSplitLang(text); if (s.idx < 0) return [];
+  return s.lines[s.idx].replace(/^\s*languages\s*:/i, '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+}
+function bgSetLangs(text, list) {
+  var s = bgSplitLang(text), line = 'Languages: ' + list.join(', ');
+  if (s.idx < 0) return (String(text || '').replace(/\s+$/, '') + (String(text || '').trim() ? '\n\n' : '') + line);
+  s.lines[s.idx] = line; return s.lines.join('\n');
+}
+function bgRemoveLangs(text, names) {
+  var list = bgLangList(text), gone = [];
+  names.forEach(function (n) { var i = list.map(bgNorm).indexOf(bgNorm(n)); if (i >= 0) { list.splice(i, 1); gone.push(n); } });
+  return { text: gone.length ? bgSetLangs(text, list) : text, gone: gone };
+}
+function bgAddLangs(text, names) {
+  var list = bgLangList(text);
+  names.forEach(function (n) { if (list.map(bgNorm).indexOf(bgNorm(n)) < 0) list.push(n); });
+  return bgSetLangs(text, list);
+}
+function bgRemoveTools(text, names) {
+  var s = bgSplitLang(text), end = s.idx < 0 ? s.lines.length : s.idx, gone = [];
+  names.forEach(function (nm) {
+    var want = bgNorm(nm);
+    for (var i = 0; i < end; i++) {
+      if (s.lines[i] == null) continue;
+      var m = /^(\s*[^:]*:\s*)?(.*)$/.exec(s.lines[i]), head = m[1] || '', items = m[2].split(/,\s*|;\s*/);
+      var j = items.map(bgNorm).indexOf(want);
+      if (j < 0) continue;
+      items.splice(j, 1); gone.push(nm);
+      var rest = items.join(', ').trim();
+      if (!rest && /^(\s*(also|tools|background tools)\s*:)/i.test(head)) s.lines[i] = null; else s.lines[i] = head + rest;
+      break;
+    }
+  });
+  s.lines = s.lines.filter(function (l) { return l !== null; });
+  return { text: s.lines.join('\n'), gone: gone };
+}
+function bgAddTools(text, names) {
+  if (!names.length) return text;
+  var s = bgSplitLang(text), add = 'Background tools: ' + names.join(', ');
+  if (s.idx < 0) return String(text || '').replace(/\s+$/, '') + (String(text || '').trim() ? '\n' : '') + add;
+  var before = s.lines.slice(0, s.idx), after = s.lines.slice(s.idx);
+  while (before.length && !before[before.length - 1].trim()) before.pop();
+  return before.concat(before.length ? [''] : [], [add], [''], after).join('\n');
+}
+function bgRemoveFeature(text, featName) {
+  var lines = bgLines(text), hit = false, pre = bgNorm(featName) + ' (background)';
+  var out = lines.filter(function (l) { if (!hit && bgNorm(l).indexOf(pre) === 0) { hit = true; return false; } return true; });
+  return { text: out.join('\n'), gone: hit };
+}
+function bgOldGrants(d) {
+  var src = bgReadSrc(d), name = d.background || '';
+  if (src && src.name) return { known: true, name: src.name, skills: src.skills || [], tools: src.tools || [], langs: src.langs || [], feat: src.feat || '', repl: src.repl || [], tracked: true };
+  var b = bgByName(name);
+  if (!b) return { known: false, name: name, skills: [], tools: [], langs: [], feat: '', repl: [] };
+  var tools = (b.op || []).slice(), present = bgNorm(d.proficiencies);
+  (b.tools || []).forEach(function (t) {
+    if (typeof t === 'string') tools.push(t);
+    else t.o.forEach(function (o) { if (o !== 'An additional language' && new RegExp('(^|[,;:\\n]\\s*)' + bgEsc(bgNorm(o)) + '\\s*(,|;|\\n|$)').test(present)) tools.push(o); });
+  });
+  var rf = bgRaceFixed(d.race);
+  return { known: true, name: b.n, skills: b.sk.filter(function (k) { return rf.indexOf(k) < 0; }), tools: tools, langs: [], feat: b.feat.n, repl: [], tracked: false };
+}
+function bgPlanSkills(d, oldSkills, newBg) {
+  var prof = {}; SKILLS.forEach(function (s) { prof[s[0]] = !!d['skill_' + s[0] + '_p']; });
+  var remove = oldSkills.filter(function (k) { return prof[k]; });
+  remove.forEach(function (k) { prof[k] = false; });
+  var add = [], overlaps = 0;
+  newBg.sk.forEach(function (k) { if (prof[k]) overlaps++; else { prof[k] = true; add.push(k); } });
+  return { remove: remove, add: add, overlaps: overlaps, profAfter: prof };
+}
+function bgSetSkill(d, k, on) {
+  var ab = bgAbility(k), m = bgScoreMod(d, ab), pb = bgPB(d), key = 'skill_' + k;
+  var was = num(d[key + '_v']), exp = d[key + '_p'] && isFinite(was) && was === m + 2 * pb;
+  if (on) { d[key + '_p'] = true; d[key + '_v'] = sgn(m + pb); }
+  else if (exp) { d[key + '_v'] = sgn(m + pb); }   // expertise: keep proficiency, drop the doubling
+  else { delete d[key + '_p']; d[key + '_v'] = sgn(m); }
+  if (k === 'perception') { var v = num(d[key + '_v']); if (isFinite(v)) d.passive_perception = String(10 + v); }
+}
+function bgGearLines(nb) {
+  var out = nb.eq.slice();
+  nb.eqo.forEach(function (o) { out.push(o.o[0]); });
+  return out.map(function (s) { return /^any holy symbol/i.test(s) ? 'Holy symbol' : s; });
+}
+function bgAppendGear(d, nb) {
+  var add = bgGearLines(nb), cur = String(d.equipment || '').replace(/\s+$/, '');
+  d.equipment = (cur ? cur + '\n' : '') + add.join('\n');
+}
+function bgField(sheet) {
+  var d = sheet.data, cur = d.background == null ? '' : String(d.background), names = bgNames();
+  var match = names.indexOf(cur) >= 0;
+  var selEl = el('select', { id: 'bg-pick', 'aria-label': 'Background' });
+  selEl.append(el('option', { value: '', text: '\u2014' }));
+  names.forEach(function (n) { selEl.append(el('option', { value: n, text: n })); });
+  selEl.append(el('option', { value: '__custom', text: 'Custom\u2026' }));
+  function selFor(b) { return names.indexOf(b) >= 0 ? b : (b ? '__custom' : ''); }
+  selEl.value = selFor(cur);
+  var custom = el('input', { type: 'text', id: 'bg-custom', 'aria-label': 'Custom background', placeholder: 'Type a background', autocomplete: 'off' });
+  custom.value = match ? '' : cur;
+  var wrap = el('div', { class: 'bgpick' }, [selEl, custom]);
+  function showCustom() { custom.hidden = selEl.value !== '__custom'; }
+  showCustom();
+  custom.addEventListener('input', function () { sheet.data.background = custom.value; touch(sheet); });
+  selEl.addEventListener('change', function () {
+    var v = selEl.value, before = sheet.data.background == null ? '' : String(sheet.data.background);
+    if (v === '__custom') {
+      if (names.indexOf(before) < 0 && before) { showCustom(); return; }
+      showCustom(); custom.value = ''; custom.focus();
+      if (names.indexOf(before) >= 0) loadRules().then(function () { bgAskChange(sheet, before, '', function () { selEl.value = selFor(before); showCustom(); }); }, function () { toast('Could not load the background list. Check your connection and try again.', 4000); selEl.value = selFor(before); showCustom(); });
+      return;
+    }
+    if (v === before) { showCustom(); return; }
+    loadRules().then(function () {
+      bgAskChange(sheet, before, v, function () { selEl.value = selFor(before); showCustom(); custom.value = names.indexOf(before) >= 0 ? '' : before; });
+    }, function () { toast('Could not load the background list. Check your connection and try again.', 4000); selEl.value = selFor(before); showCustom(); });
+  });
+  return wrap;
+}
+function bgAskChange(sheet, oldName, newName, revert) {
+  var d = sheet.data, nb = newName ? bgByName(newName) : null;
+  var gear = el('input', { type: 'checkbox', id: 'bg-add-gear' });
+  var toolSels = [], langSels = [], replSels = [], extraSel = null;
+  var old = bgOldGrants(d);
+  var plan = nb ? bgPlanSkills(d, old.skills.concat(old.repl || []), nb) : null;
+  var kids = [];
+  kids.push(el('p', { class: 'mmsg', id: 'bg-confirm-msg', text: 'Change background' + (oldName ? ' from \u201C' + oldName + '\u201D' : '') + ' to ' + (nb ? '\u201C' + nb.n + '\u201D' : 'a custom background') + '?' }));
+  if (nb) {
+    kids.push(el('p', { class: 'mmsg', text: 'Apply also swaps the skills, tools, languages and feature that came from the old background for those of ' + nb.n + '. Equipment and gold are not changed.' }));
+    (nb.tools || []).forEach(function (t, i) {
+      if (typeof t === 'string') return;
+      var s = sel('bg-tool-' + i, t.o, t.o[0], null, t.d); toolSels.push(s);
+      kids.push(fl(t.d, s));
+    });
+    for (var q = 0; q < (nb.langn || 0); q++) {
+      var have = bgLangList(d.proficiencies).map(bgNorm);
+      var opts = [['', 'Choose\u2026']].concat(RULES.languages.filter(function (l) { return have.indexOf(bgNorm(l)) < 0; }).map(function (l) { return [l, l]; }));
+      var ls = sel('bg-lang-' + q, opts, '', null, 'Language ' + (q + 1)); langSels.push(ls); kids.push(fl('Language ' + (q + 1) + ' of ' + nb.langn, ls));
+    }
+    if ((nb.tools || []).some(function (t) { return typeof t !== 'string' && t.o.indexOf('An additional language') >= 0; })) {
+      extraSel = sel('bg-extra-lang', [['', 'Choose\u2026']].concat(RULES.languages.map(function (l) { return [l, l]; })), '', null, 'Additional language');
+      kids.push(fl('Additional language (only if you chose that tool option)', extraSel));
+    }
+    if (plan.overlaps) {
+      for (var r = 0; r < plan.overlaps; r++) {
+        var free = SKILLS.filter(function (s) { return !plan.profAfter[s[0]]; }).map(function (s) { return [s[0], s[1]]; });
+        var rs = sel('bg-repl-' + r, [['', 'Choose\u2026']].concat(free), '', null, 'Replacement skill'); replSels.push(rs);
+        kids.push(fl('Replacement skill (a background skill is already yours)', rs));
+      }
+    }
+    if (!old.known && oldName) kids.push(el('p', { class: 'phint', text: 'The old background \u201C' + oldName + '\u201D is not one of the listed backgrounds, so nothing is removed for it.' }));
+    else if (!old.tracked && old.name) kids.push(el('p', { class: 'phint', text: 'This sheet does not record where its proficiencies came from, so only exact matches of ' + old.name + '\u2019s grants are removed. Languages from the old background can\u2019t be identified and are kept.' }));
+    kids.push(el('label', { class: 'skrow', id: 'bg-gear-row' }, [gear, el('span', { text: ' Add starting gear of ' + nb.n + ' (adds to your equipment; nothing is removed)' })]));
+  } else {
+    kids.push(el('p', { class: 'mmsg', text: 'Apply removes the skills, tools, languages and feature that came from the old background, where they can be identified. Then type your own background name.' }));
+  }
+  var err = el('p', { class: 'pnote', id: 'bg-err', hidden: true });
+  kids.push(err);
+  function done() { closeModal(); route(); }
+  kids.push(el('button', { class: 'btn', id: 'bg-apply', text: 'Apply', onclick: function () {
+    var langs = langSels.map(function (s) { return s.value; }), repl = replSels.map(function (s) { return s.value; });
+    var tools = toolSels.map(function (s) { return s.value; });
+    if (extraSel && tools.indexOf('An additional language') >= 0) { if (!extraSel.value) langs = langs.concat(['']); else langs = langs.concat([extraSel.value]); }
+    if (langs.some(function (x) { return !x; }) || repl.some(function (x) { return !x; })) { err.textContent = 'Choose the languages and replacement skills, or use \u201CJust change the name\u201D.'; err.hidden = false; return; }
+    if (new Set(langs).size !== langs.length || new Set(repl).size !== repl.length) { err.textContent = 'Choose different ones for each.'; err.hidden = false; return; }
+    bgApply(sheet, nb ? nb.n : '', { langs: langs, repl: repl, tools: tools, gear: gear.checked });
+    done(); toast('Background applied');
+  } }));
+  kids.push(el('button', { class: 'btn alt', id: 'bg-name-only', text: 'Just change the name', onclick: function () {
+    sheet.data.background = nb ? nb.n : oldName;
+    if (nb && gear.checked) bgAppendGear(sheet.data, nb);
+    touch(sheet); done();
+  } }));
+  kids.push(el('button', { class: 'btn alt', id: 'bg-cancel', text: 'Cancel', onclick: function () { closeModal(); revert(); } }));
+  openModal('Change background', kids);
+}
+function bgApply(sheet, newName, o) {
+  var d = sheet.data, nb = newName ? bgByName(newName) : null, old = bgOldGrants(d);
+  if (old.known) {
+    old.skills.concat(old.repl || []).forEach(function (k) { if (d['skill_' + k + '_p']) bgSetSkill(d, k, false); });
+    if (old.tools.length && d.proficiencies) d.proficiencies = bgRemoveTools(d.proficiencies, old.tools).text;
+    if (old.langs.length && d.proficiencies) d.proficiencies = bgRemoveLangs(d.proficiencies, old.langs).text;
+    if (old.feat && d.features) d.features = bgRemoveFeature(d.features, old.feat).text;
+  }
+  var src = null;
+  if (nb) {
+    var plan = bgPlanSkills(d, [], nb);
+    plan.add.forEach(function (k) { bgSetSkill(d, k, true); });
+    o.repl.forEach(function (k) { bgSetSkill(d, k, true); });
+    var tools = [], ti = 0;
+    (nb.tools || []).forEach(function (t) { if (typeof t === 'string') tools.push(t); else { var v = o.tools[ti++]; if (v !== 'An additional language') tools.push(v); } });
+    tools = tools.concat(nb.op || []);
+    if (tools.length) d.proficiencies = bgAddTools(d.proficiencies, tools);
+    if (o.langs.length) d.proficiencies = bgAddLangs(d.proficiencies, o.langs);
+    var line = nb.feat.n + ' (background). ' + firstSentence(nb.feat.d);
+    var f = String(d.features || '').replace(/\s+$/, '');
+    d.features = (f ? f + '\n' : '') + line;
+    if (o.gear) bgAppendGear(d, nb);
+    src = { name: nb.n, skills: plan.add, repl: o.repl, tools: tools, langs: o.langs, feat: nb.feat.n };
+    d.background = nb.n;
+  } else d.background = d.background || '';
+  if (src) d[BG_SRC_KEY] = JSON.stringify(src); else delete d[BG_SRC_KEY];
+  touch(sheet);
+}
+
 /* ---------- character builder ---------- */
 var BLD = null;
 function newBuild() {
@@ -1745,6 +1987,7 @@ function buildData() {
     if (sc) for (var sli = 1; sli <= L; sli++) (sc.lv[String(sli)] || []).forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + ' (' + sc.n + '). ' + firstSentence(f.d)); });
   } else if (BLD.cfeat.trim()) feats.push(BLD.cfeat.trim());
   if (b) feats.push(b.feat.n + ' (background). ' + firstSentence(b.feat.d));
+  var bsrc = bgRecordSource(); if (bsrc) d.bg_src = bsrc;
   if (BLD.bg === '__custom' && BLD.bgFeat.trim()) feats.push(BLD.bgFeat.trim());
   d.features = feats.join('\n');
   if (ci.cast) {

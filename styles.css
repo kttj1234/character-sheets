@@ -381,3 +381,7 @@ select:focus,input[type=search]:focus,input[type=date]:focus{outline:none;border
 .qcstep { width: 56px; height: 56px; min-height: 56px; font-size: 1.8rem; line-height: 1; padding: 0; }
 .qcopts { margin: 8px 0 12px; }
 .qcopts summary { cursor: pointer; padding: 8px 0; }
+
+/* v17: background picker on the sheet */
+.bgpick { display: flex; flex-direction: column; gap: 6px; }
+.bgpick select, .bgpick input { width: 100%; }
