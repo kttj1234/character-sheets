@@ -1410,7 +1410,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v15', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v16', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -1475,7 +1475,7 @@ var RULES = null, rulesP = null;
 function loadRules() {
   if (RULES) return Promise.resolve(RULES);
   if (!rulesP) rulesP = fetch('assets/srd-rules.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(function (j) { RULES = j; return j; }).catch(function (e) { rulesP = null; throw e; });
+    .then(function (j) { RULES = addPhbBackgrounds(j); return j; }).catch(function (e) { rulesP = null; throw e; });
   return rulesP;
 }
 function spellList() { return loadSpells().then(function (db) { return Object.keys(db.map).map(function (k) { return db.map[k]; }); }); }
@@ -1519,11 +1519,97 @@ function applyTheme() {
   document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) { m.setAttribute('content', dark ? '#1d1812' : '#f4ead5'); });
 }
 
+/* =====================================================================
+   v16: all 13 backgrounds of the 2014 rulebook, with their variants.
+   Mechanical values (skills, tools, languages, equipment, gold, feature names) follow the 2014 Player's Handbook.
+   Feature descriptions are short summaries written for this app, not the book's text.
+   ===================================================================== */
+var BG_GAMING = ['Dice set', 'Dragonchess set', 'Playing card set', 'Three-Dragon Ante set'];
+var BG_ARTISAN = ['Alchemist\u2019s supplies', 'Brewer\u2019s supplies', 'Calligrapher\u2019s supplies', 'Carpenter\u2019s tools', 'Cartographer\u2019s tools', 'Cobbler\u2019s tools', 'Cook\u2019s utensils', 'Glassblower\u2019s tools', 'Jeweler\u2019s tools', 'Leatherworker\u2019s tools', 'Mason\u2019s tools', 'Painter\u2019s supplies', 'Potter\u2019s tools', 'Smith\u2019s tools', 'Tinker\u2019s tools', 'Weaver\u2019s tools', 'Woodcarver\u2019s tools'];
+var BG_MUSIC = ['Bagpipes', 'Drum', 'Dulcimer', 'Flute', 'Lute', 'Lyre', 'Horn', 'Pan flute', 'Shawm', 'Viol'];
+var PHB_BACKGROUNDS = [
+  { n: 'Acolyte', sk: ['insight', 'religion'], langn: 2, gold: 15, tools: [],
+    eq: ['Clothes, common', 'Pouch'], eqo: [{ d: 'Holy symbol', o: ['Any Holy Symbols'] }],
+    feat: { n: 'Shelter of the Faithful', d: 'Fellow believers respect you and will support you at a modest lifestyle, and temples of your faith offer you and your companions free healing and care.' } },
+  { n: 'Charlatan', sk: ['deception', 'sleight_of_hand'], langn: 0, gold: 15, tools: ['Disguise kit', 'Forgery kit'],
+    eq: ['Clothes, fine', 'Disguise kit', 'Pouch'], eqo: [{ d: 'Tools of the con', o: ['10 \u00D7 Stoppered bottles filled with colored liquid', 'Set of weighted dice', 'Deck of marked cards', 'Signet ring of an imaginary duke'] }],
+    feat: { n: 'False Identity', d: 'You keep a second identity with its own paperwork and disguises, and you can forge documents as long as you have seen an example of the kind.' } },
+  { n: 'Criminal', sk: ['deception', 'stealth'], langn: 0, gold: 15, tools: [{ d: 'One gaming set', o: BG_GAMING }, 'Thieves\u2019 tools'],
+    eq: ['Crowbar', 'Clothes, common (dark, with a hood)', 'Pouch'], eqo: [],
+    feat: { n: 'Criminal Contact', d: 'You have a dependable contact in the criminal underworld who passes messages between you and other criminals, even over long distances.' } },
+  { n: 'Criminal (Spy)', sk: ['deception', 'stealth'], langn: 0, gold: 15, tools: [{ d: 'One gaming set', o: BG_GAMING }, 'Thieves\u2019 tools'],
+    eq: ['Crowbar', 'Clothes, common (dark, with a hood)', 'Pouch'], eqo: [],
+    feat: { n: 'Spy Contact', d: 'You have a trustworthy contact who links you to a network of spies and knows the messengers who can carry word between you, even over long distances.' } },
+  { n: 'Entertainer', sk: ['acrobatics', 'performance'], langn: 0, gold: 15, tools: ['Disguise kit', { d: 'One musical instrument', o: BG_MUSIC }],
+    eq: ['The favor of an admirer (love letter, lock of hair, or trinket)', 'Costume', 'Pouch'], eqo: [{ d: 'Musical instrument', o: BG_MUSIC }],
+    feat: { n: 'By Popular Demand', d: 'You can always find a place to perform, such as an inn or tavern, and get free food and lodging of a modest or comfortable standard while you perform there each night.' } },
+  { n: 'Entertainer (Gladiator)', sk: ['acrobatics', 'performance'], langn: 0, gold: 15, tools: ['Disguise kit', { d: 'One musical instrument', o: BG_MUSIC }],
+    eq: ['The favor of an admirer (love letter, lock of hair, or trinket)', 'Costume', 'Pouch'], eqo: [{ d: 'Unusual weapon', o: ['Trident', 'Net'] }],
+    feat: { n: 'By Popular Demand', d: 'You can always find a place to perform wherever combat is staged for entertainment, such as an arena or fighting pit, and get free food and lodging of a modest or comfortable standard while you perform there each night.' } },
+  { n: 'Folk Hero', sk: ['animal_handling', 'survival'], langn: 0, gold: 10, tools: [{ d: 'One type of artisan\u2019s tools', o: BG_ARTISAN }, 'Vehicles (land)'],
+    eq: ['Shovel', 'Iron pot', 'Clothes, common', 'Pouch'], eqo: [{ d: 'Artisan\u2019s tools', o: BG_ARTISAN }],
+    feat: { n: 'Rustic Hospitality', d: 'Common folk will shelter and hide you from the law or anyone searching for you, though they will not risk their lives for you.' } },
+  { n: 'Guild Artisan', sk: ['insight', 'persuasion'], langn: 1, gold: 15, tools: [{ d: 'One type of artisan\u2019s tools', o: BG_ARTISAN }],
+    eq: ['Letter of introduction from your guild', 'Clothes, traveler\u2019s', 'Pouch'], eqo: [{ d: 'Artisan\u2019s tools', o: BG_ARTISAN }],
+    feat: { n: 'Guild Membership', d: 'Your guild supports you: fellow members provide lodging and food when needed, and can help with legal trouble or funerals, and you pay monthly dues.' } },
+  { n: 'Guild Artisan (Guild Merchant)', sk: ['insight', 'persuasion'], langn: 1, gold: 15, tools: [{ d: 'Artisan\u2019s tools, navigator\u2019s tools, or a language', o: BG_ARTISAN.concat(['Navigator\u2019s tools', 'An additional language']) }],
+    eq: ['Letter of introduction from your guild', 'Clothes, traveler\u2019s', 'Pouch'], eqo: [{ d: 'Tools or transport', o: BG_ARTISAN.concat(['Mule and cart']) }],
+    feat: { n: 'Guild Membership', d: 'Your guild supports you: fellow members provide lodging and food when needed, and can help with legal trouble or funerals, and you pay monthly dues.' } },
+  { n: 'Hermit', sk: ['medicine', 'religion'], langn: 1, gold: 5, tools: ['Herbalism kit'],
+    eq: ['Scroll case stuffed with notes', 'Winter blanket', 'Clothes, common', 'Herbalism kit'], eqo: [],
+    feat: { n: 'Discovery', d: 'Your time in seclusion led you to a unique and powerful discovery, whose exact nature you work out with your DM.' } },
+  { n: 'Noble', sk: ['history', 'persuasion'], langn: 1, gold: 25, tools: [{ d: 'One gaming set', o: BG_GAMING }],
+    eq: ['Clothes, fine', 'Signet ring', 'Scroll of pedigree', 'Purse'], eqo: [],
+    feat: { n: 'Position of Privilege', d: 'People assume you have the right to be wherever you are, and you are welcome in high society; ordinary folk do their best to please you.' } },
+  { n: 'Noble (Knight)', sk: ['history', 'persuasion'], langn: 1, gold: 25, tools: [{ d: 'One gaming set', o: BG_GAMING }],
+    eq: ['Clothes, fine', 'Signet ring', 'Scroll of pedigree', 'Purse'], eqo: [],
+    feat: { n: 'Retainers', d: 'Three loyal retainers serve you, one of them a squire; they do everyday tasks but do not fight and will not follow you into danger.' } },
+  { n: 'Outlander', sk: ['athletics', 'survival'], langn: 1, gold: 10, tools: [{ d: 'One musical instrument', o: BG_MUSIC }],
+    eq: ['Staff', 'Hunting trap', 'Trophy from an animal you killed', 'Clothes, traveler\u2019s', 'Pouch'], eqo: [],
+    feat: { n: 'Wanderer', d: 'You have an excellent memory for maps and terrain, and can find food and fresh water for yourself and up to five others each day, as long as the land offers it.' } },
+  { n: 'Sage', sk: ['arcana', 'history'], langn: 2, gold: 10, tools: [],
+    eq: ['Ink (1 ounce bottle)', 'Quill', 'Small knife', 'Letter from a dead colleague', 'Clothes, common', 'Pouch'], eqo: [],
+    feat: { n: 'Researcher', d: 'When you do not know a piece of lore, you usually know where and from whom to get it, though it may take an adventure to reach.' } },
+  { n: 'Sailor', sk: ['athletics', 'perception'], langn: 0, gold: 10, tools: ['Navigator\u2019s tools', 'Vehicles (water)'],
+    eq: ['Belaying pin (club)', 'Silk rope (50 feet)', 'Lucky charm', 'Clothes, common', 'Pouch'], eqo: [],
+    feat: { n: 'Ship\u2019s Passage', d: 'You can arrange free passage on a sailing ship for yourself and your companions, in exchange for helping the crew, as long as you do not endanger the ship.' } },
+  { n: 'Sailor (Pirate)', sk: ['athletics', 'perception'], langn: 0, gold: 10, tools: ['Navigator\u2019s tools', 'Vehicles (water)'],
+    eq: ['Belaying pin (club)', 'Silk rope (50 feet)', 'Lucky charm', 'Clothes, common', 'Pouch'], eqo: [],
+    feat: { n: 'Bad Reputation', d: 'People fear your reputation, so in settlements you can get away with minor offenses without most folk reporting you to the authorities.' } },
+  { n: 'Soldier', sk: ['athletics', 'intimidation'], langn: 0, gold: 10, tools: [{ d: 'One gaming set', o: BG_GAMING }, 'Vehicles (land)'],
+    eq: ['Insignia of rank', 'Trophy taken from a fallen enemy', 'Clothes, common', 'Pouch'], eqo: [{ d: 'Gaming set', o: ['Bone dice set', 'Playing card set'] }],
+    feat: { n: 'Military Rank', d: 'Soldiers loyal to your former organization recognize your rank and defer to you, and you can call on them for simple help or borrow horses and equipment for a time.' } },
+  { n: 'Urchin', sk: ['sleight_of_hand', 'stealth'], langn: 0, gold: 10, tools: ['Disguise kit', 'Thieves\u2019 tools'],
+    eq: ['Small knife', 'Map of the city you grew up in', 'Pet mouse', 'Token to remember your parents by', 'Clothes, common', 'Pouch'], eqo: [],
+    feat: { n: 'City Secrets', d: 'You know the hidden passages and alleys of cities, and out of combat you and companions you lead can travel through a city twice as fast as normal.' } }
+];
+function addPhbBackgrounds(R) {
+  if (!R || R.bgAll) return R;
+  var aco = R.backgrounds.filter(function (b) { return b.n === 'Acolyte'; })[0];
+  R.backgrounds = PHB_BACKGROUNDS.map(function (b) { return b.n === 'Acolyte' && aco ? aco : b; });
+  R.bgAll = true;
+  return R;
+}
+function bgToolChoices() { var b = bBg(); return b && b.tools ? b.tools.map(function (t, i) { return typeof t === 'string' ? null : i; }).filter(function (i) { return i != null; }) : []; }
+function bgToolPick(i) { var b = bBg(), t = b.tools[i]; return (BLD.bgtools && BLD.bgtools[i]) || t.o[0]; }
+function bgExtraLang() { var b = bBg(); if (!b || !b.tools) return 0; var n = 0; b.tools.forEach(function (t, i) { if (typeof t !== 'string' && bgToolPick(i) === 'An additional language') n++; }); return n; }
+function bgToolText() {
+  var b = bBg(); if (!b || !b.tools) return [];
+  return b.tools.map(function (t, i) { return typeof t === 'string' ? t : bgToolPick(i); }).filter(function (x) { return x !== 'An additional language'; });
+}
+function bgRaceOverlapN() {
+  var r = bRace(), s = bSub(), got = {}, list = [];
+  if (r) list = list.concat(r.sk); if (s) list = list.concat(s.sk);
+  list.forEach(function (k) { got[k] = true; });
+  var bsk = bBg() ? bBg().sk : (BLD.bg === '__custom' ? [BLD.bgsk1, BLD.bgsk2] : []);
+  return bsk.filter(function (k, i) { return k && got[k] && bsk.indexOf(k) === i; }).length;
+}
+
 /* ---------- character builder ---------- */
 var BLD = null;
 function newBuild() {
   return { step: 0, name: '', player: '', align: '', alignCustom: '', race: '', raceCustom: '', speed: '30', cab2: 'con', cab1: 'dex', rtraits: '', sub: '', subCustom: '', abo: [],
-    cls: '', clsCustom: '', hd: '8', save1: 'str', save2: 'con', cast: '', cfeat: '', subclass: '', bg: '', bgCustom: '', bgsk1: 'insight', bgsk2: 'perception', bgFeat: '', bgLangn: '0', bgEq: '', bgGold: '10',
+    cls: '', clsCustom: '', hd: '8', save1: 'str', save2: 'con', cast: '', cfeat: '', subclass: '', bg: '', bgCustom: '', bgsk1: 'insight', bgsk2: 'perception', bgFeat: '', bgLangn: '0', bgEq: '', bgGold: '10', bgtools: [],
     method: 'array', arr: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, pb: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }, rolls: [], rollAs: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, man: { str: '10', dex: '10', con: '10', int: '10', wis: '10', cha: '10' },
     skills: [], tools: null, langs: [], langCustom: '', eqo: {}, bgeqo: {}, eqCustom: '', cantrips: [], spells: [], cantripsCustom: '', spellsCustom: '', spellsDB: null };
 }
@@ -1571,14 +1657,14 @@ function fixedSkills() {
   if (BLD.bg === '__custom') [BLD.bgsk1, BLD.bgsk2].forEach(function (k) { if (k) o[k] = 'background'; });
   return o;
 }
-function anySkillN() { var r = bRace(); if (!r) return 0; if (r.n === 'Half-Elf') return 2; return r.spo && r.spo.sk ? r.spo.n : 0; }
-function langNeeded() { var r = bRace(), s = bSub(), b = bBg(); return (r ? r.langn : 0) + (s ? s.langn : 0) + (b ? b.langn : (BLD.bg === '__custom' ? (+BLD.bgLangn || 0) : 0)); }
+function anySkillN() { var r = bRace(), n = 0; if (r) n = r.n === 'Half-Elf' ? 2 : (r.spo && r.spo.sk ? r.spo.n : 0); return n + bgRaceOverlapN(); }
+function langNeeded() { var r = bRace(), s = bSub(), b = bBg(); return (r ? r.langn : 0) + (s ? s.langn : 0) + (b ? b.langn : (BLD.bg === '__custom' ? (+BLD.bgLangn || 0) : 0)) + bgExtraLang(); }
 function fixedLangs() { var r = bRace(); return r ? r.lang.slice() : (BLD.race === '__custom' ? ['Common'] : []); }
 function defaultTools() {
   var c = bCls(), r = bRace(), s = bSub(), b = bBg(), parts = [];
   var arm = c ? c.prof : [];
   if (arm.length) parts.push('Armor & weapons: ' + arm.join(', '));
-  var other = [].concat(r ? r.op : [], s ? s.op : [], b ? b.op : []);
+  var other = [].concat(r ? r.op : [], s ? s.op : [], (b && b.op) || [], bgToolText());
   if (other.length) parts.push('Also: ' + other.join(', '));
   if (c && c.tools.length) parts.push('Tools: ' + c.tools.map(function (t) { return t.d; }).join('; '));
   if (r && r.n === 'Dwarf') parts.push('Tools: one of smith\u2019s, brewer\u2019s or mason\u2019s tools');
@@ -1800,8 +1886,8 @@ var STEPR = [
     }
   },
   function (c, rer) {
-    c.append(el('h3', { text: 'Background' }), fl('Background', sel('b-bg', [['', 'Choose\u2026']].concat(RULES.backgrounds.map(function (x) { return x.n; })).concat([['__custom', 'Custom background\u2026']]), BLD.bg, function (v) { BLD.bg = v; BLD.skills = []; BLD.langs = []; BLD.tools = null; rer(); }, 'Background')));
-    c.append(el('p', { class: 'phint', text: 'The SRD includes only one background (Acolyte). Use Custom for Sage, Soldier, Criminal and the rest.' }));
+    c.append(el('h3', { text: 'Background' }), fl('Background', sel('b-bg', [['', 'Choose\u2026']].concat(RULES.backgrounds.map(function (x) { return x.n; })).concat([['__custom', 'Custom background\u2026']]), BLD.bg, function (v) { BLD.bg = v; BLD.skills = []; BLD.langs = []; BLD.tools = null; BLD.bgtools = []; BLD.bgeqo = {}; rer(); }, 'Background')));
+    c.append(el('p', { class: 'phint', text: 'All 13 backgrounds from the 2014 rulebook, plus their variants. Pick Custom to make your own.' }));
     var b = bBg(), sk = SKILLS.map(function (s) { return [s[0], s[1]]; });
     if (BLD.bg === '__custom') {
       c.append(fl('Background name', tin('b-bg-custom', BLD.bgCustom, function (v) { BLD.bgCustom = v; }, 'Custom background', 'e.g. Sage')),
@@ -1811,8 +1897,14 @@ var STEPR = [
         fl('Equipment', tin('b-bg-eq', BLD.bgEq, function (v) { BLD.bgEq = v; }, 'Background equipment', 'One item per line', 'textarea')));
     } else if (b) {
       c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Skills' }), el('dd', { text: b.sk.map(function (k) { return SKILLS.filter(function (s) { return s[0] === k; })[0][1]; }).join(', ') }),
-        el('dt', { text: 'Languages' }), el('dd', { text: b.langn + ' of your choice' }), el('dt', { text: 'Equipment' }), el('dd', { text: b.eq.join(', ') + ', ' + b.gold + ' gp' })]),
+        el('dt', { text: 'Tools' }), el('dd', { text: (b.tools || []).map(function (t) { return typeof t === 'string' ? t : t.d; }).join(', ') || (b.op || []).join(', ') || 'None' }),
+        el('dt', { text: 'Languages' }), el('dd', { text: b.langn ? b.langn + ' of your choice' : 'None' }), el('dt', { text: 'Equipment' }), el('dd', { text: b.eq.concat(b.eqo.map(function (o) { return o.o.length > 6 ? 'your choice of ' + o.d.toLowerCase() : o.o.join(' or '); })).join(', ') + ', ' + b.gold + ' gp' })]),
         el('details', { class: 'chelp' }, [el('summary', { text: 'Feature: ' + b.feat.n }), el('p', { class: 'sptext', text: b.feat.d })]));
+      bgToolChoices().forEach(function (i) {
+        var t = b.tools[i];
+        c.append(fl(t.d, sel('b-bgtool-' + i, t.o, bgToolPick(i), function (v) { BLD.bgtools[i] = v; BLD.tools = null; BLD.langs = []; rer(); }, t.d)));
+      });
+      if (bgRaceOverlapN()) c.append(el('p', { class: 'phint', id: 'bg-overlap', text: 'One of these background skills is already granted by your race, so you may pick a replacement skill of your choice on the Skills step.' }));
     }
   },
   function (c, rer) {
@@ -1862,7 +1954,7 @@ var STEPR = [
       var c2 = el('input', { type: 'checkbox', id: 'sk-' + k, 'aria-label': s[1] });
       c2.checked = on; c2.disabled = !!fixed || (!on && (BLD.skills.length >= need || (!inList && !allowAll)));
       c2.addEventListener('change', function () { if (c2.checked) BLD.skills.push(k); else BLD.skills = BLD.skills.filter(function (x) { return x !== k; }); rer(); });
-      g.append(el('label', { class: 'skrow' + (inList ? ' inlist' : '') }, [c2, el('span', { text: s[1] + ' ' }), el('small', { text: fixed ? '(' + fixed + ')' : s[2] })]));
+      g.append(el('label', { class: 'skrow' + (inList ? ' inlist' : '') }, [c2, el('span', { text: s[1] + ' ' }), el('small', { text: fixed ? '(' + fixed + (bgRaceOverlapN() && fixed !== 'background' && (bBg() ? bBg().sk : BLD.bg === '__custom' ? [BLD.bgsk1, BLD.bgsk2] : []).indexOf(k) >= 0 ? ' + background' : '') + ')' : s[2] })]));
     });
     c.append(g, fl('Armor, weapon & tool proficiencies (edit freely)', tin('b-tools', BLD.tools == null ? defaultTools() : BLD.tools, function (v) { BLD.tools = v; }, 'Other proficiencies', '', 'textarea')));
   },
@@ -2850,13 +2942,16 @@ function qcGenerate(R, allSpells, level, opts) {
     BLD = newBuild(); BLD.quick = true; BLD.level = level;
     var race = opts.race ? R.races.filter(function (r) { return r.n === opts.race; })[0] : qcPick(R.races);
     var cls = opts.cls ? R.classes.filter(function (c) { return c.n === opts.cls; })[0] : qcPick(R.classes);
-    var bg = qcPick(R.backgrounds);
+    var bg = opts.bg ? (R.backgrounds.filter(function (x) { return x.n === opts.bg; })[0] || qcPick(R.backgrounds)) : qcPick(R.backgrounds);
     var pri = QC_PRI[cls.n].slice();
     BLD.qcDex = cls.n === 'Fighter' && rnd(4) === 1;
     if (BLD.qcDex) pri = ['dex', 'con', 'str', 'wis', 'cha', 'int'];
     BLD.race = race.n; BLD.sub = race.sub.length ? qcPick(race.sub).n : '';
     if (race.abo) BLD.abo = pri.filter(function (k) { return race.abo.from.indexOf(k) >= 0; }).slice(0, race.abo.n);
     BLD.cls = cls.n; BLD.bg = bg.n; BLD.method = 'manual';
+    BLD.bgtools = [];
+    (bg.tools || []).forEach(function (t, i) { if (typeof t !== 'string') BLD.bgtools[i] = qcPick(t.o); });
+    bg.eqo.forEach(function (o, i) { BLD.bgeqo[i] = rnd(o.o.length) - 1; });
     BLD.subclass = level >= cls.subl[0] ? cls.sub[0].n : '';
     BLD.align = qcPick(ALIGNMENTS);
     BLD.name = qcName(race.n);
@@ -2965,7 +3060,7 @@ function quickCharacter() {
   var goBtn = el('button', { class: 'btn', id: 'qc-go', text: 'Generate', onclick: function () {
     var n = parseInt(lv.value, 10);
     if (!isFinite(n) || n < 1 || n > 20) { err.textContent = 'Pick a level from 1 to 20.'; err.hidden = false; return; }
-    QC_LAST.level = n; var qo = { level: n, race: race.value, cls: cls.value, scores: scores.value };
+    QC_LAST.level = n; var qo = { level: n, race: race.value, cls: cls.value, bg: bgSel.value, scores: scores.value };
     goBtn.disabled = true; goBtn.textContent = 'Generating\u2026';
     qcLoad().then(function (x) { quickPreview(x[0], x[1], qo); })
       .catch(function () { goBtn.disabled = false; goBtn.textContent = 'Generate'; err.textContent = 'Could not load the rules data. Check your connection and try again.'; err.hidden = false; });
@@ -2973,6 +3068,7 @@ function quickCharacter() {
   lv.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goBtn.click(); } });
   var race = sel('qc-race', [['', 'Any race']].concat(QC_RACES.map(function (x) { return [x, x]; })), '', null, 'Race');
   var cls = sel('qc-class', [['', 'Any class']].concat(QC_CLASSES.map(function (x) { return [x, x]; })), '', null, 'Class');
+  var bgSel = sel('qc-bg', [['', 'Any background']].concat(PHB_BACKGROUNDS.map(function (x) { return [x.n, x.n]; })), '', null, 'Background');
   var scores = sel('qc-scores', [['mix', 'Random (standard array or 4d6)'], ['array', 'Standard array'], ['roll', 'Roll 4d6, drop lowest']], 'mix', null, 'Ability scores');
   openModal('Quick character', [
     el('p', { class: 'mmsg', text: 'Pick a level and go. You get a complete, ready-to-play character from the free SRD rules: race, class, background, stats, gear and spells.' }),
@@ -2981,14 +3077,14 @@ function quickCharacter() {
       el('label', { class: 'qclab' }, [el('span', { class: 'lbl', text: 'Level' }), lv]),
       el('button', { type: 'button', class: 'sgn qcstep', id: 'qc-plus', 'aria-label': 'Raise level', text: '+', onclick: function () { setLv((parseInt(lv.value, 10) || 0) + 1); } })]),
     err,
-    el('details', { class: 'chelp qcopts', id: 'qc-opts' }, [el('summary', { text: 'Options (optional)' }), fl('Race', race), fl('Class', cls), fl('Ability scores', scores)]),
+    el('details', { class: 'chelp qcopts', id: 'qc-opts' }, [el('summary', { text: 'Options (optional)' }), fl('Race', race), fl('Class', cls), fl('Background', bgSel), fl('Ability scores', scores)]),
     goBtn,
     el('button', { class: 'btn alt', id: 'qc-cancel', text: 'Cancel', onclick: closeModal })]);
   lv.select();
 }
 function quickPreview(R, sp, o) {
   var info;
-  try { info = qcGenerate(R, sp, o.level, { race: o.race, cls: o.cls, scores: o.scores }); }
+  try { info = qcGenerate(R, sp, o.level, { race: o.race, cls: o.cls, bg: o.bg, scores: o.scores }); }
   catch (e) { toast('Could not generate a character. Try again.', 4000); closeModal(); return; }
   var d = info.d, abil = ABIL.map(function (a) { return a[1] + ' ' + info.fin[a[0]] + ' (' + sgn(info.mods[a[0]]) + ')'; }).join('   ');
   var sk = SKILLS.filter(function (s) { return d['skill_' + s[0] + '_p']; }).map(function (s) { return s[1]; }).join(', ');
