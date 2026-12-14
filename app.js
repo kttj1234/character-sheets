@@ -347,6 +347,111 @@ function slots(sheet, n) {
 }
 /* A spell list as rows: [prepared checkbox] [spell name] [remove]. Stored as sheet.data[k] = names joined by newlines,
    and sheet.data[k + '_prep_' + row] = true for prepared rows (row is 1-based). Old textarea data loads as rows unchanged. */
+/* =====================================================================
+   v18: searchable spell combo boxes on the Spells tab (2014 Player's Handbook spell lists).
+   Data: assets/phb-spells.json holds names, levels, schools, concentration/ritual flags and class lists only.
+   ===================================================================== */
+var PHB_SPELLS = null, phbP = null;
+function loadPhbSpells() {
+  if (PHB_SPELLS) return Promise.resolve(PHB_SPELLS);
+  if (!phbP) phbP = fetch('assets/phb-spells.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) { PHB_SPELLS = j.spells; return PHB_SPELLS; }).catch(function (e) { phbP = null; throw e; });
+  return phbP;
+}
+var SPELL_CLASS_ONLY_KEY = 'cs-spell-class-only';
+function spellClassOnly() { try { return localStorage.getItem(SPELL_CLASS_ONLY_KEY) === '1'; } catch (e) { return false; } }
+function setSpellClassOnly(v) { try { localStorage.setItem(SPELL_CLASS_ONLY_KEY, v ? '1' : '0'); } catch (e) { /* ignore */ } }
+var SPELL_CLASSES = ['Bard', 'Cleric', 'Druid', 'Paladin', 'Ranger', 'Sorcerer', 'Warlock', 'Wizard'];
+function sheetSpellClass(d) {
+  var txt = String(d.spell_class || '') + ' ' + String(d.class_level || '');
+  for (var i = 0; i < SPELL_CLASSES.length; i++) if (new RegExp('\\b' + SPELL_CLASSES[i] + '\\b', 'i').test(txt)) {
+    // prefer the spellcasting class field when it names a class
+    if (d.spell_class && new RegExp('\\b' + SPELL_CLASSES[i] + '\\b', 'i').test(String(d.spell_class))) return SPELL_CLASSES[i];
+  }
+  for (var j = 0; j < SPELL_CLASSES.length; j++) if (new RegExp('\\b' + SPELL_CLASSES[j] + '\\b', 'i').test(txt)) return SPELL_CLASSES[j];
+  return '';
+}
+function spellComboNorm(s) { return String(s || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim(); }
+var spellPopEl = null, spellPopFor = null;
+function closeSpellPop() { if (spellPopEl) { spellPopEl.remove(); spellPopEl = null; spellPopFor = null; } }
+document.addEventListener('pointerdown', function (e) {
+  if (spellPopEl && !spellPopEl.contains(e.target) && !(spellPopFor && spellPopFor.contains(e.target))) closeSpellPop();
+}, true);
+window.addEventListener('resize', function () { if (spellPopEl) positionSpellPop(); });
+window.addEventListener('scroll', function () { if (spellPopEl) positionSpellPop(); }, true);
+function positionSpellPop() {
+  if (!spellPopEl || !spellPopFor) return;
+  var r = spellPopFor.getBoundingClientRect(), vh = window.innerHeight;
+  var below = vh - r.bottom - 8, above = r.top - 8;
+  spellPopEl.style.left = Math.max(6, Math.min(r.left, window.innerWidth - r.width - 6)) + 'px';
+  spellPopEl.style.width = r.width + 'px';
+  if (below >= 180 || below >= above) { spellPopEl.style.top = (r.bottom + 2) + 'px'; spellPopEl.style.bottom = 'auto'; spellPopEl.style.maxHeight = Math.max(120, Math.min(320, below)) + 'px'; }
+  else { spellPopEl.style.bottom = (vh - r.top + 2) + 'px'; spellPopEl.style.top = 'auto'; spellPopEl.style.maxHeight = Math.max(120, Math.min(320, above)) + 'px'; }
+}
+function openSpellPop(sheet, inp, level, filterText) {
+  closeSpellPop();
+  var pop = el('div', { class: 'sppop', role: 'listbox', id: 'spell-pop' });
+  spellPopEl = pop; spellPopFor = inp.parentNode;
+  document.body.append(pop);
+  pop.append(el('div', { class: 'sppopmsg', text: 'Loading spells\u2026' }));
+  positionSpellPop();
+  loadPhbSpells().then(function (all) {
+    if (spellPopEl !== pop) return;
+    renderSpellPop(sheet, inp, level, filterText, all);
+  }, function () {
+    if (spellPopEl !== pop) return;
+    pop.replaceChildren(el('div', { class: 'sppopmsg', text: 'Spell list unavailable offline until it has been loaded once. You can still type any name.' }));
+  });
+}
+function renderSpellPop(sheet, inp, level, filterText, all) {
+  var pop = spellPopEl; if (!pop) return;
+  var cls = sheetSpellClass(sheet.data), only = spellClassOnly() && !!cls;
+  var q = spellComboNorm(filterText);
+  var list = all.filter(function (s) { return s.l === level && (!only || s.cl.indexOf(cls) >= 0); });
+  if (q) {
+    var starts = list.filter(function (s) { return spellComboNorm(s.n).indexOf(q) === 0; });
+    var has = list.filter(function (s) { return spellComboNorm(s.n).indexOf(q) > 0; });
+    list = starts.concat(has);
+  }
+  var kids = [];
+  if (only) kids.push(el('div', { class: 'sppopnote', text: cls + ' spells only' }));
+  if (!list.length) kids.push(el('div', { class: 'sppopmsg', text: q ? 'No match. Your typed name is kept as is.' : 'No spells to show.' }));
+  list.forEach(function (s) {
+    var marks = (s.c ? 'C' : '') + (s.r ? 'R' : '');
+    var b = el('button', { type: 'button', class: 'spopt', role: 'option', 'data-name': s.n }, [
+      el('span', { class: 'spoptn', text: s.n }),
+      el('span', { class: 'spopti', text: s.s + (marks ? ' \u00B7 ' + marks.split('').join(' ') : '') })]);
+    b.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+    b.addEventListener('click', function () { inp.value = s.n; inp.dispatchEvent(new Event('input', { bubbles: true })); closeSpellPop(); inp.focus(); });
+    kids.push(b);
+  });
+  pop.replaceChildren.apply(pop, kids);
+  positionSpellPop();
+}
+function attachSpellCombo(sheet, inp, wrap, level) {
+  var typed = false;
+  var btn = el('button', { type: 'button', class: 'spdrop', tabindex: '-1', 'aria-label': 'Show ' + (level ? 'level ' + level + ' spells' : 'cantrips'), text: '\u25BE' });
+  btn.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+  btn.addEventListener('click', function () {
+    if (spellPopEl && spellPopFor === wrap) { closeSpellPop(); return; }
+    typed = false; inp.focus(); openSpellPop(sheet, inp, level, '');
+  });
+  inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-expanded', 'false');
+  inp.addEventListener('focus', function () { typed = false; openSpellPop(sheet, inp, level, ''); inp.setAttribute('aria-expanded', 'true'); });
+  inp.addEventListener('click', function () { if (!(spellPopEl && spellPopFor === wrap)) { typed = false; openSpellPop(sheet, inp, level, ''); inp.setAttribute('aria-expanded', 'true'); } });
+  inp.addEventListener('input', function () { typed = true; if (spellPopEl && spellPopFor === wrap && PHB_SPELLS) renderSpellPop(sheet, inp, level, inp.value, PHB_SPELLS); else if (!spellPopEl) openSpellPop(sheet, inp, level, inp.value); });
+  inp.addEventListener('blur', function () { inp.setAttribute('aria-expanded', 'false'); setTimeout(function () { if (spellPopFor === wrap && document.activeElement !== inp) closeSpellPop(); }, 150); });
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSpellPop(); });
+  wrap.append(btn);
+}
+function spellClassToggle(sheet) {
+  var c = el('input', { type: 'checkbox', class: 'switch', id: 'spell-class-only', role: 'switch', 'aria-label': "Only my class's spells" });
+  c.checked = spellClassOnly();
+  c.addEventListener('change', function () { setSpellClassOnly(c.checked); closeSpellPop(); });
+  var cls = sheetSpellClass(sheet.data);
+  return el('div', { class: 'spcltoggle' }, [
+    el('label', { class: 'swrow' }, [el('span', { class: 'swt' }, [el('b', { text: "Only my class's spells" }), el('small', { text: cls ? 'Limits the spell drop-downs to the ' + cls + ' spell list. Off shows every spell.' : 'Limits the spell drop-downs to your class list. This class has no spell list here, so every spell is shown.' })]), c])]);
+}
 function spellRows(sheet, it) {
   var d = sheet.data, k = it.k, max = SPELL_MAX[it.n];
   var rows = d[k] == null || d[k] === '' ? [] : String(d[k]).split(/\r?\n/);
@@ -382,7 +487,8 @@ function spellRows(sheet, it) {
         c.addEventListener('change', function () { if (c.checked) d[prepKey(i)] = true; else delete d[prepKey(i)]; touch(sheet); });
         kids.push(c);
       }
-      kids.push(inp, el('button', { type: 'button', class: 'spinfo', 'aria-label': 'Spell details: ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: 'i',
+      var wrap = el('div', { class: 'spcombo' }, [inp]); attachSpellCombo(sheet, inp, wrap, it.n);
+      kids.push(wrap, el('button', { type: 'button', class: 'spinfo', 'aria-label': 'Spell details: ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: 'i',
         onclick: function () { if (String(rows[i] || '').trim()) showSpell(rows[i]); else toast('Type a spell name first.'); } }), el('button', { type: 'button', class: 'sprm', 'aria-label': 'Remove ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: '×', onclick: function () { removeRow(i); } }));
       box.append(el('div', { class: 'sprow' }, kids));
       if (focusAt === i) setTimeout(function () { inp.focus(); }, 0);
@@ -653,6 +759,7 @@ function viewSheet(id) {
     var panel = el('div', { class: 'panel', 'data-tab': tab.id, role: 'tabpanel' });
     if (tab.play) playPanel = panel;
     if (tab.notes) notesPanel = panel;
+    if (tab.id === 'spells') panel.append(spellClassToggle(sheet));
     if (tab.id === type.tabs[0].id) panel.append(el('div', { class: 'actrow' }, [
       el('button', { class: 'btn alt small', id: 'share-btn', text: 'Share', onclick: function () { shareSheet(sheet); } }),
       ST.level && sheet.type === 'character' ? el('button', { class: 'btn small', id: 'levelup-btn', text: '⬆ Level up', onclick: function () { levelUp(sheet); } }) : null]));
@@ -1411,7 +1518,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v17', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v18', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -3012,7 +3119,7 @@ function applySheetLock(panel) {
   });
   panel.querySelectorAll('button').forEach(function (b) {
     if (b.closest('.conds') || b.classList.contains('rollb') || b.classList.contains('rollnm') || b.classList.contains('spinfo')) return;
-    if (b.classList.contains('sgn') || b.classList.contains('sprm') || b.classList.contains('spadd') || /^portrait-/.test(b.id)) {
+    if (b.classList.contains('sgn') || b.classList.contains('sprm') || b.classList.contains('spdrop') || b.classList.contains('spadd') || /^portrait-/.test(b.id)) {
       b.disabled = true; b.classList.add('lk');
     }
   });
