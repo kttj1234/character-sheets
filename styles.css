@@ -312,3 +312,12 @@ select:focus,input[type=search]:focus,input[type=date]:focus{outline:none;border
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .qrbox{box-shadow:0 0 0 2px var(--line)}}
 :root[data-theme=dark] .qrbox{box-shadow:0 0 0 2px var(--line)}
 @media (min-width:700px){.skgrid,.spgrid{grid-template-columns:1fr 1fr;column-gap:16px}}
+
+/* ---------- v9: art dialog, haptic helper ---------- */
+.hapt{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}
+.artstage{background:var(--field);border:2px solid var(--line);border-radius:12px;overflow:hidden;margin:10px 0 4px;aspect-ratio:1;max-width:360px;margin-left:auto;margin-right:auto}
+.artstage img{display:block;width:100%;height:100%;object-fit:cover}
+.mmsg.err{color:var(--err);font-weight:600}
+.mmsg.loading::before{content:'';display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pbtns .btn{flex:0 1 auto}

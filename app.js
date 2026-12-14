@@ -452,6 +452,7 @@ function portraitControl(sheet) {
       info.append(
         el('div', { class: 'pbtns' }, [
           el('button', { type: 'button', class: 'btn alt small', id: 'portrait-change', text: 'Change', onclick: function () { file.click(); } }),
+          artBtn(),
           el('button', { type: 'button', class: 'btn danger small', id: 'portrait-remove', text: 'Remove', onclick: function () {
             if (!window.confirm('Remove this portrait?')) return;
             delete d.portrait; delete d.portrait_y; touch(sheet); render();
@@ -463,17 +464,14 @@ function portraitControl(sheet) {
     } else {
       thumb.append(el('span', { text: 'No portrait' }));
       info.append(
-        el('button', { type: 'button', class: 'btn small', id: 'portrait-choose', text: 'Choose photo', onclick: function () { file.click(); } }),
+        el('div', { class: 'pbtns' }, [el('button', { type: 'button', class: 'btn small', id: 'portrait-choose', text: 'Choose photo', onclick: function () { file.click(); } }), artBtn()]),
         el('p', { class: 'phint', text: 'Pick a photo from your library or take one. It is shrunk to fit and stored on this device.' })
       );
     }
   }
-  file.addEventListener('change', function () {
-    var f = file.files && file.files[0];
-    file.value = '';
-    if (!f) return;
+  function applyPhoto(promise) {
     thumb.classList.add('busy');
-    compressPhoto(f).then(function (url) {
+    promise.then(function (url) {
       var old = d.portrait;
       d.portrait = url;
       delete d.portrait_y;
@@ -486,7 +484,16 @@ function portraitControl(sheet) {
     }, function () {
       toast('Could not read that photo. Try a JPEG or PNG (HEIC only works in browsers that can display it).', 6000);
     }).then(function () { thumb.classList.remove('busy'); render(); });
+  }
+  file.addEventListener('change', function () {
+    var f = file.files && file.files[0];
+    file.value = '';
+    if (!f) return;
+    applyPhoto(compressPhoto(f));
   });
+  function artBtn() {
+    return ST.art ? el('button', { type: 'button', class: 'btn alt small', id: 'portrait-art', text: 'Create art from description', onclick: function () { artDialog(sheet, function (f) { applyPhoto(compressPhoto(f)); }); } }) : null;
+  }
   render();
   wrap.append(thumb, info, file);
   return wrap;
@@ -814,7 +821,7 @@ function getSettings() {
 }
 function normSettings(s) {
   s = s || {};
-  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, level: s.level !== false,
+  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, level: s.level !== false, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto' };
 }
 var ST = getSettings();
@@ -1010,7 +1017,7 @@ function rollPrompt(label, mod, opts) {
   function refresh() { hist.replaceChildren(el('div', { class: 'lbl', text: 'Recent rolls' }), histList(5)); }
   function go(mode) {
     var r = rollD20(mod, mode);
-    addRoll(label, r.detail, r.total);
+    addRoll(label, r.detail, r.total); rollFx(r.nat);
     res.replaceChildren(el('div', { class: 'rbig' + (r.nat === 20 ? ' crit' : r.nat === 1 ? ' fumble' : ''), id: 'roll-total', text: String(r.total) }),
       el('div', { class: 'rdet', id: 'roll-detail', text: r.detail + (r.nat === 20 ? ' \u2014 natural 20!' : r.nat === 1 ? ' \u2014 natural 1' : '') }));
     refresh();
@@ -1023,7 +1030,7 @@ function rollPrompt(label, mod, opts) {
     ])];
   var dp = opts.damage ? parseDice(opts.damage) : null;
   if (dp) kids.push(el('button', { class: 'btn alt', id: 'roll-damage', text: 'Roll damage (' + String(opts.damage).trim() + ')', onclick: function () {
-    var r = rollExpr(dp); addRoll(label + ' damage', r.detail, r.total);
+    var r = rollExpr(dp); addRoll(label + ' damage', r.detail, r.total); rollFx(0);
     res.replaceChildren(el('div', { class: 'rbig', id: 'roll-total', text: String(r.total) }), el('div', { class: 'rdet', id: 'roll-detail', text: 'Damage: ' + r.detail }));
     refresh();
   } }));
@@ -1055,6 +1062,7 @@ function diceTray() {
       el('button', { class: 'btn', id: 'tray-roll', text: 'Roll', onclick: function () {
         var e = expr(); if (!e) { toast('Add some dice first.'); return; }
         var r = rollExpr(parseDice(e)); addRoll(e, r.detail, r.total);
+        var only = Object.keys(pool).filter(function (k) { return pool[k]; }); rollFx(only.length === 1 && only[0] === '20' && pool[20] === 1 ? r.total - modv : 0);
         res.replaceChildren(el('div', { class: 'rbig', id: 'tray-total', text: String(r.total) }), el('div', { class: 'rdet', text: r.detail }));
         refresh();
       } })]),
@@ -1170,7 +1178,7 @@ function renderPlay(sheet, panel) {
       el('button', { class: 'btn danger small', id: 'hp-damage', text: 'Damage', onclick: function () {
         var n = amount(); if (!n) return;
         var t = num(d.hp_temp) || 0, soak = Math.min(t, n), c = Math.max(0, hpCur(d) - (n - soak));
-        setVal(sheet, 'hp_temp', t - soak > 0 ? String(t - soak) : ''); setVal(sheet, 'hp_current', String(c)); touch(sheet); rerender();
+        setVal(sheet, 'hp_temp', t - soak > 0 ? String(t - soak) : ''); setVal(sheet, 'hp_current', String(c)); touch(sheet); actFx('damage'); rerender();
         var msg = [], concOn = !!String(d.conc_spell || '').trim();
         if (concOn) msg.push('Concentration check! CON save DC ' + concDC(n) + ' to keep ' + d.conc_spell + '.');
         if (c === 0) msg.push('You\u2019re at 0 HP \u2014 make death saving throws.');
@@ -1181,7 +1189,7 @@ function renderPlay(sheet, panel) {
         var c0 = hpCur(d), c = c0 + n; if (isFinite(num(d.hp_max))) c = Math.min(c, num(d.hp_max));
         setVal(sheet, 'hp_current', String(c));
         if (c0 <= 0 && c > 0) ['s', 'f'].forEach(function (p) { [1, 2, 3].forEach(function (i) { setVal(sheet, 'death_' + p + i, false); }); });
-        touch(sheet); rerender();
+        touch(sheet); actFx('heal'); rerender();
       } }),
       el('button', { class: 'btn alt small', id: 'hp-settemp', text: 'Temp', onclick: function () {
         var n = amount(); if (!n) return; setVal(sheet, 'hp_temp', String(Math.max(n, num(d.hp_temp) || 0))); touch(sheet); rerender();
@@ -1297,7 +1305,7 @@ function longRest(sheet, done) {
   ['s', 'f'].forEach(function (p) { [1, 2, 3].forEach(function (i) { setVal(sheet, 'death_' + p + i, false); }); });
   delete d.play_arcane_used;
   var ex = num(d.cond_exhaustion) || 0; if (ex > 0) setVal(sheet, 'cond_exhaustion', ex - 1 ? String(ex - 1) : '');
-  touch(sheet); toast('Long rest done. HP, slots and hit dice restored.'); done();
+  touch(sheet); actFx('rest'); toast('Long rest done. HP, slots and hit dice restored.'); done();
 }
 
 /* ---------- spell details (SRD 5.1) ---------- */
@@ -1341,10 +1349,10 @@ function showSpell(name) {
 
 /* ---------- settings ---------- */
 function openSettings() {
-  function sw(id, key, title, desc) {
+  function sw(id, key, title, desc, after) {
     var c = el('input', { type: 'checkbox', class: 'switch', id: id, role: 'switch', 'aria-label': title });
     c.checked = !!ST[key];
-    c.addEventListener('change', function () { var s = Object.assign({}, ST); s[key] = c.checked; setSettings(s); route(); toast(title + (c.checked ? ' on' : ' off')); });
+    c.addEventListener('change', function () { var s = Object.assign({}, ST); s[key] = c.checked; setSettings(s); route(); toast(title + (c.checked ? ' on' : ' off')); if (after && c.checked) after(); });
     return el('label', { class: 'swrow' }, [el('span', { class: 'swt' }, [el('b', { text: title }), el('small', { text: desc })]), c]);
   }
   openModal('Settings', [
@@ -1358,6 +1366,10 @@ function openSettings() {
         return el('button', { type: 'button', class: 'segb' + (ST.theme === t[0] ? ' on' : ''), id: 'theme-' + t[0], role: 'radio', 'aria-checked': String(ST.theme === t[0]), text: t[1],
           onclick: function () { setSettings(Object.assign({}, ST, { theme: t[0] })); applyTheme(); openSettings(); } });
       }))]),
+    sw('set-art', 'art', 'Character art', 'A "Create art from description" button next to the portrait photo picker. Uploading your own photo always works.'),
+    sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
+    sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
+    hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' }),
     el('p', { class: 'mmsg', text: 'Spell details, conditions, sharing, session notes and backups are always available. Settings are saved on this device.' }),
     el('button', { class: 'btn alt', id: 'settings-close', text: 'Done', onclick: closeModal })
   ]);
@@ -1794,7 +1806,7 @@ var STEPR = [
       c.append(el('button', { class: 'btn alt', id: 'roll-scores', text: BLD.rolls.length ? 'Roll again' : 'Roll 6 scores (4d6, drop lowest)', onclick: function () {
         BLD.rolls = []; BLD.rollAs = { str: '', dex: '', con: '', int: '', wis: '', cha: '' };
         for (var j = 0; j < 6; j++) { var ds = [rnd(6), rnd(6), rnd(6), rnd(6)].sort(function (x, y) { return y - x; }); var t = ds[0] + ds[1] + ds[2]; BLD.rolls.push(t); addRoll('Ability score', '4d6[' + ds.join(',') + '] drop ' + ds[3], t); }
-        rer(); } }));
+        rollFx(0); rer(); } }));
       if (BLD.rolls.length) c.append(el('p', { class: 'pool', id: 'rolled', text: BLD.rolls.join(', ') }));
     }
     if (BLD.method === 'manual') c.append(el('p', { class: 'phint', text: 'Type any scores (e.g. from a table roll or your DM\u2019s method).' }));
@@ -1928,7 +1940,7 @@ function luStart(sheet, R, allSpells) {
     var avg = Math.floor(hd / 2) + 1;
     k.push(el('h3', { text: 'Hit points' }), el('div', { class: 'r2' }, [
       el('button', { class: 'btn' + (L.hpMode === 'avg' ? '' : ' alt'), id: 'lu-hp-avg', text: 'Average: ' + avg, onclick: function () { L.hpMode = 'avg'; render(); } }),
-      el('button', { class: 'btn' + (L.hpMode === 'roll' ? '' : ' alt'), id: 'lu-hp-roll', text: L.roll ? 'Rolled ' + L.roll + ' (reroll)' : 'Roll d' + hd, onclick: function () { L.roll = rnd(hd); addRoll('Level ' + to + ' HP', 'd' + hd + '[' + L.roll + ']', L.roll); L.hpMode = 'roll'; render(); } })]),
+      el('button', { class: 'btn' + (L.hpMode === 'roll' ? '' : ' alt'), id: 'lu-hp-roll', text: L.roll ? 'Rolled ' + L.roll + ' (reroll)' : 'Roll d' + hd, onclick: function () { L.roll = rnd(hd); rollFx(0); addRoll('Level ' + to + ' HP', 'd' + hd + '[' + L.roll + ']', L.roll); L.hpMode = 'roll'; render(); } })]),
       el('p', { class: 'cnote', id: 'lu-hp', text: '+' + hpGain() + ' HP (' + (L.hpMode === 'roll' && L.roll ? L.roll : avg) + ' ' + sgn(conM) + ' CON, minimum 1)' }));
     k.push(el('p', { class: 'cnote', text: 'Proficiency bonus: ' + sgn(pbOld) + (pbNew !== pbOld ? ' \u2192 ' + sgn(pbNew) : ' (no change)') }));
     if (newLv && newLv.sc) {
@@ -2175,6 +2187,188 @@ function renderNotes(sheet, panel, state) {
   panel.replaceChildren.apply(panel, kids);
   growAll(panel);
   var f = panel.querySelector('#note-title'); if (f && state.edit === 'new') f.focus();
+}
+
+
+/* =====================================================================
+   v9: sounds, haptics, character art
+   ===================================================================== */
+var AC = null;
+function audioCtx() {
+  if (!AC) { var C = window.AudioContext || window.webkitAudioContext; if (!C) return null; try { AC = new C(); } catch (e) { return null; } }
+  return AC;
+}
+function unlockAudio() {
+  var c = audioCtx(); if (!c) return;
+  try {
+    if (c.state !== 'running' && c.resume) c.resume();
+    var b = c.createBuffer(1, 1, 22050), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0);   // silent blip: unlocks iOS audio
+  } catch (e) { /* ignore */ }
+}
+['pointerdown', 'touchend', 'click', 'keydown'].forEach(function (ev) {
+  document.addEventListener(ev, function () { if (ST.sounds && (!AC || AC.state !== 'running')) unlockAudio(); }, true);
+});
+var noiseBuf = null;
+function noise(c) {
+  if (!noiseBuf) { noiseBuf = c.createBuffer(1, Math.floor(c.sampleRate * 0.06), c.sampleRate); var a = noiseBuf.getChannelData(0); for (var i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; }
+  return noiseBuf;
+}
+function sTone(c, f, t, dur, type, gain, slideTo) {
+  var o = c.createOscillator(), g = c.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(f, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function sClack(c, t, gain) {
+  var s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+  s.buffer = noise(c); f.type = 'bandpass'; f.frequency.value = 1500 + Math.random() * 2800; f.Q.value = 2.5;
+  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  s.connect(f); f.connect(g); g.connect(c.destination); s.start(t); s.stop(t + 0.06);
+}
+function clatter(c, t) { var x = t; for (var i = 0; i < 6; i++) { sClack(c, x, 0.5 - i * 0.05); x += 0.035 + i * 0.012 + Math.random() * 0.02; } return x; }
+function playSound(kind) {
+  if (!ST.sounds) return;
+  var c = audioCtx(); if (!c) return;
+  try {
+    if (c.state === 'suspended' && c.resume) c.resume();
+    var t = c.currentTime + 0.02, e;
+    if (kind === 'roll' || kind === 'roll20' || kind === 'roll1') {
+      e = clatter(c, t);
+      if (kind === 'roll20') [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { sTone(c, f, e + 0.04 + i * 0.09, 0.35, 'triangle', 0.16); });
+      if (kind === 'roll1') sTone(c, 260, e + 0.05, 0.55, 'sawtooth', 0.07, 90);
+    } else if (kind === 'damage') { sTone(c, 150, t, 0.2, 'sine', 0.3, 45); sClack(c, t, 0.35); }
+    else if (kind === 'heal') { sTone(c, 660, t, 0.25, 'sine', 0.12); sTone(c, 880, t + 0.11, 0.35, 'sine', 0.12); }
+    else if (kind === 'rest') [392, 494, 587.33].forEach(function (f, i) { sTone(c, f, t + i * 0.12, 1.1, 'sine', 0.09); });
+  } catch (err) { /* sound is optional */ }
+}
+var HAPTIC_EL = null;
+function iosVersion() {
+  var ua = navigator.userAgent || '';
+  if (!/iP(hone|ad|od)/.test(ua) && !(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 0;
+  var m = /OS (\d+)[_.]/.exec(ua) || /Version\/(\d+)/.exec(ua);
+  return m ? +m[1] : 0;
+}
+function hapticsSupported() { return typeof navigator.vibrate === 'function' || iosVersion() >= 18; }
+function iosTick() {
+  try {
+    if (!HAPTIC_EL) {
+      var inp = el('input', { type: 'checkbox', tabindex: '-1' }); inp.setAttribute('switch', '');
+      HAPTIC_EL = el('label', { 'aria-hidden': 'true', class: 'hapt' }, [inp]);
+      document.body.append(HAPTIC_EL);
+    }
+    HAPTIC_EL.click();
+  } catch (e) { /* ignore */ }
+}
+function haptic(pattern) {
+  if (!ST.haptics) return;
+  var p = [].concat(pattern);
+  try {
+    if (typeof navigator.vibrate === 'function') { navigator.vibrate(p); return; }
+    if (iosVersion() >= 18) {   // iOS has no vibrate(): a hidden switch gives a system tick for each "on" part of the pattern
+      var t = 0, n = 0;
+      p.forEach(function (ms, i) { if (i % 2 === 0 && n < 6) { n++; if (t === 0) iosTick(); else setTimeout(iosTick, t); } t += ms; });
+    }
+  } catch (e) { /* ignore */ }
+}
+var HAP = { roll: [14, 40, 14], roll20: [30, 50, 30, 50, 90], roll1: [140, 70, 140], tick: [18], rest: [40, 60, 40] };
+/* one call per roll: nat = the natural d20 result (20 or 1 get their own sound and buzz) */
+function rollFx(nat) { var k = nat === 20 ? 'roll20' : nat === 1 ? 'roll1' : 'roll'; playSound(k); haptic(HAP[k]); }
+function actFx(kind) { playSound(kind); haptic(kind === 'rest' ? HAP.rest : HAP.tick); }
+
+/* ---------- character art ---------- */
+var ART_STYLES = [['fantasy', 'Fantasy painting', 'fantasy oil painting, rich colors, dramatic lighting'], ['ink', 'Ink sketch', 'black ink sketch, pen and ink illustration, crosshatching'],
+  ['water', 'Watercolor', 'soft watercolor illustration, painterly'], ['comic', 'Comic book', 'comic book art, bold outlines, vivid colors']];
+var ART_HOST = 'https://image.pollinations.ai/prompt/';
+function artSuggestion(sheet) {
+  var d = sheet.data, out;
+  if (sheet.type === 'familiar') {
+    var sub = String(d.subtitle || '').replace(/,\s*(lawful|neutral|chaotic|unaligned)[^,]*$/i, '').trim();
+    out = [sub, d.type, 'creature'].filter(Boolean).join(', ');
+    return out === 'creature' ? 'a small magical creature' : out;
+  }
+  var cls = String(d.class_level || '').replace(/\([^)]*\)/g, '').replace(/\d+/g, '').replace(/\//g, ' and ').replace(/\s+/g, ' ').trim();
+  var gm = /\b(non-?binary|female|male|woman|man|girl|boy)\b/i.exec([d.gender, d.appearance].join(' ')), g = d.gender && d.gender.trim() ? d.gender.trim() : gm ? gm[1].toLowerCase() : '';
+  var parts = [['a', g, d.race, cls].filter(Boolean).join(' ')];
+  if (d.age && /^\D*\d{1,2}\b\D*$/.test(d.age)) parts.push(d.age.trim() + ' years old');
+  if (d.eyes) parts.push(d.eyes.trim() + ' eyes'); if (d.hair) parts.push(d.hair.trim() + ' hair'); if (d.skin) parts.push(d.skin.trim() + ' skin');
+  if (d.appearance) parts.push(String(d.appearance).replace(/\s+/g, ' ').trim().slice(0, 200));
+  return parts.filter(function (x) { return x && x !== 'a'; }).join(', ') || 'a fantasy adventurer';
+}
+function artDialog(sheet, onUse) {
+  var desc = el('textarea', { id: 'art-desc', rows: 4, 'aria-label': 'Describe the picture', maxlength: '500' });
+  desc.value = artSuggestion(sheet); desc.addEventListener('input', function () { grow(desc); });
+  var style = sel('art-style', ART_STYLES.map(function (s) { return [s[0], s[1]]; }), 'fantasy', null, 'Art style');
+  var status = el('p', { class: 'mmsg', id: 'art-status', 'aria-live': 'polite' }), stage = el('div', { class: 'artstage', id: 'art-stage', hidden: true });
+  var go = el('button', { class: 'btn', id: 'art-generate', text: 'Generate', onclick: function () { run(); } });
+  var again = el('button', { class: 'btn alt', id: 'art-retry', text: 'Try again', hidden: true, onclick: function () { run(); } });
+  var use = el('button', { class: 'btn', id: 'art-use', text: 'Use as portrait', hidden: true });
+  var box = null, ctl = null, blob = null, objUrl = null, me = null, busy = false;
+  function freeUrl() { if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; } }
+  function run() {
+    if (busy) return;
+    var text = desc.value.replace(/\s+/g, ' ').trim();
+    if (!text) { status.textContent = 'Describe the picture first.'; return; }
+    if (navigator.onLine === false) { status.textContent = 'You\u2019re offline. Art needs an internet connection \u2014 try again when you\u2019re back online. (Choose photo works offline.)'; return; }
+    var st = ART_STYLES.filter(function (s) { return s[0] === style.value; })[0];
+    var prompt = (text + ', ' + st[2] + ', portrait, head and shoulders, no text, no watermark').slice(0, 700);
+    var seed = rnd(999999), url = ART_HOST + encodeURIComponent(prompt) + '?width=768&height=768&seed=' + seed + '&nologo=true&safe=true';
+    busy = true; go.disabled = again.disabled = use.disabled = true; use.hidden = true;
+    status.textContent = 'Painting\u2026 this usually takes 5\u201320 seconds.'; status.className = 'mmsg loading';
+    var attempt = 0;
+    function tryFetch() {
+      ctl = new AbortController(); var to = setTimeout(function () { ctl.abort(); }, 60000);
+      return fetch(url, { signal: ctl.signal, mode: 'cors', referrerPolicy: 'no-referrer' }).then(function (r) {
+        clearTimeout(to);
+        if (!r.ok) { var er = new Error('HTTP ' + r.status); er.status = r.status; er.retryAfter = parseInt(r.headers.get('Retry-After'), 10) || 0; throw er; }
+        return r.blob();
+      }, function (e) { clearTimeout(to); throw e; });
+    }
+    function wait(sec, why) {
+      return new Promise(function (resolve) {
+        var left = sec;
+        (function tick() {
+          if (me !== modalEl) { resolve(); return; }
+          status.textContent = why + ' Trying again in ' + left + ' s\u2026';
+          if (left-- <= 0) resolve(); else setTimeout(tick, 1000);
+        })();
+      });
+    }
+    function attemptFetch() {
+      return tryFetch().catch(function (e) {
+        if (me !== modalEl || attempt >= 2) throw e;
+        if (e && (e.status === 402 || e.status === 429)) { attempt++; return wait(Math.min(Math.max(e.retryAfter, 3), 50) + 1, 'The free art service allows about one picture every 45 seconds.').then(attemptFetch); }
+        if (e && e.status >= 500) { attempt++; return wait(3, 'The art service hiccuped.').then(attemptFetch); }
+        throw e;
+      });
+    }
+    attemptFetch()
+      .then(function (b) {
+        if (me !== modalEl) return;
+        if (!/^image\//.test(b.type) || b.size < 2000) throw new Error('not an image');
+        blob = b; freeUrl(); objUrl = URL.createObjectURL(b);
+        stage.replaceChildren(el('img', { id: 'art-img', src: objUrl, alt: 'Generated art preview' })); stage.hidden = false;
+        status.textContent = 'Happy with it? Use it, or try again for a different picture. You can still move it up/down afterwards.'; status.className = 'mmsg';
+        use.hidden = false; again.hidden = false; go.hidden = true;
+      }).catch(function (e) {
+        if (me !== modalEl) return;
+        var msg = e && e.name === 'AbortError' ? 'That took too long (over a minute). The free art service may be busy \u2014 try again in a bit.'
+          : e && (e.status === 429 || e.status === 402) ? 'The free art service only allows about one picture every 45 seconds per device. Wait a moment and press Try again.'
+          : e && e.status ? 'The art service had a problem (' + e.status + '). Try again in a bit.'
+          : 'Couldn\u2019t reach the art service. Check your connection and try again.';
+        status.textContent = msg; status.className = 'mmsg err'; again.hidden = false; go.hidden = true;
+      }).then(function () { busy = false; go.disabled = again.disabled = use.disabled = false; });
+  }
+  use.addEventListener('click', function () {
+    if (!blob) return;
+    var f = null; try { f = new File([blob], 'art.jpg', { type: blob.type || 'image/jpeg' }); } catch (e) { f = blob; }
+    var b2 = blob; closeModal(); freeUrl(); onUse(f || b2);
+  });
+  openModal('Create art from description', [
+    el('p', { class: 'mmsg', text: 'Edit the description, pick a style, and generate a portrait.' }),
+    fl('Description', desc), fl('Style', style), go, stage, status, el('div', { class: 'r2' }, [again, use]),
+    el('p', { class: 'attrib', id: 'art-privacy', text: 'The description is sent to an outside free image service (Pollinations) to make the picture. Don\u2019t include anything private. The picture is AI-generated and is saved only on this device.' }),
+    el('button', { class: 'btn alt', id: 'art-cancel', text: 'Cancel', onclick: function () { if (ctl) ctl.abort(); closeModal(); freeUrl(); } })]);
+  me = modalEl; modalEl.classList.add('tall'); grow(desc);
 }
 
 function gearBtn() { return el('button', { class: 'hdr-pdf gear', id: 'settings-btn', 'aria-label': 'Settings', text: '\u2699\uFE0E', onclick: openSettings }); }
