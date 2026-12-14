@@ -373,3 +373,11 @@ select:focus,input[type=search]:focus,input[type=date]:focus{outline:none;border
 .abrow .abname{font-weight:600;padding-top:8px}
 .abrow>span:not(.abname),.abrow>b{padding-top:9px;text-align:center}
 .abrow .spick{justify-content:center}
+
+/* v15: quick character */
+.qcrow { display: flex; align-items: flex-end; justify-content: center; gap: 12px; margin: 14px 0 6px; }
+.qclab { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.qclevel { width: 5.5rem; text-align: center; font-size: 2rem; font-weight: 700; padding: 6px 4px; min-height: 56px; }
+.qcstep { width: 56px; height: 56px; min-height: 56px; font-size: 1.8rem; line-height: 1; padding: 0; }
+.qcopts { margin: 8px 0 12px; }
+.qcopts summary { cursor: pointer; padding: 8px 0; }

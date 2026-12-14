@@ -545,6 +545,7 @@ function viewList() {
     el('button', { class: 'btn alt', id: 'new-familiar', text: '+ New familiar', onclick: function () { var s = createSheet('familiar'); if (s) go('#/sheet/' + s.id); } })
   ]));
   if (ST.build) home.append(el('button', { class: 'btn alt buildbtn', id: 'build-character', text: '✨ Build a character step by step', onclick: function () { BLD = null; go('#/build'); } }));
+  if (ST.quick) home.append(el('button', { class: 'btn alt buildbtn', id: 'quick-character', text: '\uD83C\uDFB2 Quick character (pick a level and go)', onclick: quickCharacter }));
   if (!sheets.length) {
     home.append(el('div', { class: 'empty', id: 'empty' }, [el('b', { text: 'No sheets yet' }), 'Tap “New character” or “New familiar” to start. Everything saves automatically on this device.']));
   }
@@ -833,7 +834,7 @@ function getSettings() {
 var SCENE_IDS = ['tavern', 'forest', 'dungeon', 'storm', 'campfire', 'ocean', 'market', 'battle'];
 function normSettings(s) {
   s = s || {};
-  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, level: s.level !== false, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
+  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false };
 }
@@ -1374,6 +1375,7 @@ function openSettings() {
     sw('set-dice', 'dice', 'Dice roller', 'Tap skills, saves, abilities, initiative and attacks to roll. Adds the dice tray button.'),
     sw('set-auto', 'auto', 'Auto-math', 'Calculates modifiers, proficiency, skills, saves, passive Perception, initiative and spell DC/attack. Never overwrites numbers you typed without asking.'),
     sw('set-build', 'build', 'Character builder', 'A step-by-step "Build a character" button on the home screen (SRD races, classes and spells, or your own).'),
+    sw('set-quick', 'quick', 'Quick character', 'A "Quick character" button on the home screen: pick a level and get a complete, ready-to-play SRD character in one tap.'),
     sw('set-level', 'level', 'Level-up helper', 'A Level up button on characters: HP, slots, features, ASI and new spells, with a preview and Undo.'),
     el('div', { class: 'swrow themerow' }, [el('span', { class: 'swt' }, [el('b', { text: 'Appearance' }), el('small', { text: 'App screens only — printed PDFs always stay parchment.' })]),
       el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match device']].map(function (t) {
@@ -1408,7 +1410,7 @@ function shareOrDownload(json, name, title, okMsg) {
 function backupAll() {
   var sheets = loadAll();
   if (!sheets.length) { toast('Nothing to back up yet.'); return; }
-  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v14', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
+  var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v15', exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
 function cleanSheet(raw) {
@@ -1549,7 +1551,7 @@ function baseScores() {
   });
   return o;
 }
-function finalScores() { var b = baseScores(), rb = raceBonus(), o = {}; ABIL.forEach(function (a) { o[a[0]] = isFinite(b[a[0]]) ? b[a[0]] + rb[a[0]] : NaN; }); return o; }
+function finalScores() { var b = baseScores(), rb = raceBonus(), o = {}; ABIL.forEach(function (a) { o[a[0]] = isFinite(b[a[0]]) ? b[a[0]] + rb[a[0]] + (BLD.asi ? BLD.asi[a[0]] || 0 : 0) : NaN; }); return o; }
 function clsInfo() {
   var c = bCls();
   if (c) return { name: c.n, hd: c.hd, saves: c.saves, cast: c.cast, style: c.style, sc: c.lv[0].sc, skN: c.sk ? c.sk.n : 2, skFrom: c.sk ? c.sk.sk : null, c: c };
@@ -1588,7 +1590,7 @@ function chosenEquipment() {
   if (b) { out = out.concat(b.eq); b.eqo.forEach(function (o, i) { var j = BLD.bgeqo[i] == null ? 0 : BLD.bgeqo[i]; out.push(o.o[j]); }); }
   if (BLD.bg === '__custom' && BLD.bgEq.trim()) out = out.concat(BLD.bgEq.split(/\n|,\s*/).filter(Boolean));
   if (BLD.eqCustom.trim()) out = out.concat(BLD.eqCustom.split(/\n/).filter(Boolean));
-  return out.map(function (s) { return s.trim(); }).filter(Boolean);
+  return out.map(function (s) { s = s.trim(); return BLD.quick ? qcResolveEq(s) : s; }).filter(Boolean);
 }
 function spellCounts() {
   var ci = clsInfo(); if (!ci || !ci.c || !ci.sc) return null;
@@ -1599,16 +1601,16 @@ function spellCounts() {
   return { c: c0, n: n };
 }
 function buildData() {
-  var d = {}, ci = clsInfo(), fs = finalScores(), pb = 2;
+  var d = {}, ci = clsInfo(), fs = finalScores(), L = BLD.level || 1, pb = (ci && ci.c && ci.c.lv[L - 1]) ? ci.c.lv[L - 1].pb : 2 + Math.floor((L - 1) / 4);
   d.name = BLD.name.trim(); if (BLD.player.trim()) d.player = BLD.player.trim();
   var al = BLD.align === '__custom' ? BLD.alignCustom.trim() : BLD.align; if (al) d.alignment = al;
   d.race = raceName();
-  d.class_level = ci.name + ' 1' + (BLD.subclass.trim() ? ' (' + BLD.subclass.trim() + ')' : '');
+  d.class_level = ci.name + ' ' + L + (BLD.subclass.trim() ? ' (' + BLD.subclass.trim() + ')' : '');
   d.background = BLD.bg === '__custom' ? BLD.bgCustom.trim() : BLD.bg;
-  d.xp = '0';
+  d.xp = String(XP_TABLE[L - 1] || 0);
   var mods = {};
   ABIL.forEach(function (a) { var k = a[0]; d[k] = String(fs[k]); mods[k] = modOf(fs[k]); d[k + '_mod'] = sgn(mods[k]); });
-  d.prof_bonus = '+2';
+  d.prof_bonus = '+' + pb;
   ABIL.forEach(function (a) { var k = a[0], p = ci.saves.indexOf(k) >= 0; if (p) d['save_' + k + '_p'] = true; d['save_' + k + '_v'] = sgn(mods[k] + (p ? pb : 0)); });
   var fx = fixedSkills(), have = {};
   Object.keys(fx).concat(BLD.skills).forEach(function (k) { have[k] = true; });
@@ -1616,7 +1618,7 @@ function buildData() {
   d.passive_perception = String(10 + mods.wis + (have.perception ? pb : 0));
   d.initiative = sgn(mods.dex);
   var r = bRace(); d.speed = (r ? r.spd : (parseInt(BLD.speed, 10) || 30)) + ' ft.';
-  var hp = Math.max(1, ci.hd + mods.con); d.hp_max = String(hp); d.hp_current = String(hp); d.hd_total = '1d' + ci.hd; d.hd_current = '1d' + ci.hd;
+  var hp = Math.max(1, ci.hd + mods.con); for (var hl = 2; hl <= L; hl++) hp += Math.max(1, Math.floor(ci.hd / 2) + 1 + mods.con); hp += (BLD.hpPerLevel || 0) * L; d.hp_max = String(hp); d.hp_current = String(hp); d.hd_total = L + 'd' + ci.hd; d.hd_current = L + 'd' + ci.hd;
   var eq = chosenEquipment(), eqTxt = eq.join('\n');
   // armor class from equipment
   var ac = 10 + mods.dex, armorName = null;
@@ -1652,9 +1654,9 @@ function buildData() {
   if (BLD.race === '__custom' && BLD.rtraits.trim()) feats.push(BLD.rtraits.trim());
   if (BLD.sub === '__custom' && BLD.subCustom.trim()) feats.push('(' + BLD.subCustom.trim() + ' traits: type them here)');
   if (ci.c) {
-    ci.c.lv[0].f.forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + '. ' + firstSentence(f.d)); });
+    for (var fli = 0; fli < L; fli++) ci.c.lv[fli].f.forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + '. ' + firstSentence(f.d)); });
     var sc = ci.c.sub.filter(function (x) { return x.n.toLowerCase() === BLD.subclass.trim().toLowerCase(); })[0];
-    if (sc && sc.lv['1']) sc.lv['1'].forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + ' (' + sc.n + '). ' + firstSentence(f.d)); });
+    if (sc) for (var sli = 1; sli <= L; sli++) (sc.lv[String(sli)] || []).forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + ' (' + sc.n + '). ' + firstSentence(f.d)); });
   } else if (BLD.cfeat.trim()) feats.push(BLD.cfeat.trim());
   if (b) feats.push(b.feat.n + ' (background). ' + firstSentence(b.feat.d));
   if (BLD.bg === '__custom' && BLD.bgFeat.trim()) feats.push(BLD.bgFeat.trim());
@@ -1662,11 +1664,12 @@ function buildData() {
   if (ci.cast) {
     d.spell_class = ci.name; d.spell_ability = ABN[ci.cast];
     d.spell_dc = String(8 + pb + mods[ci.cast]); d.spell_attack = sgn(pb + mods[ci.cast]);
-    if (ci.sc && ci.sc[2]) d.slots_1_total = String(ci.sc[2]);
+    if (BLD.quick && ci.c) { var qs = ci.c.lv[L - 1].sc || []; for (var sn = 1; sn <= 9; sn++) if (qs[sn + 1]) d['slots_' + sn + '_total'] = String(qs[sn + 1]); } else if (ci.sc && ci.sc[2]) d.slots_1_total = String(ci.sc[2]);
     var can = BLD.cantrips.concat(BLD.cantripsCustom.split('\n').map(function (x) { return x.trim(); }).filter(Boolean)).slice(0, SPELL_MAX[0]);
     var sp = BLD.spells.concat(BLD.spellsCustom.split('\n').map(function (x) { return x.trim(); }).filter(Boolean)).slice(0, SPELL_MAX[1]);
     if (can.length) d.cantrips = can.join('\n');
     if (sp.length) { d.spells_1 = sp.join('\n'); if (ci.style === 'prepared' || ci.style === 'known') sp.forEach(function (x, i) { d['spells_1_prep_' + (i + 1)] = true; }); }
+    if (BLD.quick && BLD.spellsByLv) Object.keys(BLD.spellsByLv).forEach(function (k) { var lst = BLD.spellsByLv[k].slice(0, SPELL_MAX[k]); if (!lst.length) return; d['spells_' + k] = lst.join('\n'); lst.forEach(function (x, i) { if (BLD.prepSet && BLD.prepSet[x]) d['spells_' + k + '_prep_' + (i + 1)] = true; }); });
   }
   Object.keys(d).forEach(function (k) { if (d[k] === '' || d[k] === 'NaN') delete d[k]; });
   return d;
@@ -2681,6 +2684,329 @@ function applySheetLock(panel) {
 }
 function lockBanner() {
   return el('div', { class: 'lockbanner', id: 'lock-banner' }, [lockGlyph(true), el('span', { text: 'Locked: stats are read-only. Play, dice, conditions and notes still work. Tap the padlock at the top to unlock.' })]);
+}
+
+/* =====================================================================
+   v15: Quick character (ready-to-play generator, SRD only)
+   Builds a level 1-20 single-class character by filling the same builder state (BLD) and calling buildData(),
+   so it stores exactly the keys a hand-built character uses.
+   ===================================================================== */
+var QC_LAST = { level: 1, race: '', cls: '', scores: 'mix' };
+var QC_RACES = ['Dragonborn', 'Dwarf', 'Elf', 'Gnome', 'Half-Elf', 'Half-Orc', 'Halfling', 'Human', 'Tiefling'];
+var QC_CLASSES = ['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Warlock', 'Wizard'];
+var QC_PRI = {
+  Barbarian: ['str', 'con', 'dex', 'wis', 'cha', 'int'], Bard: ['cha', 'dex', 'con', 'wis', 'int', 'str'], Cleric: ['wis', 'con', 'str', 'cha', 'dex', 'int'],
+  Druid: ['wis', 'con', 'dex', 'int', 'cha', 'str'], Fighter: ['str', 'con', 'dex', 'wis', 'cha', 'int'], Monk: ['dex', 'wis', 'con', 'str', 'int', 'cha'],
+  Paladin: ['str', 'cha', 'con', 'wis', 'dex', 'int'], Ranger: ['dex', 'wis', 'con', 'str', 'int', 'cha'], Rogue: ['dex', 'con', 'cha', 'wis', 'int', 'str'],
+  Sorcerer: ['cha', 'con', 'dex', 'wis', 'int', 'str'], Warlock: ['cha', 'con', 'dex', 'wis', 'int', 'str'], Wizard: ['int', 'con', 'dex', 'wis', 'cha', 'str']
+};
+/* Spells worth taking first (cantrips and leveled spells in one list; anything not listed is picked at random afterwards). */
+var QC_PREF = {
+  Wizard: ['Fire Bolt', 'Mage Hand', 'Light', 'Prestidigitation', 'Ray of Frost', 'Minor Illusion', 'Shocking Grasp', 'Magic Missile', 'Shield', 'Mage Armor', 'Sleep', 'Find Familiar', 'Detect Magic', 'Identify', 'Misty Step', 'Scorching Ray', 'Web', 'Invisibility', 'Mirror Image', 'Hold Person', 'Fireball', 'Counterspell', 'Fly', 'Haste', 'Dispel Magic', 'Greater Invisibility', 'Dimension Door', 'Polymorph', 'Ice Storm', 'Wall of Force', 'Cone of Cold', 'Telekinesis', 'Hold Monster', 'Disintegrate', 'Chain Lightning', 'Globe of Invulnerability', 'Teleport', 'Finger of Death', 'Forcecage', 'Mind Blank', 'Power Word Stun', 'Wish', 'Time Stop', 'Meteor Swarm', 'Power Word Kill'],
+  Sorcerer: ['Fire Bolt', 'Ray of Frost', 'Prestidigitation', 'Mage Hand', 'Minor Illusion', 'Shocking Grasp', 'Light', 'Magic Missile', 'Shield', 'Mage Armor', 'Sleep', 'Burning Hands', 'Misty Step', 'Scorching Ray', 'Invisibility', 'Hold Person', 'Fireball', 'Counterspell', 'Haste', 'Fly', 'Dimension Door', 'Polymorph', 'Greater Invisibility', 'Cone of Cold', 'Hold Monster', 'Disintegrate', 'Chain Lightning', 'Globe of Invulnerability', 'Teleport', 'Finger of Death', 'Power Word Stun', 'Meteor Swarm', 'Wish'],
+  Warlock: ['Eldritch Blast', 'Minor Illusion', 'Mage Hand', 'Prestidigitation', 'Chill Touch', 'Poison Spray', 'Hex', 'Armor of Agathys', 'Hellish Rebuke', 'Charm Person', 'Misty Step', 'Hold Person', 'Darkness', 'Invisibility', 'Counterspell', 'Fear', 'Fly', 'Dispel Magic', 'Banishment', 'Dimension Door', 'Hold Monster', 'Dominate Person', 'Eyebite', 'Circle of Death', 'Finger of Death', 'Power Word Stun'],
+  Bard: ['Vicious Mockery', 'Minor Illusion', 'Prestidigitation', 'Mage Hand', 'Light', 'Healing Word', 'Dissonant Whispers', 'Faerie Fire', 'Heroism', 'Sleep', 'Hold Person', 'Invisibility', 'Shatter', 'Enhance Ability', 'Hypnotic Pattern', 'Dispel Magic', 'Fear', 'Counterspell', 'Greater Invisibility', 'Dimension Door', 'Polymorph', 'Dominate Person', 'Hold Monster', 'Heal', 'Mass Suggestion', 'Power Word Stun', 'Foresight'],
+  Cleric: ['Sacred Flame', 'Guidance', 'Spare the Dying', 'Light', 'Thaumaturgy', 'Resistance', 'Cure Wounds', 'Bless', 'Healing Word', 'Shield of Faith', 'Sanctuary', 'Command', 'Hold Person', 'Prayer of Healing', 'Spirit Guardians', 'Dispel Magic', 'Mass Healing Word', 'Banishment', 'Freedom of Movement', 'Flame Strike', 'Greater Restoration', 'Mass Cure Wounds', 'Heal', 'Planar Ally', 'Word of Recall', 'Regenerate', 'Holy Aura'],
+  Druid: ['Produce Flame', 'Shillelagh', 'Guidance', 'Druidcraft', 'Poison Spray', 'Resistance', 'Cure Wounds', 'Entangle', 'Faerie Fire', 'Healing Word', 'Goodberry', 'Thunderwave', 'Moonbeam', 'Pass without Trace', 'Lesser Restoration', 'Spike Growth', 'Call Lightning', 'Conjure Animals', 'Dispel Magic', 'Sleet Storm', 'Polymorph', 'Wall of Fire', 'Ice Storm', 'Conjure Woodland Beings', 'Greater Restoration', 'Mass Cure Wounds', 'Heal', 'Fire Storm'],
+  Paladin: ['Bless', 'Shield of Faith', 'Cure Wounds', 'Command', 'Divine Favor', 'Heroism', 'Lesser Restoration', 'Branding Smite', 'Find Steed', 'Dispel Magic', 'Aura of Vitality', 'Staggering Smite', 'Banishment', 'Death Ward', 'Destructive Wave'],
+  Ranger: ['Hunter\u2019s Mark', 'Cure Wounds', 'Goodberry', 'Fog Cloud', 'Pass without Trace', 'Spike Growth', 'Lesser Restoration', 'Conjure Animals', 'Protection from Energy', 'Freedom of Movement', 'Stoneskin']
+};
+/* Always-prepared spells: [class level, spell]. Cleric/Life domain, Paladin/Devotion oath, Druid/Land (forest) circle. */
+var QC_ALWAYS = {
+  Cleric: [[1, 'Bless'], [1, 'Cure Wounds'], [3, 'Lesser Restoration'], [3, 'Spiritual Weapon'], [5, 'Beacon of Hope'], [5, 'Revivify'], [7, 'Death Ward'], [7, 'Guardian of Faith'], [9, 'Mass Cure Wounds'], [9, 'Raise Dead']],
+  Paladin: [[3, 'Protection from Evil and Good'], [3, 'Sanctuary'], [5, 'Lesser Restoration'], [5, 'Zone of Truth'], [9, 'Beacon of Hope'], [9, 'Dispel Magic'], [13, 'Freedom of Movement'], [13, 'Guardian of Faith'], [17, 'Commune'], [17, 'Flame Strike']],
+  Druid: [[3, 'Barkskin'], [3, 'Spider Climb'], [5, 'Call Lightning'], [5, 'Plant Growth'], [7, 'Divination'], [7, 'Freedom of Movement'], [9, 'Commune with Nature'], [9, 'Tree Stride']]
+};
+var QC_INV = ['Agonizing Blast', 'Armor of Shadows', 'Repelling Blast', 'Devil\u2019s Sight', 'Fiendish Vigor', 'Beguiling Influence', 'Mask of Many Faces', 'Eldritch Sight', 'Eldritch Spear', 'Misty Visions'];
+var QC_DRAGONS = [['Black', 'acid', '5 by 30 ft. line (Dex save)'], ['Blue', 'lightning', '5 by 30 ft. line (Dex save)'], ['Brass', 'fire', '5 by 30 ft. line (Dex save)'], ['Bronze', 'lightning', '5 by 30 ft. line (Dex save)'],
+  ['Copper', 'acid', '5 by 30 ft. line (Dex save)'], ['Gold', 'fire', '15 ft. cone (Dex save)'], ['Green', 'poison', '15 ft. cone (Con save)'], ['Red', 'fire', '15 ft. cone (Dex save)'], ['Silver', 'cold', '15 ft. cone (Con save)'], ['White', 'cold', '15 ft. cone (Con save)']];
+var QC_NAMES = {
+  dwarf: [['Bor', 'Dur', 'Gar', 'Hel', 'Kra', 'Mor', 'Thra', 'Vor', 'Brun', 'Dag'], ['in', 'ga', 'dok', 'mir', 'na', 'rik', 'da', 'grim', 'hild', 'win'], ['Stone', 'Iron', 'Deep', 'Anvil', 'Coal', 'Gold', 'Rock', 'Hammer'], ['helm', 'forge', 'beard', 'hand', 'fist', 'delver', 'shield', 'heart']],
+  elf: [['Ael', 'Cal', 'Ere', 'Fae', 'Ili', 'Lor', 'Syl', 'Thae', 'Ysa', 'Nim'], ['andra', 'anor', 'ivel', 'wen', 'orin', 'alis', 'eth', 'riel', 'ian', 'ael'], ['Moon', 'Star', 'Silver', 'Dawn', 'Leaf', 'Wind', 'Night', 'Oak'], ['whisper', 'song', 'glade', 'bough', 'dancer', 'shade', 'brook', 'weaver']],
+  halfling: [['Ber', 'Cor', 'Fin', 'Mer', 'Per', 'Ros', 'Tob', 'Wil', 'Pip', 'Lil'], ['ric', 'ry', 'nie', 'bo', 'la', 'wick', 'dy', 'sey', 'ton', 'ra'], ['Green', 'Under', 'Good', 'Tea', 'Brush', 'Hill', 'Tall', 'Apple'], ['bottle', 'hill', 'barrel', 'foot', 'leaf', 'burrow', 'glen', 'wood']],
+  human: [['Al', 'Bren', 'Cass', 'Dar', 'Edr', 'Gwen', 'Hal', 'Jor', 'Mar', 'Tam'], ['ric', 'don', 'andra', 'wyn', 'ith', 'ia', 'ard', 'en', 'ora', 'us'], ['Ash', 'Black', 'Cross', 'Fair', 'Hart', 'Marsh', 'Rook', 'Thorn'], ['ford', 'wood', 'field', 'brook', 'mere', 'ward', 'vale', 'stead']],
+  dragonborn: [['Ar', 'Bal', 'Dra', 'Kor', 'Med', 'Nal', 'Rhog', 'Sha', 'Tor', 'Vel'], ['jhan', 'asar', 'ghesh', 'rax', 'dar', 'thar', 'kris', 'ora', 'nex', 'vyn'], ['Kar', 'Dra', 'Ven', 'Ther', 'Mor', 'Syn', 'Ghes', 'Zar'], ['nathal', 'dendrian', 'rhylon', 'thyr', 'ixis', 'osk', 'valar', 'imbar']],
+  gnome: [['Bim', 'Dim', 'Fiz', 'Nim', 'Pip', 'Zan', 'Wiz', 'Tin', 'Orr', 'Gim'], ['ble', 'ni', 'kin', 'wick', 'ra', 'bo', 'zel', 'fo', 'li', 'bit'], ['Cog', 'Spark', 'Tinker', 'Gear', 'Brass', 'Lantern', 'Bright', 'Fizz'], ['wheel', 'spring', 'whistle', 'bolt', 'gizmo', 'nut', 'dazzle', 'sprocket']],
+  halforc: [['Gro', 'Hag', 'Kru', 'Mog', 'Org', 'Rak', 'Thok', 'Uk', 'Yar', 'Zug'], ['ash', 'nar', 'gash', 'duk', 'ra', 'gar', 'mok', 'tha', 'nak', 'ul'], ['Skull', 'Bone', 'Iron', 'Blood', 'Storm', 'Ash', 'Wolf', 'Rend'], ['crusher', 'fist', 'tusk', 'breaker', 'howl', 'render', 'jaw', 'hide']],
+  tiefling: [['Ash', 'Dam', 'Eri', 'Kal', 'Mal', 'Nem', 'Rho', 'Sar', 'Vel', 'Zeph'], ['ael', 'akos', 'ia', 'eth', 'ira', 'os', 'ine', 'uun', 'ara', 'ix'], ['Hope', 'Ember', 'Sorrow', 'Glory', 'Mercy', 'Verse', 'Torment', 'Zeal'], ['']]
+};
+function qcPick(a) { return a[rnd(a.length) - 1]; }
+function qcName(raceName) {
+  var k = raceName.toLowerCase().replace(/[^a-z]/g, '');
+  if (k === 'halfelf') k = rnd(2) === 1 ? 'elf' : 'human';
+  var t = QC_NAMES[k] || QC_NAMES[/dwarf/.test(k) ? 'dwarf' : /elf/.test(k) ? 'elf' : /halfling/.test(k) ? 'halfling' : /gnome/.test(k) ? 'gnome' : 'human'];
+  return qcPick(t[0]) + qcPick(t[1]) + ' ' + qcPick(t[2]) + qcPick(t[3]);
+}
+function qcScoreSet(method) {
+  if (method === 'mix') method = rnd(2) === 1 ? 'array' : 'roll';
+  if (method === 'roll') {
+    for (var t = 0; t < 60; t++) {
+      var v = [], i;
+      for (i = 0; i < 6; i++) { var ds = [rnd(6), rnd(6), rnd(6), rnd(6)].sort(function (x, y) { return y - x; }); v.push(ds[0] + ds[1] + ds[2]); }
+      v.sort(function (x, y) { return y - x; });
+      var tot = v.reduce(function (a, x) { return a + modOf(x); }, 0);
+      if (v[0] >= 14 && tot >= 2) return { vals: v, method: '4d6, drop lowest' };
+    }
+  }
+  return { vals: [15, 14, 13, 12, 10, 8], method: 'standard array' };
+}
+/* turn an "Any ..." equipment option from the SRD into something concrete */
+function qcResolveEq(s) {
+  var t = s.toLowerCase();
+  if (!/^any\b/.test(t)) return s;
+  if (/holy symbol/.test(t)) return 'Holy symbol (amulet)';
+  if (/druidic/.test(t)) return 'Druidic focus (sprig of mistletoe)';
+  if (/arcane focus/.test(t)) return 'Arcane focus (crystal)';
+  if (/musical instrument/.test(t)) return 'Flute';
+  if (/martial weapon \+ shield/.test(t)) return (BLD.qcDex ? 'Rapier' : 'Longsword') + ' + Shield';
+  if (/two martial weapons/.test(t)) return 'Longsword + Shortsword';
+  if (/martial melee/.test(t)) return 'Battleaxe';
+  if (/two simple melee/.test(t)) return '2 \u00D7 Handaxe';
+  if (/simple/.test(t)) return 'Spear';
+  return s.replace(/^any\s+(any\s+)?/i, '');
+}
+function qcDistribute(n, levels, cap) {
+  // spread n picks over the given spell levels (highest first), respecting how many each level can supply
+  var out = {}, left = n, guard = 0;
+  levels.forEach(function (l) { out[l] = 0; });
+  while (left > 0 && guard++ < 500) {
+    var gave = false;
+    for (var i = 0; i < levels.length && left > 0; i++) { var l = levels[i]; if (out[l] < cap[l]) { out[l]++; left--; gave = true; } }
+    if (!gave) break;
+  }
+  return out;
+}
+function qcSpells(cls, lvl, fin, allSpells) {
+  var sc = cls.lv[lvl - 1].sc; if (!sc || !cls.cast) return null;
+  var maxSlot = 0; for (var q = 9; q >= 1; q--) if (sc[q + 1]) { maxSlot = q; break; }
+  var pool = allSpells.filter(function (s) { return hasClass(s, cls.n); });
+  var pref = {}; (QC_PREF[cls.n] || []).forEach(function (nm, i) { pref[spellKey(nm)] = i; });
+  var jitter = {};
+  function rank(s) { var k = spellKey(s.n); if (jitter[k] == null) jitter[k] = rnd(6); var p = pref[k]; return (p == null ? 200 : p) + jitter[k]; }
+  function byRank(a, b) { return rank(a) - rank(b); }
+  var res = { cantrips: [], byLv: {}, prep: {}, always: [] };
+  res.cantrips = pool.filter(function (s) { return s.l === 0; }).sort(byRank).slice(0, sc[0]).map(function (s) { return s.n; });
+  if (!maxSlot) return res;
+  var always = (QC_ALWAYS[cls.n] || []).filter(function (a) { return a[0] <= lvl; }).map(function (a) { var s = allSpells.filter(function (x) { return spellKey(x.n) === spellKey(a[1]); })[0]; return s && s.l <= maxSlot ? s : null; }).filter(Boolean);
+  var have = {}; always.forEach(function (s) { have[spellKey(s.n)] = true; });
+  var learn;   // how many spells to choose, by style
+  var mod = modOf(fin[cls.cast]);
+  if (cls.style === 'known') learn = sc[1];
+  else if (cls.style === 'spellbook') learn = 6 + 2 * (lvl - 1);
+  else learn = Math.max(1, mod + (cls.n === 'Paladin' ? Math.floor(lvl / 2) : lvl));
+  var levels = []; for (var l2 = maxSlot; l2 >= 1; l2--) levels.push(l2);
+  var cand = {}, cap = {};
+  levels.forEach(function (l) { cand[l] = pool.filter(function (s) { return s.l === l && !have[spellKey(s.n)]; }).sort(byRank); cap[l] = Math.min(cand[l].length, Math.max(0, SPELL_MAX[l] - always.filter(function (s) { return s.l === l; }).length)); });
+  var cnt = qcDistribute(learn, levels, cap);
+  var chosen = [];
+  levels.forEach(function (l) { cand[l].slice(0, cnt[l]).forEach(function (s) { chosen.push(s); }); });
+  // spellbook casters prepare only some of the book
+  var prepN = cls.style === 'spellbook' ? Math.max(1, mod + lvl) : 1e9;
+  var order = chosen.slice().sort(byRank);
+  order.forEach(function (s, i) { if (i < prepN) res.prep[s.n] = true; });
+  always.forEach(function (s) { res.prep[s.n] = true; res.always.push(s.n); chosen.push(s); });
+  chosen.forEach(function (s) { (res.byLv[s.l] = res.byLv[s.l] || []).push(s.n); });
+  Object.keys(res.byLv).forEach(function (l) { res.byLv[l].sort(function (a, b) { return rank({ n: a }) - rank({ n: b }); }); });
+  return res;
+}
+function qcResources(cls, L, mods, pb) {
+  var n = cls.n, out = [], cha = Math.max(1, mods.cha);
+  if (n === 'Barbarian') out.push('Rage: ' + (L >= 20 ? 'unlimited' : [2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6][L - 1]) + ' uses per long rest, +' + (L >= 16 ? 4 : L >= 9 ? 3 : 2) + ' damage.');
+  if (n === 'Bard') out.push('Bardic Inspiration: d' + (L >= 15 ? 12 : L >= 10 ? 10 : L >= 5 ? 8 : 6) + ', ' + cha + ' uses per ' + (L >= 5 ? 'short or long rest' : 'long rest') + '.');
+  if (n === 'Cleric' && L >= 2) out.push('Channel Divinity: ' + (L >= 18 ? 3 : L >= 6 ? 2 : 1) + ' use' + (L >= 6 ? 's' : '') + ' per short or long rest.');
+  if (n === 'Druid' && L >= 2) out.push('Wild Shape: 2 uses per short rest, max CR ' + (L >= 8 ? '1 (flying allowed)' : L >= 4 ? '1/2 (no flying)' : '1/4 (no flying or swimming)') + '.');
+  if (n === 'Fighter') {
+    out.push('Second Wind: heal 1d10+' + L + ' once per short rest.');
+    if (L >= 2) out.push('Action Surge: ' + (L >= 17 ? 2 : 1) + ' use per short rest.');
+    if (L >= 9) out.push('Indomitable: ' + (L >= 17 ? 3 : L >= 13 ? 2 : 1) + ' use' + (L >= 13 ? 's' : '') + ' per long rest.');
+  }
+  if (n === 'Monk') out.push('Martial Arts die: d' + (L >= 17 ? 10 : L >= 11 ? 8 : L >= 5 ? 6 : 4) + '.' + (L >= 2 ? ' Ki points: ' + L + ' (save DC ' + (8 + pb + mods.wis) + ').' : ''));
+  if (n === 'Paladin') { out.push('Lay on Hands: pool of ' + (5 * L) + ' HP.'); if (L >= 3) out.push('Channel Divinity: 1 use per short or long rest.'); }
+  if (n === 'Rogue') out.push('Sneak Attack: ' + Math.ceil(L / 2) + 'd6 once per turn.');
+  if (n === 'Sorcerer' && L >= 2) out.push('Sorcery points: ' + L + ' per long rest.');
+  if (n === 'Wizard') out.push('Arcane Recovery: after a short rest recover slots totalling up to ' + Math.ceil(L / 2) + ' levels (once per day).');
+  return out;
+}
+function qcHeader(d) {
+  var o = [], k, i;
+  for (i = 1; i <= 9; i++) if (d['slots_' + i + '_total']) o.push('L' + i + ': ' + d['slots_' + i + '_total']);
+  return o.join('  ');
+}
+function qcAsi(pri, fin, asi) {
+  var out = [];
+  function add(k, n) { if (n > 0) { fin[k] += n; asi[k] += n; out.push('+' + n + ' ' + k.toUpperCase()); } }
+  var k0 = pri.filter(function (k) { return fin[k] < 20; })[0];
+  if (!k0) return '';
+  var k1 = pri.filter(function (k) { return k !== k0 && fin[k] < 20; })[0];
+  if (fin[k0] % 2 === 1 && k1) { add(k0, 1); add(k1, 1); }
+  else { var n0 = Math.min(2, 20 - fin[k0]); add(k0, n0); if (n0 < 2 && k1) add(k1, 2 - n0); }
+  return out.join(', ');
+}
+function qcGenerate(R, allSpells, level, opts) {
+  opts = opts || {};
+  var saved = BLD;
+  try {
+    RULES = RULES || R;
+    BLD = newBuild(); BLD.quick = true; BLD.level = level;
+    var race = opts.race ? R.races.filter(function (r) { return r.n === opts.race; })[0] : qcPick(R.races);
+    var cls = opts.cls ? R.classes.filter(function (c) { return c.n === opts.cls; })[0] : qcPick(R.classes);
+    var bg = qcPick(R.backgrounds);
+    var pri = QC_PRI[cls.n].slice();
+    BLD.qcDex = cls.n === 'Fighter' && rnd(4) === 1;
+    if (BLD.qcDex) pri = ['dex', 'con', 'str', 'wis', 'cha', 'int'];
+    BLD.race = race.n; BLD.sub = race.sub.length ? qcPick(race.sub).n : '';
+    if (race.abo) BLD.abo = pri.filter(function (k) { return race.abo.from.indexOf(k) >= 0; }).slice(0, race.abo.n);
+    BLD.cls = cls.n; BLD.bg = bg.n; BLD.method = 'manual';
+    BLD.subclass = level >= cls.subl[0] ? cls.sub[0].n : '';
+    BLD.align = qcPick(ALIGNMENTS);
+    BLD.name = qcName(race.n);
+    // ability scores: array or 4d6 assigned by class priority, + racial bonuses, + ASIs (no feats)
+    var set = qcScoreSet(opts.scores || 'mix');
+    pri.forEach(function (k, i) { BLD.man[k] = String(set.vals[i]); });
+    var fin = finalScores(), asi = {}, asiLog = [];
+    ABIL.forEach(function (a) { asi[a[0]] = 0; });
+    for (var L = 1; L <= level; L++) if (cls.lv[L - 1].asi) { var got = qcAsi(pri, fin, asi); asiLog.push('level ' + L + ': ' + (got || 'no change, all scores at 20')); }
+    BLD.asi = asi;
+    var mods = {}; ABIL.forEach(function (a) { mods[a[0]] = modOf(fin[a[0]]); });
+    // skills: best-fitting class skills, plus any "choose any" skills from the race
+    var fx = fixedSkills();
+    function skScore(k) { var s = SKILLS.filter(function (x) { return x[0] === k; })[0]; return mods[s[2].toLowerCase()] * 10 + rnd(15); }
+    var chosenSk = cls.sk.sk.filter(function (k) { return !fx[k]; }).sort(function (a, b) { return skScore(b) - skScore(a); }).slice(0, cls.sk.n);
+    var extraN = anySkillN();
+    if (extraN) chosenSk = chosenSk.concat(SKILLS.map(function (s) { return s[0]; }).filter(function (k) { return !fx[k] && chosenSk.indexOf(k) < 0; }).sort(function (a, b) { return skScore(b) - skScore(a); }).slice(0, extraN));
+    BLD.skills = chosenSk;
+    // languages
+    var need = langNeeded(), fixedL = fixedLangs(), std = R.languages.slice(0, 8), exo = R.languages.slice(8);
+    var poolL = std.concat(exo).filter(function (x) { return fixedL.indexOf(x) < 0; }), langs = [];
+    while (langs.length < need && poolL.length) { var pick = poolL.splice(rnd(Math.min(poolL.length, langs.length < 1 ? 7 : 12)) - 1, 1)[0]; langs.push(pick); }
+    BLD.langs = langs;
+    // equipment choices (first option, except where a better one is obvious)
+    cls.eqo.forEach(function (o, i) { BLD.eqo[i] = 0; });
+    if (cls.n === 'Cleric') BLD.eqo[1] = 2;                                   // Life domain: chain mail
+    if (BLD.qcDex) { BLD.eqo[0] = 1; BLD.eqo[1] = 0; BLD.eqo[2] = 1; }         // leather armor + longbow, martial weapon + shield, handaxes
+    var tools = defaultTools();
+    if (cls.tools.length) {
+      var tl = cls.tools[0], line = 'Tools: ' + cls.tools.map(function (t) { return t.d; }).join('; ');
+      var picked = tl.o.length ? tl.o.slice().sort(function () { return rnd(3) - 2; }).slice(0, tl.n).join(', ') : 'Flute';
+      tools = tools.replace(line, 'Tools: ' + picked);
+    }
+    tools = tools.replace(/Tools: one of smith.*tools/, 'Tools: Smith\u2019s tools');
+    if (cls.n === 'Cleric') tools += '\nHeavy armor (Life Domain)';
+    BLD.tools = tools;
+    // spells
+    var sp = allSpells && allSpells.length ? qcSpells(cls, level, fin, allSpells) : null;
+    if (sp) { BLD.cantrips = sp.cantrips; BLD.spellsByLv = sp.byLv; BLD.prepSet = sp.prep; }
+    BLD.hpPerLevel = (cls.n === 'Sorcerer' ? 1 : 0) + (BLD.sub === 'Hill Dwarf' ? 1 : 0);
+    var d = buildData();
+    var pb = num(d.prof_bonus), feats = d.features ? d.features.split('\n') : [];
+    // fighting style, expertise and other choices the SRD leaves to the player
+    var style = null;
+    if ((cls.n === 'Fighter') || (cls.n === 'Paladin' && level >= 2) || (cls.n === 'Ranger' && level >= 2)) style = (BLD.qcDex || cls.n === 'Ranger') ? 'Archery' : 'Defense';
+    if (style === 'Defense') { d.ac = String(num(d.ac) + 1); feats.push('Fighting Style: Defense. +1 AC while wearing armor (already counted).'); }
+    if (style === 'Archery') {
+      for (var ai = 1; ai <= 3; ai++) { var an = d['attack_' + ai + '_name']; if (an && RULES.weapons[an] && RULES.weapons[an].r === 'Ranged') d['attack_' + ai + '_bonus'] = sgn(num(d['attack_' + ai + '_bonus']) + 2); }
+      feats.push('Fighting Style: Archery. +2 to attack rolls with ranged weapons (already counted).');
+    }
+    if (cls.n === 'Sorcerer') { d.ac = String(13 + mods.dex); var dr = qcPick(QC_DRAGONS); feats.push('Draconic Ancestry: ' + dr[0] + ' dragon (' + dr[1] + ' damage). Draconic Resilience: +1 HP per level (counted) and AC 13 + Dex while unarmored (counted).'); }
+    if (cls.n === 'Monk') {
+      var slot = 1; while (slot <= 3 && d['attack_' + slot + '_name']) slot++; if (slot > 3) slot = 3;
+      var md = level >= 17 ? 10 : level >= 11 ? 8 : level >= 5 ? 6 : 4, um = Math.max(mods.str, mods.dex);
+      d['attack_' + slot + '_name'] = 'Unarmed strike'; d['attack_' + slot + '_bonus'] = sgn(um + pb); d['attack_' + slot + '_damage'] = '1d' + md + (um ? (um > 0 ? '+' : '') + um : '') + ' bludgeoning';
+      if (level >= 2) { var bonus = level >= 18 ? 30 : level >= 14 ? 25 : level >= 10 ? 20 : level >= 6 ? 15 : 10; d.speed = (num(d.speed) + bonus) + ' ft.'; }
+    }
+    if (cls.n === 'Barbarian' && level >= 5) d.speed = (num(d.speed) + 10) + ' ft.';
+    var exN = (cls.n === 'Rogue' ? (level >= 6 ? 4 : 2) : cls.n === 'Bard' ? (level >= 10 ? 4 : level >= 3 ? 2 : 0) : 0);
+    if (exN) {
+      var prof = SKILLS.map(function (s) { return s[0]; }).filter(function (k) { return d['skill_' + k + '_p']; });
+      var fav = cls.n === 'Rogue' ? ['stealth', 'perception', 'acrobatics', 'sleight_of_hand', 'investigation'] : ['persuasion', 'performance', 'deception', 'insight'];
+      prof.sort(function (a, b) { var ia = fav.indexOf(a), ib = fav.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || rnd(3) - 2; });
+      var ex = prof.slice(0, exN);
+      ex.forEach(function (k) { d['skill_' + k + '_v'] = sgn(num(d['skill_' + k + '_v']) + pb); if (k === 'perception') d.passive_perception = String(num(d.passive_perception) + pb); });
+      feats.push('Expertise: ' + ex.map(function (k) { return SKILLS.filter(function (s) { return s[0] === k; })[0][1]; }).join(', ') + (cls.n === 'Rogue' ? ' (double proficiency, counted).' : ' (double proficiency, counted).'));
+    }
+    if (cls.n === 'Ranger') {
+      var en = level >= 14 ? 3 : level >= 6 ? 2 : 1, tr = level >= 10 ? 3 : level >= 6 ? 2 : 1;
+      feats.push('Favored enemy: ' + ['Beasts', 'Undead', 'Giants'].slice(0, en).join(', ') + '. Favored terrain: ' + ['Forest', 'Mountain', 'Swamp'].slice(0, tr).join(', ') + '.');
+    }
+    if (cls.n === 'Warlock') {
+      var invN = [0, 2, 2, 2, 3, 3, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8][level - 1], hasEB = (sp && sp.cantrips.indexOf('Eldritch Blast') >= 0);
+      var inv = QC_INV.filter(function (x) { return hasEB || !/Blast|Spear/.test(x); }).slice(0, invN);
+      if (level >= 3) feats.push('Pact Boon: Pact of the Chain (you can cast Find Familiar as a ritual; the familiar can be an imp, pseudodragon, quasit or sprite).');
+      if (inv.length) feats.push('Eldritch Invocations: ' + inv.join(', ') + '.');
+      for (var wi = 9; wi >= 1; wi--) if (d['slots_' + wi + '_total']) { feats.push('Pact Magic: ' + d['slots_' + wi + '_total'] + ' spell slot' + (+d['slots_' + wi + '_total'] > 1 ? 's' : '') + ' of level ' + wi + ', all regained on a short or long rest.'); break; }
+    }
+    if (cls.n === 'Sorcerer' && level >= 3) feats.push('Metamagic: ' + ['Quickened Spell', 'Twinned Spell', 'Subtle Spell', 'Careful Spell'].slice(0, level >= 17 ? 4 : level >= 10 ? 3 : 2).join(', ') + '.');
+    if (cls.n === 'Druid' && level >= 2) feats.push('Druid Circle: Land (Forest). Circle spells are always prepared.');
+    if (race.n === 'Dragonborn') { var dg = qcPick(QC_DRAGONS); feats.push('Draconic Ancestry: ' + dg[0] + ' dragon. Breath weapon: ' + (level >= 16 ? 5 : level >= 11 ? 4 : level >= 6 ? 3 : 2) + 'd6 ' + dg[1] + ', ' + dg[2] + ', DC ' + (8 + mods.con + pb) + ', once per short or long rest. Resistance to ' + dg[1] + ' damage.'); }
+    if (BLD.sub === 'High Elf' && allSpells && allSpells.length) {
+      var has = (d.cantrips || '').split('\n').map(spellKey);
+      var wc = allSpells.filter(function (s) { return s.l === 0 && hasClass(s, 'Wizard') && has.indexOf(spellKey(s.n)) < 0; });
+      if (wc.length) { var hc = qcPick(wc).n; d.cantrips = (d.cantrips ? d.cantrips + '\n' : '') + hc; feats.push('High Elf Cantrip: ' + hc + ' (Intelligence is the spellcasting ability for it).'); }
+    }
+    if (asiLog.length) feats.push('Ability score improvements (+2 total each): ' + asiLog.join('; ') + '.');
+    qcResources(cls, level, mods, pb).forEach(function (x) { feats.push('At your level: ' + x); });
+    d.features = feats.join('\n');
+    d.alignment = BLD.align;
+    var info = { name: d.name, race: d.race, cls: cls.n, level: level, scoresMethod: set.method, fin: fin, mods: mods, d: d };
+    return info;
+  } finally { BLD = saved; }
+}
+var QC_PROMISE = null;
+function qcLoad() {
+  if (!QC_PROMISE) QC_PROMISE = loadRules().then(function (R) { return spellList().then(function (sp) { return [R, sp]; }, function () { return [R, []]; }); }).catch(function (e) { QC_PROMISE = null; throw e; });
+  return QC_PROMISE;
+}
+function quickCharacter() {
+  qcLoad().catch(function () { /* handled on Go */ });
+  var lv = el('input', { type: 'text', inputmode: 'numeric', id: 'qc-level', class: 'qclevel', 'aria-label': 'Level, 1 to 20', maxlength: '2', autocomplete: 'off', enterkeyhint: 'go' });
+  lv.value = String(QC_LAST.level);
+  function setLv(n) { n = Math.max(1, Math.min(20, n)); lv.value = String(n); err.hidden = true; }
+  var err = el('p', { class: 'pnote', id: 'qc-err', hidden: true });
+  var goBtn = el('button', { class: 'btn', id: 'qc-go', text: 'Generate', onclick: function () {
+    var n = parseInt(lv.value, 10);
+    if (!isFinite(n) || n < 1 || n > 20) { err.textContent = 'Pick a level from 1 to 20.'; err.hidden = false; return; }
+    QC_LAST.level = n; var qo = { level: n, race: race.value, cls: cls.value, scores: scores.value };
+    goBtn.disabled = true; goBtn.textContent = 'Generating\u2026';
+    qcLoad().then(function (x) { quickPreview(x[0], x[1], qo); })
+      .catch(function () { goBtn.disabled = false; goBtn.textContent = 'Generate'; err.textContent = 'Could not load the rules data. Check your connection and try again.'; err.hidden = false; });
+  } });
+  lv.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goBtn.click(); } });
+  var race = sel('qc-race', [['', 'Any race']].concat(QC_RACES.map(function (x) { return [x, x]; })), '', null, 'Race');
+  var cls = sel('qc-class', [['', 'Any class']].concat(QC_CLASSES.map(function (x) { return [x, x]; })), '', null, 'Class');
+  var scores = sel('qc-scores', [['mix', 'Random (standard array or 4d6)'], ['array', 'Standard array'], ['roll', 'Roll 4d6, drop lowest']], 'mix', null, 'Ability scores');
+  openModal('Quick character', [
+    el('p', { class: 'mmsg', text: 'Pick a level and go. You get a complete, ready-to-play character from the free SRD rules: race, class, background, stats, gear and spells.' }),
+    el('div', { class: 'qcrow' }, [
+      el('button', { type: 'button', class: 'sgn qcstep', id: 'qc-minus', 'aria-label': 'Lower level', text: '\u2212', onclick: function () { setLv((parseInt(lv.value, 10) || 1) - 1); } }),
+      el('label', { class: 'qclab' }, [el('span', { class: 'lbl', text: 'Level' }), lv]),
+      el('button', { type: 'button', class: 'sgn qcstep', id: 'qc-plus', 'aria-label': 'Raise level', text: '+', onclick: function () { setLv((parseInt(lv.value, 10) || 0) + 1); } })]),
+    err,
+    el('details', { class: 'chelp qcopts', id: 'qc-opts' }, [el('summary', { text: 'Options (optional)' }), fl('Race', race), fl('Class', cls), fl('Ability scores', scores)]),
+    goBtn,
+    el('button', { class: 'btn alt', id: 'qc-cancel', text: 'Cancel', onclick: closeModal })]);
+  lv.select();
+}
+function quickPreview(R, sp, o) {
+  var info;
+  try { info = qcGenerate(R, sp, o.level, { race: o.race, cls: o.cls, scores: o.scores }); }
+  catch (e) { toast('Could not generate a character. Try again.', 4000); closeModal(); return; }
+  var d = info.d, abil = ABIL.map(function (a) { return a[1] + ' ' + info.fin[a[0]] + ' (' + sgn(info.mods[a[0]]) + ')'; }).join('   ');
+  var sk = SKILLS.filter(function (s) { return d['skill_' + s[0] + '_p']; }).map(function (s) { return s[1]; }).join(', ');
+  var slots = qcHeader(d);
+  openModal(info.name, [
+    el('p', { class: 'mmsg', id: 'qc-sum-head' }, [el('b', { text: 'Level ' + info.level + ' ' + d.race + ' ' + info.cls + (/\(/.test(d.class_level) ? ' ' + /\(.*\)/.exec(d.class_level)[0] : '') })]),
+    el('p', { class: 'cnote', id: 'qc-sum-vitals', text: 'HP ' + d.hp_max + '   AC ' + d.ac + '   Speed ' + d.speed + '   Proficiency ' + d.prof_bonus + '   Initiative ' + d.initiative }),
+    el('p', { class: 'cnote', id: 'qc-sum-abil', text: abil }),
+    sk ? el('p', { class: 'cnote', text: 'Skills: ' + sk }) : null,
+    slots ? el('p', { class: 'cnote', id: 'qc-sum-slots', text: 'Spell slots: ' + slots }) : null,
+    el('p', { class: 'phint', text: 'Scores: ' + info.scoresMethod + ' with racial bonuses' + (info.level >= 4 ? ' and ability score improvements' : '') + '. Everything can be edited on the sheet afterwards.' }),
+    el('button', { class: 'btn', id: 'qc-save', text: 'Open character', onclick: function () {
+      var s = createSheet('character'); if (!s) return;
+      s.data = cleanData(d); touch(s);
+      closeModal(); toast('Ready to play!', 3500); go('#/sheet/' + s.id);
+    } }),
+    el('button', { class: 'btn alt', id: 'qc-reroll', text: '\uD83C\uDFB2 Reroll', onclick: function () { quickPreview(R, sp, o); } }),
+    el('button', { class: 'btn alt', id: 'qc-back', text: '\u2039 Change level', onclick: quickCharacter })]);
 }
 
 /* ---------- routing & boot ---------- */
