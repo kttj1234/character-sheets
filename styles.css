@@ -424,3 +424,44 @@ body.notesopen{overflow:hidden}
 .nedbar .btn{min-width:88px}
 #char-notes-text{flex:1;width:100%;border:0;outline:none;resize:none;background:var(--bg);color:var(--ink);font:inherit;font-size:17px;line-height:1.5;padding:14px 16px}
 .nedfoot{padding:6px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);text-align:right}
+/* v22: app passcode, table connect, DM page */
+.passlock{position:fixed;inset:0;z-index:500;background:var(--bg);color:var(--ink);display:flex;align-items:center;justify-content:center;padding:20px}
+.passbox{width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;text-align:center}
+.passbox h2{font-size:24px}
+.pinin,.joincode{width:100%;min-height:52px;border-radius:12px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);font:inherit;font-size:24px;text-align:center;letter-spacing:.3em;padding:0 12px}
+.linklike{background:none;border:0;color:var(--accent);font:inherit;text-decoration:underline;cursor:pointer;padding:8px}
+.passrow{margin:-4px 0 8px 0}
+.dmlink{display:flex;width:100%;margin:0 0 14px;text-decoration:none;justify-content:center;align-items:center}
+.tablerow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 14px 12px}
+.panel .tablerow{padding:0 0 10px}
+.tableind{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.tableind[hidden],.tablejoin[hidden],.tableleave[hidden]{display:none}
+.tabledot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.tableind.ok .tabledot{background:var(--ok,#3a9a3a)}
+.tableind.wait .tabledot{background:#d9a12b}
+.scanbox video{width:100%;border-radius:12px;background:#000}
+.dmbody h2{font-size:20px;margin:0 0 6px}
+.dmstart,.dmcode{padding:16px;display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.dmcodehead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dmcodehead small,.dmstat small,.dmline small{display:block;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;font-weight:700}
+.dmcodeval{font-size:40px;font-weight:800;letter-spacing:.18em;color:var(--accent)}
+.dmqr{align-self:center;background:#fff;padding:8px;border-radius:12px;width:min(260px,80vw)}
+.dmqr svg{display:block;width:100%;height:auto}
+.dmpartyhd{display:flex;justify-content:space-between;align-items:baseline;margin:6px 2px}
+.dmparty{display:grid;grid-template-columns:1fr;gap:10px}
+@media (min-width:700px){.dmparty{grid-template-columns:1fr 1fr}}
+.dmcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.dmhead{display:flex;align-items:center;gap:10px}
+.dmportrait{width:52px;height:52px;border-radius:12px;object-fit:cover;object-position:top;flex:0 0 52px}
+.dmportrait.none{display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent);font-weight:800;font-size:22px}
+.dmname{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dmname b{font-size:18px}
+.dmstats{display:flex;gap:8px}
+.dmstat{flex:1;background:color-mix(in srgb,var(--muted) 10%,transparent);border-radius:10px;padding:6px 10px}
+.dmstat b{font-size:18px}
+.dmline{display:flex;flex-direction:column;gap:4px}
+.dmconds,.dmslots{display:flex;flex-wrap:wrap;gap:6px}
+.dmchip,.dmslot{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+.dmslot.spent{opacity:.55;text-decoration:line-through}
+.dmline.conc span{font-weight:600}
+.dmmuted{color:var(--muted);font-size:14px}

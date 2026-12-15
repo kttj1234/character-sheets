@@ -727,6 +727,7 @@ function viewList() {
     el('button', { class: 'btn', id: 'new-character', text: '+ New character', onclick: newCharacterStart }),
     el('button', { class: 'btn alt', id: 'new-familiar', text: '+ New familiar', onclick: function () { var s = createSheet('familiar'); if (s) go('#/sheet/' + s.id); } })
   ]));
+  var dml = dmLinkRow(); if (dml) home.append(dml);
   if (!sheets.length) {
     home.append(el('div', { class: 'empty', id: 'empty' }, [el('b', { text: 'No sheets yet' }), 'Tap “New character” or “New familiar” to start. Everything saves automatically on this device.']));
   }
@@ -745,7 +746,8 @@ function viewList() {
         el('button', { class: 'btn alt small cardnotes' + (charNotes(s).trim() ? ' hasnotes' : ''), 'aria-label': 'Notes for ' + sheetName(s), onclick: function () { openNotesEditor(s); } }, [
           el('span', { 'aria-hidden': 'true', text: '\uD83D\uDCDD' }), ' Notes', charNotes(s).trim() ? el('span', { class: 'notesdot', 'aria-hidden': 'true', title: 'Has notes' }) : null]),
         el('button', { class: 'btn danger small del', text: 'Delete', onclick: function () { remove(s); } })
-      ])
+      ]),
+      tableCardControls(s)
     ]);
     home.append(card);
   });
@@ -769,6 +771,7 @@ function viewList() {
   ]));
   home.append(el('p', { class: 'appver', id: 'app-version', text: 'Version ' + APP_VERSION }));
   app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
+  if (ST.table) { tablePaintIndicators(); tableResume(); }
   window.scrollTo(0, 0);
 }
 
@@ -839,6 +842,7 @@ function viewSheet(id) {
     if (tab.id === type.tabs[0].id) panel.append(el('div', { class: 'actrow' }, [
       el('button', { class: 'btn alt small', id: 'share-btn', text: 'Share', onclick: function () { shareSheet(sheet); } }),
       ST.level && sheet.type === 'character' ? el('button', { class: 'btn small', id: 'levelup-btn', text: '⬆ Level up', onclick: function () { levelUp(sheet); } }) : null]));
+    if (tab.id === type.tabs[0].id && ST.table) panel.append(tableCardControls(sheet));
     tab.blocks.forEach(function (b) { panel.append(renderBlock(sheet, b)); });
     panels.push(panel);
     body.append(panel);
@@ -857,6 +861,7 @@ function viewSheet(id) {
   }
   if (ST.auto) recalc(sheet);
   show(active);
+  if (ST.table) { tablePaintIndicators(); tableResume(); }
   window.scrollTo(0, 0);
 }
 
@@ -1018,7 +1023,7 @@ function getSettings() {
 var SCENE_IDS = ['tavern', 'forest', 'dungeon', 'storm', 'campfire', 'ocean', 'market', 'battle'];
 function normSettings(s) {
   s = s || {};
-  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
+  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false };
 }
@@ -1570,6 +1575,9 @@ function openSettings() {
     sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
     sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'),
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
+    passSettingsBlock(),
+    sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'),
+    sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'),
     hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' }),
     
   ].slice(0).concat(ambSettingsBlock(), [
@@ -3541,7 +3549,263 @@ function route() {
   if (m) viewSheet(m[1]);
   else if (im) importShared(im[1]);
   else if (h === '#/build' && ST.build) viewBuild();
-  else viewList();
+  else { viewList(); if (h.indexOf('#/join/') === 0) tableHandleJoinLink(); }
+}
+
+/* =====================================================================
+   v22: app passcode (light privacy lock, not encryption)
+   Stored as a salted SHA-256 hash in its own localStorage key (not in backups).
+   ===================================================================== */
+var PASS_KEY = 'cs-passcode';
+function passRec() { try { var o = JSON.parse(localStorage.getItem(PASS_KEY) || 'null'); return o && o.salt && o.hash ? o : null; } catch (e) { return null; } }
+function passOn() { return !!passRec(); }
+function passSave(o) { try { if (o) localStorage.setItem(PASS_KEY, JSON.stringify(o)); else localStorage.removeItem(PASS_KEY); return true; } catch (e) { return false; } }
+function passHash(code, salt) {
+  var bytes = new TextEncoder().encode(salt + ':' + code);
+  return crypto.subtle.digest('SHA-256', bytes).then(function (buf) {
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+  });
+}
+function passSet(code) {
+  var a = new Uint8Array(16); crypto.getRandomValues(a);
+  var salt = Array.prototype.map.call(a, function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+  return passHash(code, salt).then(function (h) { return passSave({ salt: salt, hash: h }); });
+}
+function passCheck(code) {
+  var r = passRec(); if (!r) return Promise.resolve(true);
+  return passHash(String(code || ''), r.salt).then(function (h) { return h === r.hash; });
+}
+function passValid(c) { return /^\d{4,6}$/.test(c); }
+function pinInput(id, label) {
+  return el('input', { type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '6', autocomplete: 'off', id: id, class: 'pinin', 'aria-label': label, placeholder: label });
+}
+/* set / change dialog: new code twice */
+function passSetupDialog(title, done) {
+  var a = pinInput('pass-new', 'New passcode (4\u20136 digits)'), b = pinInput('pass-new2', 'Enter it again');
+  var err = el('p', { class: 'pnote', id: 'pass-err', hidden: true });
+  openModal(title, [el('p', { class: 'mmsg', text: 'Choose 4 to 6 digits. You will need it each time the app opens or comes back from the background.' }), a, b, err,
+    el('button', { class: 'btn', id: 'pass-save', text: 'Save passcode', onclick: function () {
+      if (!passValid(a.value)) { err.textContent = 'Use 4 to 6 digits.'; err.hidden = false; return; }
+      if (a.value !== b.value) { err.textContent = 'The two entries do not match.'; err.hidden = false; return; }
+      passSet(a.value).then(function () { closeModal(); toast('Passcode saved'); if (done) done(true); route(); });
+    } }),
+    el('button', { class: 'btn alt', id: 'pass-setup-cancel', text: 'Cancel', onclick: function () { closeModal(); if (done) done(false); openSettings(); } })]);
+  setTimeout(function () { a.focus(); }, 50);
+}
+function passVerifyDialog(title, msg, done) {
+  var a = pinInput('pass-current', 'Current passcode');
+  var err = el('p', { class: 'pnote', id: 'pass-err', hidden: true });
+  function go() { passCheck(a.value).then(function (ok) { if (!ok) { err.textContent = 'That passcode is not right.'; err.hidden = false; a.value = ''; return; } closeModal(); done(); }); }
+  a.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  openModal(title, [el('p', { class: 'mmsg', text: msg }), a, err,
+    el('button', { class: 'btn', id: 'pass-verify', text: 'Continue', onclick: go }),
+    el('button', { class: 'btn alt', text: 'Cancel', onclick: function () { closeModal(); openSettings(); } })]);
+  setTimeout(function () { a.focus(); }, 50);
+}
+function passSettingsBlock() {
+  var on = passOn();
+  var c = el('input', { type: 'checkbox', class: 'switch', id: 'set-passcode', role: 'switch', 'aria-label': 'App passcode' });
+  c.checked = on;
+  c.addEventListener('click', function (e) {
+    e.preventDefault();
+    closeModal();
+    if (!passOn()) passSetupDialog('Set app passcode', function () { openSettings(); });
+    else passVerifyDialog('Turn off app passcode', 'Enter the current passcode to turn it off.', function () { passSave(null); toast('App passcode off'); openSettings(); });
+  });
+  var kids = [el('label', { class: 'swrow' }, [el('span', { class: 'swt' }, [el('b', { text: 'App passcode' }),
+    el('small', { text: 'Asks for a 4\u20136 digit passcode whenever the app opens or comes back. A light privacy lock, not encryption: if you forget it, you can reset it without losing any data.' })]), c])];
+  if (on) kids.push(el('div', { class: 'row passrow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'pass-change', text: 'Change passcode', onclick: function () {
+    closeModal();
+    passVerifyDialog('Change passcode', 'Enter the current passcode first.', function () { passSetupDialog('Change passcode', function () { openSettings(); }); });
+  } })]));
+  return el('div', { class: 'passblock' }, kids);
+}
+var passLockEl = null, passHiddenAt = 0;
+function passShowLock() {
+  if (passLockEl || !passOn()) return;
+  var a = pinInput('pass-enter', 'Passcode');
+  var err = el('p', { class: 'pnote', id: 'pass-lock-err', hidden: true });
+  function unlock() {
+    passCheck(a.value).then(function (ok) {
+      if (!ok) { err.textContent = 'Wrong passcode.'; err.hidden = false; a.value = ''; return; }
+      passHideLock();
+    });
+  }
+  a.addEventListener('keydown', function (e) { if (e.key === 'Enter') unlock(); });
+  var forgot1 = false;
+  var forgot = el('button', { type: 'button', class: 'linklike', id: 'pass-forgot', text: 'Forgot passcode?' });
+  var fmsg = el('p', { class: 'mmsg', id: 'pass-forgot-msg', hidden: true });
+  forgot.addEventListener('click', function () {
+    if (!forgot1) { forgot1 = true; fmsg.textContent = 'Reset the passcode? Your sheets, notes and settings are kept. Tap again to confirm.'; fmsg.hidden = false; forgot.textContent = 'Yes, reset the passcode'; return; }
+    passSave(null); passHideLock(); toast('Passcode reset. Your data is unchanged.');
+  });
+  passLockEl = el('div', { class: 'passlock', id: 'pass-lock', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'App passcode' }, [
+    el('div', { class: 'passbox' }, [el('h2', { text: 'Enter passcode' }), a, err,
+      el('button', { class: 'btn', id: 'pass-unlock', text: 'Unlock', onclick: unlock }), fmsg, forgot])]);
+  document.body.append(passLockEl);
+  setTimeout(function () { try { a.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 80);
+}
+function passHideLock() { if (passLockEl) { passLockEl.remove(); passLockEl = null; } }
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'hidden') passHiddenAt = Date.now();
+  else if (passHiddenAt) { passHiddenAt = 0; passShowLock(); }
+});
+window.addEventListener('pageshow', function (e) { if (e.persisted) passShowLock(); });
+
+/* =====================================================================
+   v22: Table connect (player side). Only active when Settings > Table connect is on.
+   Sends a small session summary of one character to the DM device. Never full sheets or notes.
+   ===================================================================== */
+var tableConn = null, tableSheetId = null, tableStatus = '';
+function tableWanted() {
+  try { var o = JSON.parse(sessionStorage.getItem('cs-table-join') || 'null'); return o && o.code && o.id ? o : null; } catch (e) { return null; }
+}
+function tableRemember(o) { try { if (o) sessionStorage.setItem('cs-table-join', JSON.stringify(o)); else sessionStorage.removeItem('cs-table-join'); } catch (e) { /* ignore */ } }
+function loadTableLib() {
+  if (window.CSTable) return Promise.resolve();
+  return loadScript('table.js').then(function () {
+    if (window.CS_TABLE_MOCK || window.Peer) return;
+    return loadScript('vendor/peerjs.min.js');
+  });
+}
+function tableSummary(s) {
+  var d = s.data, out = { v: 1, id: s.id, type: s.type, name: sheetName(s) };
+  var hpMax = s.type === 'familiar' ? d.hp : d.hp_max;
+  out.hp = d.hp_current != null && d.hp_current !== '' ? String(d.hp_current) : (hpMax != null ? String(hpMax) : '');
+  out.hpMax = hpMax != null ? String(hpMax) : '';
+  out.hpTemp = d.hp_temp ? String(d.hp_temp) : '';
+  out.ac = d.ac != null ? String(d.ac) : '';
+  var conds = CONDITIONS.filter(function (c) { return d['cond_' + c[0]]; }).map(function (c) { return c[1]; });
+  var ex = num(d.cond_exhaustion) || 0; if (ex > 0) conds.push('Exhaustion ' + ex);
+  out.conditions = conds;
+  out.slots = [];
+  if (s.type === 'character') LEVELS.forEach(function (n) {
+    var t = num(d['slots_' + n + '_total']);
+    if (isFinite(t) && t > 0) out.slots.push({ l: n, used: Math.max(0, num(d['slots_' + n + '_expended']) || 0), max: t });
+  });
+  out.conc = String(d.conc_spell || '').trim();
+  if (typeof d.portrait === 'string' && /^data:image\//.test(d.portrait)) out.portrait = d.portrait;
+  return out;
+}
+var tableLastSent = '', tableTimer = null, tableBeat = 0;
+function tableSendSummary(force) {
+  if (!tableConn || !tableSheetId || tableStatus !== 'connected') return;
+  var s = loadOne(tableSheetId);
+  if (!s) { tableLeave(); return; }
+  var sum = tableSummary(s), js = JSON.stringify(sum);
+  if (!force && js === tableLastSent) return;
+  tableLastSent = js;
+  tableConn.send({ type: 'summary', s: sum });
+}
+function tableStartWatch() {
+  clearInterval(tableTimer);
+  tableTimer = setInterval(function () { tableBeat++; if (tableBeat % 5 === 0) tableLastSent = ''; tableSendSummary(false); tablePaintIndicators(); }, 1000);
+}
+function tableJoin(sheetId, code) {
+  code = window.CSTable.codeFromText(code);
+  if (code.length < 4) { toast('Enter the join code from the DM.'); return; }
+  if (tableConn) tableLeave(true);
+  tableSheetId = sheetId; tableLastSent = '';
+  tableRemember({ code: code, id: sheetId });
+  tableConn = window.CSTable.join(code, {
+    onStatus: function (st) { tableStatus = st; tablePaintIndicators(); },
+    onConnected: function () { tableLastSent = ''; tableSendSummary(true); toast('Joined the table'); },
+    onKicked: function () { tableConn = null; tableSheetId = null; tableRemember(null); tableStatus = ''; toast('The DM ended your connection.'); route(); }
+  });
+  tableStartWatch();
+  tablePaintIndicators();
+}
+function tableLeave(silent) {
+  if (tableConn) { try { tableConn.close(); } catch (e) { /* ignore */ } }
+  tableConn = null; tableSheetId = null; tableStatus = ''; tableLastSent = '';
+  clearInterval(tableTimer);
+  tableRemember(null);
+  if (!silent) toast('Left the table');
+  tablePaintIndicators();
+}
+function tableStatusText() {
+  return tableStatus === 'connected' ? 'Connected to the table' : tableStatus === 'notfound' ? 'No table with that code yet, retrying\u2026' : tableStatus === 'reconnecting' ? 'Reconnecting\u2026' : 'Connecting\u2026';
+}
+function tablePaintIndicators() {
+  document.querySelectorAll('.tableind').forEach(function (n) {
+    var id = n.getAttribute('data-id');
+    var mine = tableConn && id === tableSheetId;
+    n.hidden = !mine;
+    if (mine) { n.className = 'tableind ' + (tableStatus === 'connected' ? 'ok' : 'wait'); n.querySelector('.tabletxt').textContent = tableStatusText(); }
+  });
+  document.querySelectorAll('.tablejoin').forEach(function (b) {
+    var id = b.getAttribute('data-id');
+    b.hidden = !!(tableConn && id === tableSheetId);
+  });
+  document.querySelectorAll('.tableleave').forEach(function (b) { b.hidden = !(tableConn && b.getAttribute('data-id') === tableSheetId); });
+}
+function tableIndicator(id) {
+  return el('div', { class: 'tableind', 'data-id': id, hidden: true, role: 'status' }, [el('span', { class: 'tabledot', 'aria-hidden': 'true' }), el('span', { class: 'tabletxt' })]);
+}
+function tableJoinDialog(sheetId) {
+  var s = loadOne(sheetId); if (!s) return;
+  var inp = el('input', { type: 'text', id: 'join-code', 'aria-label': 'Join code', placeholder: 'Join code', autocapitalize: 'characters', autocomplete: 'off', maxlength: '60', class: 'joincode' });
+  var scanBox = el('div', { class: 'scanbox', id: 'join-scan', hidden: true });
+  var stream = null, raf = 0;
+  function stopScan() { cancelAnimationFrame(raf); if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; } scanBox.hidden = true; }
+  function doJoin(code) { stopScan(); closeModal(); loadTableLib().then(function () { tableJoin(sheetId, code); route(); }, function () { toast('Could not load table connect. Check your connection once.', 4000); }); }
+  var kids = [el('p', { class: 'mmsg', text: 'Join as ' + sheetName(s) + '. Enter the code shown on the DM screen, or scan its QR code.' }), inp,
+    el('button', { class: 'btn', id: 'join-go', text: 'Join', onclick: function () { doJoin(inp.value); } })];
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.BarcodeDetector) {
+    kids.push(el('button', { class: 'btn alt', id: 'join-scan-btn', text: 'Scan QR code', onclick: function () {
+      scanBox.hidden = false;
+      var video = el('video', { playsinline: true, muted: true, autoplay: true });
+      scanBox.replaceChildren(video);
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(function (st) {
+        stream = st; video.srcObject = st; video.play().catch(function () {});
+        var det = new window.BarcodeDetector({ formats: ['qr_code'] });
+        (function tick() {
+          if (!stream) return;
+          det.detect(video).then(function (codes) {
+            if (codes && codes.length) { inp.value = window.CSTable.codeFromText(codes[0].rawValue); doJoin(inp.value); return; }
+            raf = requestAnimationFrame(tick);
+          }, function () { raf = requestAnimationFrame(tick); });
+        })();
+      }, function () { scanBox.replaceChildren(el('p', { class: 'pnote', text: 'Camera not available. Type the code instead, or scan the QR with your phone camera.' })); });
+    } }));
+  } else {
+    kids.push(el('p', { class: 'phint', text: 'You can also scan the DM\u2019s QR code with your phone camera; it opens this app with the code filled in.' }));
+  }
+  kids.push(scanBox, el('button', { class: 'btn alt', id: 'join-cancel', text: 'Cancel', onclick: function () { stopScan(); closeModal(); } }));
+  openModal('Join table', kids);
+}
+function tableCardControls(s) {
+  if (!ST.table) return null;
+  return el('div', { class: 'tablerow', 'data-id': s.id }, [
+    el('button', { type: 'button', class: 'btn alt small tablejoin', 'data-id': s.id, text: 'Join table', onclick: function () { tableJoinDialog(s.id); } }),
+    tableIndicator(s.id),
+    el('button', { type: 'button', class: 'btn alt small tableleave', 'data-id': s.id, text: 'Leave table', onclick: function () { tableLeave(); } })]);
+}
+function tableResume() {
+  if (!ST.table || tableConn) return;
+  var w = tableWanted(); if (!w || !loadOne(w.id)) return;
+  loadTableLib().then(function () { if (!tableConn) tableJoin(w.id, w.code); }, function () { /* offline */ });
+}
+function tableHandleJoinLink() {
+  var m = /^#\/join\/([A-Za-z0-9]{4,8})$/.exec(location.hash);
+  if (!m) return false;
+  history.replaceState(null, '', location.pathname + location.search + '#/');
+  if (!ST.table) { toast('Turn on Settings \u203a Table connect to join a table.', 4500); return false; }
+  var code = m[1].toUpperCase();
+  setTimeout(function () {
+    var sheets = loadAll();
+    if (!sheets.length) { toast('Create a character first, then join.'); return; }
+    var sel = el('select', { id: 'join-who', 'aria-label': 'Join as' });
+    sheets.forEach(function (s) { sel.append(el('option', { value: s.id, text: sheetName(s) })); });
+    openModal('Join table ' + code, [el('p', { class: 'mmsg', text: 'Which character is joining?' }), sel,
+      el('button', { class: 'btn', id: 'join-who-go', text: 'Join', onclick: function () { var id = sel.value; closeModal(); loadTableLib().then(function () { tableJoin(id, code); route(); }); } }),
+      el('button', { class: 'btn alt', text: 'Cancel', onclick: closeModal })]);
+  }, 0);
+  return false;
+}
+function dmLinkRow() {
+  if (!ST.dm) return null;
+  return el('a', { class: 'btn alt buildbtn dmlink', id: 'dm-tools-link', href: 'dm.html', text: '\uD83C\uDFB2 DM tools' });
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('pageshow', function (e) { if (e.persisted) route(); });
@@ -3549,6 +3813,7 @@ requestPersist();
 applyTheme();
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) { /* old Safari */ }
 route();
+passShowLock();
 
 if ('serviceWorker' in navigator) {
   // When a new version of the app takes over, reload once so the new files are used.

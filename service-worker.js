@@ -20,7 +20,11 @@ const FILES = [
   'assets/srd-spells.json',
   'assets/phb-spells.json',
   'assets/srd-rules.json',
-  'vendor/qrcode.js'
+  'vendor/qrcode.js',
+  'dm.html',
+  'dm.js',
+  'table.js',
+  'vendor/peerjs.min.js',
 ];
 
 self.addEventListener('install', (e) => {
