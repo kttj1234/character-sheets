@@ -516,3 +516,16 @@ html.gate-locked body>*:not(#gate){visibility:hidden!important}
 .gatetitle{font-family:var(--serif);font-size:28px;margin:0}
 .gatein{text-align:center;font-size:20px;letter-spacing:.15em}
 .gateerr{color:var(--err);margin:0}
+
+/* v25: remove, reset, disconnected, screens */
+.dmcardfoot{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px}
+.dmcard.dc,.dmscreen.dc{opacity:.55;filter:grayscale(1)}
+.dcbadge{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--muted);margin-right:auto}
+.dmbtnrow{display:flex;gap:8px;margin-top:8px}
+.dmbtnrow .btn{flex:1}
+.dmscreens h2{font-size:19px;margin-bottom:6px}
+.dmscreen{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.dmscreenname{flex:1}
+.dmoverlay{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.dmoverlaybox{width:100%;max-width:380px;display:flex;flex-direction:column;gap:10px;margin:0}
+.dmoverlaybox h2{font-size:22px}

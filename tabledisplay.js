@@ -72,6 +72,12 @@
     var n = document.getElementById('td-status'); if (!n) return;
     n.textContent = statusText(); n.className = 'tableind tdstatus ' + (status === 'connected' ? 'ok' : 'wait');
   }
+  setInterval(function () { if (conn && status === 'connected') { try { conn.send({ type: 'ping' }); } catch (e) { /* ignore */ } } }, 5000);
+  function viewerId() {
+    var v = ''; try { v = sessionStorage.getItem('cs-table-display-id') || ''; } catch (e) { /* ignore */ }
+    if (!v) { v = 'v' + Math.random().toString(36).slice(2, 10); try { sessionStorage.setItem('cs-table-display-id', v); } catch (e) { /* ignore */ } }
+    return v;
+  }
   function keepAwake() {
     if (!navigator.wakeLock) return;
     navigator.wakeLock.request('screen').then(function (w) { wake = w; }, function () { /* not allowed */ });
@@ -84,9 +90,10 @@
     code = c; save(c); state = null; img = '';
     conn = window.CSTable.join(code, {
       onStatus: function (s) { status = s; paintStatus(); if (s !== 'connected') draw(); },
-      onConnected: function () { conn.send({ type: 'viewer' }); conn.send({ type: 'mapneed' }); paintStatus(); },
+      onConnected: function () { conn.send({ type: 'viewer', vid: viewerId() }); conn.send({ type: 'mapneed' }); paintStatus(); },
       onData: onData,
-      onKicked: function () { conn = null; save(''); status = ''; render(); }
+      onKicked: function () { conn = null; save(''); status = ''; render(); },
+      onRemoved: function (d) { conn = null; save(''); status = ''; state = null; render(); }
     });
     render(); keepAwake();
   }

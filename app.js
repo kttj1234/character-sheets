@@ -3600,7 +3600,8 @@ function tableSendSummary(force) {
 }
 function tableStartWatch() {
   clearInterval(tableTimer);
-  tableTimer = setInterval(function () { tableBeat++; if (tableBeat % 5 === 0) tableLastSent = ''; tableSendSummary(false); tablePaintIndicators(); }, 1000);
+  tableTimer = setInterval(function () { tableBeat++; if (tableBeat % 5 === 0) tableLastSent = ''; tableSendSummary(false); tablePaintIndicators();
+    if (tableConn && tableStatus === 'connected' && tableBeat % 5 === 2) { try { tableConn.send({ type: 'ping' }); } catch (e) { /* ignore */ } } }, 1000);
 }
 function tableJoin(sheetId, code) {
   code = window.CSTable.codeFromText(code);
@@ -3612,7 +3613,11 @@ function tableJoin(sheetId, code) {
     onStatus: function (st) { tableStatus = st; tablePaintIndicators(); },
     onConnected: function () { tableLastSent = ''; tableSendSummary(true); if (ST.map && tableConn) tableConn.send({ type: 'mapneed' }); toast('Joined the table'); },
     onData: function (d) { pmOnData(d); },
-    onKicked: function () { tableConn = null; tableSheetId = null; tableRemember(null); tableStatus = ''; pmReset(); toast('The DM ended your connection.'); route(); }
+    onKicked: function () { tableConn = null; tableSheetId = null; tableRemember(null); tableStatus = ''; pmReset(); toast('The DM ended your connection.'); route(); },
+    onRemoved: function (d) {   // v25: removed or table reset by the DM; not a ban, can rejoin with the code
+      tableConn = null; tableSheetId = null; tableRemember(null); tableStatus = ''; clearInterval(tableTimer); pmReset();
+      toast(d && d.type === 'reset' ? 'The DM reset the table. You can join again with the code.' : 'The DM removed you from the table', 4500); route();
+    }
   });
   tableStartWatch();
   tablePaintIndicators();

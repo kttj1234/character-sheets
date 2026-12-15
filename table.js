@@ -33,6 +33,7 @@
       else if (m.kind === 'data' && hostData[m.to]) hostData[m.to](m.from, m.data);   // mock: player still sending after the DM page reloaded
       else if (m.kind === 'close' && conns[m.to + '|' + m.from]) conns[m.to + '|' + m.from].close();
       else if (m.kind === 'hostgone') Object.keys(conns).forEach(function (k) { if (k.split('|')[1] === m.from) conns[k].close(); });
+      else if (m.kind === 'byebye' && hostData[m.to]) hostData[m.to](m.from, { type: 'leave' });   // v25: tab closed
     }
     bc.addEventListener('message', function (e) { onMsg(e.data); });
     // (listeners for welcome are attached below)
@@ -54,12 +55,15 @@
       h.peers[id] = p;
       return p;
     }
-    function drop(id) { if (h.peers[id]) { delete h.peers[id]; if (opts.onLeave) opts.onLeave(id); if (opts.onChange) opts.onChange(h.peers); } }
+    function drop(id) { if (h.peers[id]) { var gone = h.peers[id]; delete h.peers[id]; if (opts.onLeave) opts.onLeave(id, gone); if (opts.onChange) opts.onChange(h.peers); } }
+    // v25: a closed link does not remove the player at once; the DM page marks it disconnected and decides later
+    function lost(id) { var p = h.peers[id]; if (!p) return; p.linkDown = true; if (opts.onChange) opts.onChange(h.peers); }
+    h.drop = drop;
     function onData(id, d) {
       var p = h.peers[id];
       if (!p && h.mockAdopt && d && (d.type === 'summary' || d.type === 'hello' || d.type === 'viewer')) {
         p = addConn(id, function (x) { mock().post({ kind: 'data', to: id, from: h.code, data: x }); }, function () { mock().post({ kind: 'close', to: id, from: h.code }); });
-        mock().conns[h.code + '|' + id] = { data: function (x) { onData(id, x); }, close: function () { drop(id); } };
+        mock().conns[h.code + '|' + id] = { data: function (x) { onData(id, x); }, close: function () { lost(id); } };
       }
       if (!p || !d || typeof d !== 'object') return;
       if (d.type === 'leave') { drop(id); return; }
@@ -77,7 +81,8 @@
         var key = h.code + '|' + from;
         var p = addConn(from, function (d) { net.post({ kind: 'data', to: from, from: h.code, data: d }); },
           function () { net.post({ kind: 'close', to: from, from: h.code }); });
-        net.conns[key] = { data: function (d) { onData(from, d); }, close: function () { drop(from); } };
+        if (h.peers[from]) h.peers[from].linkDown = false;
+        net.conns[key] = { data: function (d) { onData(from, d); }, close: function () { lost(from); } };
         net.post({ kind: 'welcome', to: from, from: h.code });
         if (opts.onJoin) opts.onJoin(from);
       };
@@ -99,8 +104,8 @@
           if (opts.onJoin) opts.onJoin(conn.peer);
         });
         conn.on('data', function (d) { onData(conn.peer, d); });
-        conn.on('close', function () { drop(conn.peer); });
-        conn.on('error', function () { drop(conn.peer); });
+        conn.on('close', function () { lost(conn.peer); });
+        conn.on('error', function () { lost(conn.peer); });
       });
       peer.on('disconnected', function () {
         if (h.closed) return;
@@ -141,6 +146,10 @@
       if (window.CS_TABLE_MOCK) { if (c.status === 'connected') mock().post({ kind: 'data', to: code, from: myId, data: d }); return; }
       if (conn && conn.open) { try { conn.send(d); } catch (e) { /* ignore */ } }
     };
+    c.bye = function () {   // v25: tell the DM this page is closing (send + explicit close notice)
+      try { c.send({ type: 'leave' }); } catch (e) { /* ignore */ }
+      if (window.CS_TABLE_MOCK) mock().post({ kind: 'byebye', to: code, from: myId });
+    };
     c.close = function (silent) {
       if (!silent) { try { c.send({ type: 'leave' }); } catch (e) { /* ignore */ } }
       c.closed = true; clearTimeout(retry);
@@ -154,7 +163,7 @@
       if (window.CS_TABLE_MOCK) {
         var net = mock();
         net.conns[myId + '|' + code] = {
-          data: function (d) { if (d && d.type === 'kicked') { c.close(true); if (opts.onKicked) opts.onKicked(); } else if (opts.onData) { try { opts.onData(d); } catch (e) { /* ignore */ } } },
+          data: function (d) { if (d && (d.type === 'kicked' || d.type === 'removed' || d.type === 'reset')) { c.close(true); if (d.type !== 'kicked' && opts.onRemoved) opts.onRemoved(d); else if (opts.onKicked) opts.onKicked(); } else if (opts.onData) { try { opts.onData(d); } catch (e) { /* ignore */ } } },
           close: function () { if (!c.closed) scheduleRetry(); }
         };
         setStatus('connecting');
@@ -180,7 +189,7 @@
       conn = peer.connect(PREFIX + code, { reliable: true });
       var opened = false;
       conn.on('open', function () { opened = true; setStatus('connected'); if (opts.onConnected) opts.onConnected(); });
-      conn.on('data', function (d) { if (d && d.type === 'kicked') { c.close(true); if (opts.onKicked) opts.onKicked(); } else if (opts.onData) { try { opts.onData(d); } catch (e) { /* ignore */ } } });
+      conn.on('data', function (d) { if (d && (d.type === 'kicked' || d.type === 'removed' || d.type === 'reset')) { c.close(true); if (d.type !== 'kicked' && opts.onRemoved) opts.onRemoved(d); else if (opts.onKicked) opts.onKicked(); } else if (opts.onData) { try { opts.onData(d); } catch (e) { /* ignore */ } } });
       conn.on('close', function () { if (!c.closed) scheduleRetry(); });
       conn.on('error', function () { if (!c.closed) scheduleRetry(); });
       setTimeout(function () { if (!c.closed && !opened) scheduleRetry(); }, 12000);
