@@ -551,7 +551,6 @@
 
   /* screens list */
   function renderScreens() {
-    if (MAP_ON && TBL) renderNow();
     var box = document.getElementById('dm-screens'); if (!box || !session) return;
     var ids = Object.keys(session.peers).filter(function (id) { return isViewer(session.peers[id]); });
     var wrap = document.getElementById('dm-screens-card'); if (wrap) wrap.hidden = false;
@@ -600,7 +599,7 @@
   function clearSavedMapState(keepImg) {
     if (!MAP_ON || !M) return Promise.resolve();
     TBL.tables.forEach(function (TB) { clearOneTable(TB, keepImg); });
-    TBL.where = {}; TBL.spots = {}; TBL.screens = {}; TBL.show = 0; TBL.sel = 0; M = TBL.tables[0];
+    TBL.where = {}; TBL.spots = {}; TBL.screens = {}; TBL.sel = 0; M = TBL.tables[0];
     monsterN = 0;
     clearTimeout(saveT);
     return window.CSMap.save(MKEY, bundle());
@@ -655,13 +654,12 @@
       if (m.where && typeof m.where === 'object') b.where = m.where;
       if (m.spots && typeof m.spots === 'object') b.spots = m.spots;
       if (m.screens && typeof m.screens === 'object') b.screens = m.screens;
-      if (m.show >= 0 && m.show < 4) b.show = m.show;   // v29: table the displays show by default
     }
     return b;
   }
   function bundle() {
     // tables[0] (Main) is also mirrored at the top level
-    var o = { v: 2, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens, show: showDefault() };
+    var o = { v: 2, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens };
     var main = TBL.tables[0];
     ['img', 'imgId', 'w', 'h', 'grid', 'cols', 'allowMove', 'tokens', 'fogOn', 'fog'].forEach(function (k) { o[k] = main[k]; });
     return o;
@@ -675,8 +673,7 @@
     if (isViewer(p)) {
       var k = screenKey(p, pid), i = TBL.screens[k];
       if (i === undefined && p.vid) i = TBL.screens['p:' + pid];
-      if (i === undefined) return showDefault();   // v29: a display with no pick of its own shows the "Currently displaying" table
-      return okIdx(i);
+      return i === undefined ? 0 : okIdx(i);
     }
     return tableOfSheet(sheetOf(p));
   }
@@ -730,10 +727,9 @@
     var s = el('select', { class: 'dmtpick screenpick', 'data-peer': pid, 'aria-label': 'Table shown on table display ' + (i + 1) }, tableOptions(cur));
     s.addEventListener('change', function () {
       var k = screenKey(p, pid), to = okIdx(s.value);
-      TBL.screens[k] = to;   // v29: stored even for table 0, because the default may be another table
+      if (to === 0) delete TBL.screens[k]; else TBL.screens[k] = to;
       if (p.vid) delete TBL.screens['p:' + pid];
       p.mapImg = null;
-      agreeShow();
       saveMap(); sendMapTo(pid); renderScreens();
     });
     return el('label', { class: 'dmtpickwrap' }, [el('span', { class: 'dmtpicklbl', text: 'Shows' }), s]);
@@ -761,59 +757,8 @@
       TBL.tables[TBL.sel].name = v; inp.value = v;
       saveMap(); renderMapTab(); renderParty(); renderScreens(); broadcastMap();
     });
-    return el('div', { class: 'pcard tblswitch', id: 'tbl-switch' }, [nowDisplaying(), tabs,
+    return el('div', { class: 'pcard tblswitch', id: 'tbl-switch' }, [tabs,
       el('div', { class: 'maprow tblnamerow' }, [el('label', { class: 'maplbl', for: 'tbl-name', text: 'Table name' }), inp])]);
-  }
-
-  /* =====================================================================
-     v29: "Currently displaying" toggles above the table tabs. One tap switches every table display
-     (each connected table.html display and the in-tab "Open table display here" view) to that table.
-     The table tabs below only choose which table the DM edits. */
-  function showDefault() { return TBL && TBL.show !== undefined ? okIdx(TBL.show) : 0; }
-  function viewerIds() { return session ? Object.keys(session.peers).filter(function (id) { return isViewer(session.peers[id]); }) : []; }
-  function shownSet() {   // tables that some display shows right now; with no display, the saved default
-    var set = {}, ids = viewerIds();
-    ids.forEach(function (pid) { set[tableForPeer(session.peers[pid], pid)] = true; });
-    if (ldIdx != null) set[okIdx(ldIdx)] = true;
-    if (!ids.length && ldIdx == null) set[showDefault()] = true;
-    return set;
-  }
-  function agreeShow() {   // if every display shows the same table, that becomes the default for displays that join later
-    var ks = Object.keys(shownSet());
-    if (ks.length === 1) TBL.show = okIdx(ks[0]);
-  }
-  function setAllDisplays(i) {
-    if (!TBL) return;
-    i = okIdx(i);
-    TBL.show = i;
-    viewerIds().forEach(function (pid) {
-      var p = session.peers[pid];
-      TBL.screens[screenKey(p, pid)] = i;
-      if (p.vid) delete TBL.screens['p:' + pid];
-      p.mapImg = null; sendMapTo(pid);
-    });
-    if (ldIdx != null) ldIdx = i;
-    saveMap(); renderScreens(); renderNow(); drawLocalDisplay();
-    toast('Displays now show "' + tableName(i) + '"');
-  }
-  function nowDisplaying() {
-    var set = shownSet(), mixed = Object.keys(set).length > 1;
-    var grid = el('div', { class: 'nowgrid', id: 'now-grid', role: 'group', 'aria-label': 'Currently displaying' }, [0, 1, 2, 3].map(function (i) {
-      var on = !!set[i];
-      return el('button', { type: 'button', class: 'nowtog' + (on ? ' on' : '') + (on && mixed ? ' mixed' : ''), id: 'now-tog-' + i, 'aria-pressed': on ? 'true' : 'false',
-        'aria-label': 'Show ' + tableName(i) + ' on the displays', title: 'Show ' + tableName(i) + ' on the displays',
-        onclick: function () { setAllDisplays(i); } }, [
-        el('span', { class: 'nowic', 'aria-hidden': 'true', text: '\ud83d\udcfa' }),
-        el('span', { class: 'nowtxt', text: on ? (mixed ? 'Shown' : 'On screen') : 'Show' })]);
-    }));
-    return el('div', { class: 'nowdisp', id: 'now-disp' }, [
-      el('div', { class: 'nowlbl', id: 'now-lbl' }, [el('span', { text: 'Currently displaying' }),
-        mixed ? el('span', { class: 'nowmixed', id: 'now-mixed', text: ' \u00b7 displays differ' }) : null]),
-      grid]);
-  }
-  function renderNow() {
-    var old = document.getElementById('now-disp'); if (!old || !TBL) return;
-    old.replaceWith(nowDisplaying());
   }
   function clearDialog() {
     if (!M) return;
@@ -847,15 +792,13 @@
   var ldIdx = null, ldCanvas = null, ldStage = null;
   function openLocalDisplay() {
     if (!TBL) return;
-    ldIdx = showDefault();
+    ldIdx = TBL.sel;
     renderLocalDisplay();
-    renderNow();
   }
   function closeLocalDisplay() {
     ldIdx = null; ldCanvas = null; ldStage = null;
     var o = document.getElementById('dm-local-display'); if (o) o.remove();
     document.body.classList.remove('ldopen');
-    if (MAP_ON && TBL) renderNow();
   }
   function renderLocalDisplay() {
     var old = document.getElementById('dm-local-display'); if (old) old.remove();
@@ -863,7 +806,7 @@
     ldCanvas = el('canvas', { id: 'ld-canvas', 'aria-label': 'Table display' });
     ldStage = el('div', { class: 'tdstage ldstage', id: 'ld-stage' }, [ldCanvas, el('span', { class: 'tdtname', id: 'ld-table' })]);
     var pick = el('select', { id: 'ld-pick', class: 'ldpick', 'aria-label': 'Table shown on this display' }, tableOptions(ldIdx));
-    pick.addEventListener('change', function () { ldIdx = okIdx(pick.value); agreeShow(); saveMap(); drawLocalDisplay(); renderNow(); });
+    pick.addEventListener('change', function () { ldIdx = okIdx(pick.value); drawLocalDisplay(); });
     var o = el('div', { class: 'ldoverlay', id: 'dm-local-display', role: 'dialog', 'aria-label': 'Table display' }, [
       ldStage,
       el('div', { class: 'tdbar ldbar', id: 'ld-bar' }, [
