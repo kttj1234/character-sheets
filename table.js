@@ -57,7 +57,7 @@
     function drop(id) { if (h.peers[id]) { delete h.peers[id]; if (opts.onLeave) opts.onLeave(id); if (opts.onChange) opts.onChange(h.peers); } }
     function onData(id, d) {
       var p = h.peers[id];
-      if (!p && h.mockAdopt && d && (d.type === 'summary' || d.type === 'hello')) {
+      if (!p && h.mockAdopt && d && (d.type === 'summary' || d.type === 'hello' || d.type === 'viewer')) {
         p = addConn(id, function (x) { mock().post({ kind: 'data', to: id, from: h.code, data: x }); }, function () { mock().post({ kind: 'close', to: id, from: h.code }); });
         mock().conns[h.code + '|' + id] = { data: function (x) { onData(id, x); }, close: function () { drop(id); } };
       }
@@ -66,6 +66,8 @@
       if ((d.type === 'summary' || d.type === 'hello') && d.s && typeof d.s === 'object') {
         p.summary = d.s; if (opts.onChange) opts.onChange(h.peers);
       }
+      if (d.type === 'viewer') { p.role = 'viewer'; if (opts.onChange) opts.onChange(h.peers); }
+      if (opts.onMessage) { try { opts.onMessage(id, d, p); } catch (e) { /* ignore */ } }   // v23: map messages
     }
     if (window.CS_TABLE_MOCK) {
       var net = mock();
@@ -81,6 +83,7 @@
       };
       setStatus('ready'); if (opts.onReady) opts.onReady(h.code);
       window.addEventListener('pagehide', function () { if (!h.closed) net.post({ kind: 'hostgone', from: h.code }); });
+      h.send = function (id, d) { var p = h.peers[id]; if (p) { try { p.send(d); } catch (e) { /* ignore */ } } };
       h.close = function () { h.closed = true; net.post({ kind: 'hostgone', from: h.code }); delete net.hosts[h.code]; };
       return h;
     }
@@ -116,6 +119,7 @@
       peer.on('close', function () { if (!h.closed) setStatus('closed'); });
     }
     h.close = function () { h.closed = true; try { if (peer) peer.destroy(); } catch (e) { /* ignore */ } };
+    h.send = function (id, d) { var p = h.peers[id]; if (p) { try { p.send(d); } catch (e) { /* ignore */ } } };
     h.kick = function (id) { var p = h.peers[id]; if (p) { try { p.send({ type: 'kicked' }); p.close(); } catch (e) { /* ignore */ } drop(id); } };
     start();
     return h;
@@ -150,7 +154,7 @@
       if (window.CS_TABLE_MOCK) {
         var net = mock();
         net.conns[myId + '|' + code] = {
-          data: function (d) { if (d && d.type === 'kicked') { c.close(true); if (opts.onKicked) opts.onKicked(); } },
+          data: function (d) { if (d && d.type === 'kicked') { c.close(true); if (opts.onKicked) opts.onKicked(); } else if (opts.onData) { try { opts.onData(d); } catch (e) { /* ignore */ } } },
           close: function () { if (!c.closed) scheduleRetry(); }
         };
         setStatus('connecting');
@@ -176,7 +180,7 @@
       conn = peer.connect(PREFIX + code, { reliable: true });
       var opened = false;
       conn.on('open', function () { opened = true; setStatus('connected'); if (opts.onConnected) opts.onConnected(); });
-      conn.on('data', function (d) { if (d && d.type === 'kicked') { c.close(true); if (opts.onKicked) opts.onKicked(); } });
+      conn.on('data', function (d) { if (d && d.type === 'kicked') { c.close(true); if (opts.onKicked) opts.onKicked(); } else if (opts.onData) { try { opts.onData(d); } catch (e) { /* ignore */ } } });
       conn.on('close', function () { if (!c.closed) scheduleRetry(); });
       conn.on('error', function () { if (!c.closed) scheduleRetry(); });
       setTimeout(function () { if (!c.closed && !opened) scheduleRetry(); }, 12000);

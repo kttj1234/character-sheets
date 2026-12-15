@@ -25,6 +25,9 @@ const FILES = [
   'dm.js',
   'table.js',
   'vendor/peerjs.min.js',
+  'map.js',
+  'table.html',
+  'tabledisplay.js',
 ];
 
 self.addEventListener('install', (e) => {

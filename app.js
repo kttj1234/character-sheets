@@ -1023,7 +1023,7 @@ function getSettings() {
 var SCENE_IDS = ['tavern', 'forest', 'dungeon', 'storm', 'campfire', 'ocean', 'market', 'battle'];
 function normSettings(s) {
   s = s || {};
-  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
+  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false };
 }
@@ -1577,6 +1577,7 @@ function openSettings() {
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
     passSettingsBlock(),
     sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'),
+    sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'),
     sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'),
     hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' }),
     
@@ -3709,8 +3710,9 @@ function tableJoin(sheetId, code) {
   tableRemember({ code: code, id: sheetId });
   tableConn = window.CSTable.join(code, {
     onStatus: function (st) { tableStatus = st; tablePaintIndicators(); },
-    onConnected: function () { tableLastSent = ''; tableSendSummary(true); toast('Joined the table'); },
-    onKicked: function () { tableConn = null; tableSheetId = null; tableRemember(null); tableStatus = ''; toast('The DM ended your connection.'); route(); }
+    onConnected: function () { tableLastSent = ''; tableSendSummary(true); if (ST.map && tableConn) tableConn.send({ type: 'mapneed' }); toast('Joined the table'); },
+    onData: function (d) { pmOnData(d); },
+    onKicked: function () { tableConn = null; tableSheetId = null; tableRemember(null); tableStatus = ''; pmReset(); toast('The DM ended your connection.'); route(); }
   });
   tableStartWatch();
   tablePaintIndicators();
@@ -3720,6 +3722,7 @@ function tableLeave(silent) {
   tableConn = null; tableSheetId = null; tableStatus = ''; tableLastSent = '';
   clearInterval(tableTimer);
   tableRemember(null);
+  pmReset();
   if (!silent) toast('Left the table');
   tablePaintIndicators();
 }
@@ -3738,6 +3741,9 @@ function tablePaintIndicators() {
     b.hidden = !!(tableConn && id === tableSheetId);
   });
   document.querySelectorAll('.tableleave').forEach(function (b) { b.hidden = !(tableConn && b.getAttribute('data-id') === tableSheetId); });
+  document.querySelectorAll('.tablemap').forEach(function (b) { b.hidden = !(ST.map && tableConn && b.getAttribute('data-id') === tableSheetId); });
+  if (pmOpen && !tableConn) pmClose();
+  var ps = document.getElementById('pm-status'); if (ps) { ps.textContent = tableStatusText(); ps.className = 'tableind pmstat ' + (tableStatus === 'connected' ? 'ok' : 'wait'); }
 }
 function tableIndicator(id) {
   return el('div', { class: 'tableind', 'data-id': id, hidden: true, role: 'status' }, [el('span', { class: 'tabledot', 'aria-hidden': 'true' }), el('span', { class: 'tabletxt' })]);
@@ -3779,6 +3785,7 @@ function tableCardControls(s) {
   return el('div', { class: 'tablerow', 'data-id': s.id }, [
     el('button', { type: 'button', class: 'btn alt small tablejoin', 'data-id': s.id, text: 'Join table', onclick: function () { tableJoinDialog(s.id); } }),
     tableIndicator(s.id),
+    ST.map ? el('button', { type: 'button', class: 'btn alt small tablemap', 'data-id': s.id, text: 'Map', hidden: true, onclick: pmShow }) : null,
     el('button', { type: 'button', class: 'btn alt small tableleave', 'data-id': s.id, text: 'Leave table', onclick: function () { tableLeave(); } })]);
 }
 function tableResume() {
@@ -3829,4 +3836,93 @@ if ('serviceWorker' in navigator) {
   });
 }
   window.__sheetsAudio = function () { return { AMB: AMB, AC: AC }; };
+/* =====================================================================
+   v23: player map view. Only when Settings > Table map is on and this character is joined.
+   Receives the map, tokens and the fog players may see from the DM. Can move only its own token,
+   and only while the DM allows it. Never changes the sheet. */
+var pmState = null, pmImg = '', pmImgId = '', pmRx = null, pmOpen = false, pmCanvas = null, pmBox = null, pmDrag = null, pmLibP = null;
+function pmWanted() { return ST.map && !!tableConn; }
+function pmLoad() {
+  if (window.CSMap) return Promise.resolve();
+  if (!pmLibP) pmLibP = loadScript('map.js');
+  return pmLibP;
+}
+function pmReset() { pmState = null; pmImg = ''; pmImgId = ''; pmRx = null; if (pmOpen) pmClose(); }
+function pmOnData(d) {
+  if (!ST.map || !d || typeof d !== 'object' || (d.type !== 'mapimg' && d.type !== 'mapstate')) return;
+  pmLoad().then(function () {
+    if (d.type === 'mapimg') {
+      if (d.n === 0) { pmImg = ''; pmImgId = ''; }
+      else { if (!pmRx) pmRx = new window.CSMap.ImageRx(); var got = pmRx.add(d); if (got) { pmImg = got.img; pmImgId = got.id; } }
+    } else pmState = d;
+    tablePaintIndicators();
+    if (pmOpen) pmDraw();
+  }, function () { /* offline */ });
+}
+function pmTokens() {
+  return (pmState && pmState.tokens || []).map(function (t) { var c = {}; Object.keys(t).forEach(function (k) { c[k] = t[k]; }); c.mine = !!(pmState.me && t.kind === 'pc' && t.sheetId === pmState.me); return c; });
+}
+function pmDraw() {
+  if (!pmOpen || !pmCanvas || !window.CSMap) return;
+  var msg = document.getElementById('pm-msg'), hint = document.getElementById('pm-hint');
+  if (!pmState) {
+    if (msg) { msg.hidden = false; msg.textContent = tableStatus === 'connected' ? 'Waiting for the DM to share a map\u2026' : tableStatusText(); }
+    pmCanvas.hidden = true; if (hint) hint.textContent = '';
+    return;
+  }
+  if (msg) msg.hidden = true;
+  pmCanvas.hidden = false;
+  window.CSMap.fitCanvas(pmCanvas, pmBox, pmState.w, pmState.h);
+  window.CSMap.draw(pmCanvas, { img: pmImg, grid: pmState.grid, cols: pmState.cols, fog: pmState.fogOn ? pmState.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw });
+  pmCanvas.setAttribute('data-map', JSON.stringify({ img: pmImg.length, imgId: pmState.imgId, grid: !!pmState.grid, fogOn: !!pmState.fogOn, allowMove: !!pmState.allowMove, me: pmState.me, tokens: pmState.tokens }));
+  if (hint) hint.textContent = pmState.allowMove ? 'Drag your token (gold ring) to move it.' : 'The DM moves the tokens.';
+}
+function pmMine() { return pmTokens().filter(function (t) { return t.mine; })[0]; }
+function pmDown(e) {
+  if (!pmState || !pmState.allowMove) return;
+  var me = pmMine(); if (!me) return;
+  var p = window.CSMap.pos(pmCanvas, e);
+  var rad = 1.2 / Math.max(2, pmState.cols || 20);
+  if (Math.hypot(me.x - p.x, me.y - p.y) > rad) return;
+  e.preventDefault(); pmDrag = me.id;
+  try { pmCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+}
+function pmMove(e) {
+  if (!pmDrag || !pmState) return;
+  e.preventDefault();
+  var p = window.CSMap.pos(pmCanvas, e);
+  (pmState.tokens || []).forEach(function (t) { if (t.id === pmDrag) { t.x = p.x; t.y = p.y; } });
+  pmDraw();
+}
+function pmUp() {
+  if (!pmDrag || !pmState) { pmDrag = null; return; }
+  var t = (pmState.tokens || []).filter(function (q) { return q.id === pmDrag; })[0];
+  pmDrag = null;
+  if (t && tableConn && tableStatus === 'connected') tableConn.send({ type: 'tokenmove', x: t.x, y: t.y });
+}
+function pmClose() {
+  pmOpen = false; pmCanvas = null; pmBox = null; pmDrag = null;
+  var o = document.getElementById('pmap'); if (o) o.remove();
+  document.body.classList.remove('pmapopen');
+}
+function pmShow() {
+  if (!pmWanted()) return;
+  pmLoad().then(function () {
+    pmClose();
+    pmOpen = true;
+    pmCanvas = el('canvas', { id: 'pm-canvas', 'aria-label': 'Table map' });
+    pmBox = el('div', { class: 'pmbox', id: 'pm-box' }, [pmCanvas, el('p', { class: 'tdmsg', id: 'pm-msg' })]);
+    pmCanvas.addEventListener('pointerdown', pmDown); pmCanvas.addEventListener('pointermove', pmMove);
+    pmCanvas.addEventListener('pointerup', pmUp); pmCanvas.addEventListener('pointercancel', pmUp);
+    var o = el('div', { class: 'pmap', id: 'pmap', role: 'dialog', 'aria-label': 'Table map' }, [
+      el('div', { class: 'bar pmbar' }, [el('button', { type: 'button', class: 'back', id: 'pm-close', text: '\u2039 Back', onclick: pmClose }), el('h1', { text: 'Table map' }),
+        el('span', { class: 'tableind pmstat ' + (tableStatus === 'connected' ? 'ok' : 'wait'), id: 'pm-status', text: tableStatusText() })]),
+      pmBox,
+      el('p', { class: 'phint pmhint', id: 'pm-hint' })]);
+    document.body.append(o); document.body.classList.add('pmapopen');
+    if (tableConn && tableStatus === 'connected') tableConn.send({ type: 'mapneed' });
+    pmDraw();
+  }, function () { toast('Could not load the map. Connect to the internet once.'); });
+}
+window.addEventListener('resize', function () { if (pmOpen) pmDraw(); });
 })();
