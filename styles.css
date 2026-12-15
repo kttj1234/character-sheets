@@ -562,3 +562,17 @@ body.ldopen{overflow:hidden}
 .ldbar{opacity:1;gap:8px;padding-top:calc(6px + env(safe-area-inset-top))}
 .ldbar .ldlbl{font-size:13px}
 .ldpick{min-height:36px;border:1.5px solid #f0e6d0;border-radius:8px;background:rgba(20,16,12,.8);color:#f0e6d0;font:inherit;font-size:14px;padding:2px 6px;max-width:45vw}
+
+/* v29: "Currently displaying" toggles above the table tabs */
+.nowdisp{margin:0 0 8px}
+.nowlbl{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:0 0 4px 2px}
+.nowmixed{font-weight:600;text-transform:none;letter-spacing:0}
+.nowgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.nowtog{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:40px;padding:3px 2px;border:1.5px dashed var(--line);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:11px;font-weight:600;cursor:pointer;min-width:0}
+.nowic{font-size:14px;line-height:1;filter:grayscale(1);opacity:.6}
+.nowtxt{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nowtog.on{border:1.5px solid var(--ok);background:var(--ok);color:#fff;font-weight:700}
+.nowtog.on .nowic{filter:none;opacity:1}
+.nowtog.on.mixed{background:transparent;color:var(--ok);border-style:solid}
+:root[data-theme=dark] .nowtog.on:not(.mixed){color:#10240f}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]) .nowtog.on:not(.mixed){color:#10240f}}
