@@ -161,6 +161,57 @@ function fmtDate(ts) {
 }
 
 /* ---------- storage ---------- */
+/* ---------- v21: per-character notes (home screen) ---------- */
+var NOTES_KEY = 'home_notes';
+/* Old session notes (the removed Notes tab, stored as notes_json) become text in the character's notes. */
+function legacyNotesText(raw) {
+  var a;
+  try { a = JSON.parse(raw || '[]'); } catch (e) { return String(raw || '').trim(); }
+  if (!Array.isArray(a)) return '';
+  return a.filter(function (n) { return n && typeof n === 'object'; })
+    .sort(function (x, y) { return (y.date || '').localeCompare(x.date || '') || (y.created || 0) - (x.created || 0); })
+    .map(function (n) {
+      var head = [n.date ? fmtDay(n.date) : '', (n.title || '').trim()].filter(Boolean).join(' \u2014 ');
+      return [head, String(n.text || '').trim()].filter(Boolean).join('\n');
+    }).filter(Boolean).join('\n\n');
+}
+function migrateNotes(s) {
+  if (!s || !s.data || s.data.notes_json == null) return false;
+  var old = legacyNotesText(s.data.notes_json), cur = typeof s.data[NOTES_KEY] === 'string' ? s.data[NOTES_KEY] : '';
+  delete s.data.notes_json;
+  if (old) s.data[NOTES_KEY] = cur.trim() ? cur.replace(/\s+$/, '') + '\n\n' + old : old;
+  return true;
+}
+function migrateAllNotes() {
+  loadAll().forEach(function (s) { if (migrateNotes(s)) save(s); });
+}
+function charNotes(s) { return typeof s.data[NOTES_KEY] === 'string' ? s.data[NOTES_KEY] : ''; }
+function saveCharNotes(id, text) {
+  var cur = loadOne(id); if (!cur) return false;
+  migrateNotes(cur);
+  if (text) cur.data[NOTES_KEY] = text; else delete cur.data[NOTES_KEY];
+  return save(cur);   // notes do not change "Edited" or the card order
+}
+var notesEdEl = null;
+function closeNotesEditor() { if (notesEdEl) { notesEdEl.remove(); notesEdEl = null; document.body.classList.remove('notesopen'); } }
+function openNotesEditor(s) {
+  closeNotesEditor();
+  var cur = loadOne(s.id) || s;
+  if (migrateNotes(cur)) save(cur);
+  var ta = el('textarea', { id: 'char-notes-text', 'aria-label': 'Notes for ' + sheetName(cur), placeholder: 'Notes for ' + sheetName(cur) + '\u2026' });
+  ta.value = charNotes(cur);
+  var st = el('span', { class: 'nedst', id: 'char-notes-status', text: 'Saved automatically' });
+  var timer = null;
+  function persist() { clearTimeout(timer); timer = null; st.textContent = saveCharNotes(cur.id, ta.value) ? 'Saved \u2713' : 'NOT SAVED \u2013 storage full?'; }
+  ta.addEventListener('input', function () { st.textContent = 'Saving\u2026'; clearTimeout(timer); timer = setTimeout(persist, 300); });
+  var done = el('button', { type: 'button', class: 'btn', id: 'char-notes-done', text: 'Done', onclick: function () { persist(); closeNotesEditor(); route(); } });
+  var ed = el('div', { class: 'notesed', id: 'char-notes-editor', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Notes: ' + sheetName(cur) }, [
+    el('div', { class: 'nedbar' }, [el('div', { class: 'nedtitle' }, [el('b', { text: 'Notes' }), el('small', { text: sheetName(cur) })]), done]),
+    ta, el('div', { class: 'nedfoot' }, [st])]);
+  notesEdEl = ed; document.body.classList.add('notesopen');
+  document.body.append(ed);
+  setTimeout(function () { try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); } }, 50);
+}
 function loadAll() {
   var out = [];
   try {
@@ -180,6 +231,7 @@ function loadAll() {
 function loadOne(id) {
   try {
     var s = JSON.parse(localStorage.getItem(PREFIX + id));
+    if (s && TYPES[s.type] && migrateNotes(s)) save(s);
     return s && TYPES[s.type] ? s : null;
   } catch (e) { return null; }
 }
@@ -665,6 +717,8 @@ function newCharacterStart() {
   if (modalEl) modalEl.classList.add('newchoose');
 }
 function viewList() {
+  closeNotesEditor();
+  migrateAllNotes();
   statusEl = null;
   document.title = 'Character Sheets';
   var sheets = loadAll();
@@ -688,6 +742,8 @@ function viewList() {
       ]),
       el('div', { class: 'acts' }, [
         el('button', { class: 'btn alt small dup', text: 'Duplicate', onclick: function () { duplicate(s); } }),
+        el('button', { class: 'btn alt small cardnotes' + (charNotes(s).trim() ? ' hasnotes' : ''), 'aria-label': 'Notes for ' + sheetName(s), onclick: function () { openNotesEditor(s); } }, [
+          el('span', { 'aria-hidden': 'true', text: '\uD83D\uDCDD' }), ' Notes', charNotes(s).trim() ? el('span', { class: 'notesdot', 'aria-hidden': 'true', title: 'Has notes' }) : null]),
         el('button', { class: 'btn danger small del', text: 'Delete', onclick: function () { remove(s); } })
       ])
     ]);
@@ -753,7 +809,6 @@ function viewSheet(id) {
   if (playOn) tabs.unshift({ id: 'play', title: 'Play', blocks: [], play: true });
   else if (sheet.type === 'character') tabs.filter(function (t) { return t.id === 'combat'; })[0].blocks.splice(2, 0, condBlk);
   else tabs[0].blocks.push(condBlk);
-  if (sheet.type === 'character') tabs.push({ id: 'notes', title: 'Notes', blocks: [], notes: true });
   var tabsEl = el('div', { class: 'tabs', role: 'tablist' });
   var panels = [], playPanel = null, notesPanel = null;
   var active = lastTab[id] || type.tabs[0].id;
@@ -1513,12 +1568,12 @@ function openSettings() {
       }))]),
     sw('set-art', 'art', 'Character art', 'A "Create art from description" button next to the portrait photo picker. Uploading your own photo always works.'),
     sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
-    sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, notes, share and print still work.'),
+    sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'),
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
     hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' }),
     
   ].slice(0).concat(ambSettingsBlock(), [
-    el('p', { class: 'mmsg', text: 'Spell details, conditions, sharing, session notes and backups are always available. Settings are saved on this device.' }),
+    el('p', { class: 'mmsg', text: 'Spell details, conditions, sharing, notes (on the home screen) and backups are always available. Settings are saved on this device.' }),
     el('button', { class: 'btn alt', id: 'settings-close', text: 'Done', onclick: closeModal })]));
 }
 
@@ -2602,7 +2657,7 @@ var QR_MAX = 2000; // characters in the link; beyond this a phone camera struggl
 function b64u(bytes) { var s = '', i; for (i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function unb64u(str) { var s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); var b = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; }
 function packShare(sheet) {
-  var d = {}; Object.keys(sheet.data).forEach(function (k) { if (k !== 'portrait' && k !== 'notes_json' && k !== 'automath_last') d[k] = sheet.data[k]; });
+  var d = {}; Object.keys(sheet.data).forEach(function (k) { if (k !== 'portrait' && k !== 'notes_json' && k !== NOTES_KEY && k !== 'automath_last') d[k] = sheet.data[k]; });
   var json = JSON.stringify({ v: 1, t: sheet.type, d: d });
   var bytes = new TextEncoder().encode(json);
   if (!window.CompressionStream) return Promise.resolve('j' + b64u(bytes));
@@ -2620,7 +2675,7 @@ function shareSheet(sheet) {
   Promise.all([packShare(sheet), loadScript('vendor/qrcode.js')]).then(function (x) {
     if (modalEl !== m0) return;
     var link = shareLink(x[0]), kids = [];
-    var omitted = [sheet.data.portrait ? 'portrait' : null, sheet.data.notes_json && sheet.data.notes_json !== '[]' ? 'session notes' : null].filter(Boolean);
+    var omitted = [sheet.data.portrait ? 'portrait' : null, charNotes(sheet).trim() ? 'notes' : null].filter(Boolean);
     if (link.length > QR_MAX) {
       kids.push(el('p', { class: 'pnote', id: 'share-too-big', text: 'This sheet is too big for a QR code a phone can read (' + link.length + ' characters). Use Share as file instead \u2014 it includes everything.' }));
     } else {
@@ -3127,7 +3182,7 @@ function lockBtn(sheet) {
     if (isLocked(sheet)) {
       if (!window.confirm('Unlock "' + sheetName(sheet) + '" so it can be edited?')) return;
       setLocked(sheet, false); toast('Unlocked');
-    } else { closeSpellPop(); setLocked(sheet, true); toast('Locked. Stats are read-only; Play, dice, notes and conditions still work.'); }
+    } else { closeSpellPop(); setLocked(sheet, true); toast('Locked. Stats are read-only; Play, dice and conditions still work.'); }
     route();
   });
   return b;
@@ -3150,7 +3205,7 @@ function applySheetLock(panel) {
   });
 }
 function lockBanner() {
-  return el('div', { class: 'lockbanner', id: 'lock-banner' }, [lockGlyph(true), el('span', { text: 'Locked: stats are read-only. Play, dice, conditions and notes still work. Tap the padlock at the top to unlock.' })]);
+  return el('div', { class: 'lockbanner', id: 'lock-banner' }, [lockGlyph(true), el('span', { text: 'Locked: stats are read-only. Play, dice and conditions still work. Tap the padlock at the top to unlock.' })]);
 }
 
 /* =====================================================================
