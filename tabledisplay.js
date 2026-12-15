@@ -63,10 +63,16 @@
     window.CSMap.fitCanvas(canvas, stage, state.w, state.h);
     canvas.setAttribute('data-map', JSON.stringify({ img: img.length, grid: !!state.grid, fogOn: !!state.fogOn, tokens: state.tokens }));
     window.CSMap.draw(canvas, { img: img, grid: state.grid, cols: state.cols, fog: state.fogOn ? state.fog : null, tokens: state.tokens, dm: false, redraw: draw });
+    paintName();
     paintStatus();
   }
   function statusText() {
     return status === 'connected' ? 'Connected' : status === 'notfound' ? 'No table with that code yet, retrying\u2026' : status === 'reconnecting' ? 'Reconnecting\u2026' : 'Connecting\u2026';
+  }
+  function paintName() {   // v27: table name, small, in a corner
+    var n = document.getElementById('td-table'); if (!n) return;
+    var nm = state && state.on && state.tableName ? String(state.tableName) : '';
+    n.textContent = nm; n.hidden = !nm;
   }
   function paintStatus() {
     var n = document.getElementById('td-status'); if (!n) return;
@@ -126,7 +132,7 @@
       return;
     }
     canvas = el('canvas', { id: 'td-canvas', 'aria-label': 'Table map' });
-    box = el('div', { class: 'tdstage', id: 'td-stage' }, [canvas, el('p', { class: 'tdmsg', id: 'td-msg' })]);
+    box = el('div', { class: 'tdstage', id: 'td-stage' }, [canvas, el('p', { class: 'tdmsg', id: 'td-msg' }), el('span', { class: 'tdtname', id: 'td-table', hidden: true })]);
     app.replaceChildren(
       el('div', { class: 'tdbar', id: 'td-bar' }, [
         el('span', { class: 'tableind tdstatus', id: 'td-status', role: 'status' }),

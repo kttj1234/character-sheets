@@ -3780,6 +3780,12 @@ function pmDraw() {
   window.CSMap.draw(pmCanvas, { img: pmImg, grid: pmState.grid, cols: pmState.cols, fog: pmState.fogOn ? pmState.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw });
   pmCanvas.setAttribute('data-map', JSON.stringify({ img: pmImg.length, imgId: pmState.imgId, grid: !!pmState.grid, fogOn: !!pmState.fogOn, allowMove: !!pmState.allowMove, me: pmState.me, tokens: pmState.tokens }));
   if (hint) hint.textContent = pmState.allowMove ? 'Drag your token (gold ring) to move it.' : 'The DM moves the tokens.';
+  pmPaintName();
+}
+function pmPaintName() {   // v27: show which table this player is on
+  var n = document.getElementById('pm-table'); if (!n) return;
+  var nm = pmState && pmState.tableName ? String(pmState.tableName) : '';
+  n.textContent = nm; n.hidden = !nm;
 }
 function pmMine() { return pmTokens().filter(function (t) { return t.mine; })[0]; }
 function pmDown(e) {
@@ -3819,7 +3825,7 @@ function pmShow() {
     pmCanvas.addEventListener('pointerdown', pmDown); pmCanvas.addEventListener('pointermove', pmMove);
     pmCanvas.addEventListener('pointerup', pmUp); pmCanvas.addEventListener('pointercancel', pmUp);
     var o = el('div', { class: 'pmap', id: 'pmap', role: 'dialog', 'aria-label': 'Table map' }, [
-      el('div', { class: 'bar pmbar' }, [el('button', { type: 'button', class: 'back', id: 'pm-close', text: '\u2039 Back', onclick: pmClose }), el('h1', { text: 'Table map' }),
+      el('div', { class: 'bar pmbar' }, [el('button', { type: 'button', class: 'back', id: 'pm-close', text: '\u2039 Back', onclick: pmClose }), el('h1', { text: 'Table map' }), el('span', { class: 'pmtname', id: 'pm-table', hidden: true }),
         el('span', { class: 'tableind pmstat ' + (tableStatus === 'connected' ? 'ok' : 'wait'), id: 'pm-status', text: tableStatusText() })]),
       pmBox,
       el('p', { class: 'phint pmhint', id: 'pm-hint' })]);

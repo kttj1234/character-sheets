@@ -532,3 +532,25 @@ html.gate-locked body>*:not(#gate){visibility:hidden!important}
 
 /* ---------- v26: DM button in the home header, next to the Settings cog ---------- */
 a.dmhdr{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;text-decoration:none;font-size:15px;letter-spacing:.5px;padding:0 8px;flex:0 0 auto}
+
+/* ---------- v27: four tables ---------- */
+.tblswitch{padding:10px}
+.tbltabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.tbltab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:48px;padding:4px 2px;border:1.5px solid var(--accent);border-radius:10px;background:transparent;color:var(--accent);font-weight:700;font-size:13px;cursor:pointer;min-width:0}
+.tbltab.on{background:var(--accent);color:var(--bg)}
+.tbltabname{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbltabn{font-size:11px;font-weight:600;opacity:.85}
+.tbltabn::after{content:' here';font-weight:400}
+.tblnamerow{margin-top:8px}
+.tblname{flex:1;min-width:0;min-height:38px;border:1.5px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--bg);color:inherit;font:inherit}
+.dmtpickwrap{display:inline-flex;align-items:center;gap:4px;margin-right:auto}
+.dmtpicklbl{font-size:12px;opacity:.8}
+.dmtpick{max-width:130px;min-height:34px;border:1.5px solid var(--accent);border-radius:8px;background:var(--bg);color:var(--accent);font:inherit;font-size:13px;font-weight:600;padding:2px 4px}
+.maptok .dmtpickwrap{margin-right:0}
+.maptok{flex-wrap:wrap}
+.dmscreen{flex-wrap:wrap}
+.dmcardfoot{flex-wrap:wrap}
+.pmtname{font-size:13px;font-weight:700;padding:2px 8px;border:1.5px solid var(--accent);border-radius:999px;color:var(--accent);white-space:nowrap;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+.tdtname{position:absolute;right:10px;bottom:10px;z-index:4;font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(20,16,12,.6);color:#f0e6d0;pointer-events:none}
+.dmscreenname{white-space:nowrap;flex:0 0 auto}
+.dmscreen .dmtpickwrap{margin-left:auto}
