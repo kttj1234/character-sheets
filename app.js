@@ -727,7 +727,6 @@ function viewList() {
     el('button', { class: 'btn', id: 'new-character', text: '+ New character', onclick: newCharacterStart }),
     el('button', { class: 'btn alt', id: 'new-familiar', text: '+ New familiar', onclick: function () { var s = createSheet('familiar'); if (s) go('#/sheet/' + s.id); } })
   ]));
-  var dml = dmLinkRow(); if (dml) home.append(dml);
   if (!sheets.length) {
     home.append(el('div', { class: 'empty', id: 'empty' }, [el('b', { text: 'No sheets yet' }), 'Tap “New character” or “New familiar” to start. Everything saves automatically on this device.']));
   }
@@ -770,7 +769,7 @@ function viewList() {
     fileIn, restIn
   ]));
   home.append(el('p', { class: 'appver', id: 'app-version', text: 'Version ' + APP_VERSION }));
-  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
+  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), dmLinkRow() || '', gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
   if (ST.table) { tablePaintIndicators(); tableResume(); }
   window.scrollTo(0, 0);
 }
@@ -3717,7 +3716,8 @@ function tableHandleJoinLink() {
 }
 function dmLinkRow() {
   if (!ST.dm) return null;
-  return el('a', { class: 'btn alt buildbtn dmlink', id: 'dm-tools-link', href: 'dm.html', text: '\uD83C\uDFB2 DM tools' });
+  // v26: header button next to the Settings cog, same size and shape as the cog
+  return el('a', { class: 'hdr-pdf gear dmhdr', id: 'dm-tools-link', href: 'dm.html', 'aria-label': 'DM tools', title: 'DM tools', text: 'DM' });
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('pageshow', function (e) { if (e.persisted) route(); });
