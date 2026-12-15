@@ -1575,7 +1575,6 @@ function openSettings() {
     sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
     sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'),
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
-    passSettingsBlock(),
     sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'),
     sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'),
     sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'),
@@ -3553,105 +3552,6 @@ function route() {
   else { viewList(); if (h.indexOf('#/join/') === 0) tableHandleJoinLink(); }
 }
 
-/* =====================================================================
-   v22: app passcode (light privacy lock, not encryption)
-   Stored as a salted SHA-256 hash in its own localStorage key (not in backups).
-   ===================================================================== */
-var PASS_KEY = 'cs-passcode';
-function passRec() { try { var o = JSON.parse(localStorage.getItem(PASS_KEY) || 'null'); return o && o.salt && o.hash ? o : null; } catch (e) { return null; } }
-function passOn() { return !!passRec(); }
-function passSave(o) { try { if (o) localStorage.setItem(PASS_KEY, JSON.stringify(o)); else localStorage.removeItem(PASS_KEY); return true; } catch (e) { return false; } }
-function passHash(code, salt) {
-  var bytes = new TextEncoder().encode(salt + ':' + code);
-  return crypto.subtle.digest('SHA-256', bytes).then(function (buf) {
-    return Array.prototype.map.call(new Uint8Array(buf), function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
-  });
-}
-function passSet(code) {
-  var a = new Uint8Array(16); crypto.getRandomValues(a);
-  var salt = Array.prototype.map.call(a, function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
-  return passHash(code, salt).then(function (h) { return passSave({ salt: salt, hash: h }); });
-}
-function passCheck(code) {
-  var r = passRec(); if (!r) return Promise.resolve(true);
-  return passHash(String(code || ''), r.salt).then(function (h) { return h === r.hash; });
-}
-function passValid(c) { return /^\d{4,6}$/.test(c); }
-function pinInput(id, label) {
-  return el('input', { type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '6', autocomplete: 'off', id: id, class: 'pinin', 'aria-label': label, placeholder: label });
-}
-/* set / change dialog: new code twice */
-function passSetupDialog(title, done) {
-  var a = pinInput('pass-new', 'New passcode (4\u20136 digits)'), b = pinInput('pass-new2', 'Enter it again');
-  var err = el('p', { class: 'pnote', id: 'pass-err', hidden: true });
-  openModal(title, [el('p', { class: 'mmsg', text: 'Choose 4 to 6 digits. You will need it each time the app opens or comes back from the background.' }), a, b, err,
-    el('button', { class: 'btn', id: 'pass-save', text: 'Save passcode', onclick: function () {
-      if (!passValid(a.value)) { err.textContent = 'Use 4 to 6 digits.'; err.hidden = false; return; }
-      if (a.value !== b.value) { err.textContent = 'The two entries do not match.'; err.hidden = false; return; }
-      passSet(a.value).then(function () { closeModal(); toast('Passcode saved'); if (done) done(true); route(); });
-    } }),
-    el('button', { class: 'btn alt', id: 'pass-setup-cancel', text: 'Cancel', onclick: function () { closeModal(); if (done) done(false); openSettings(); } })]);
-  setTimeout(function () { a.focus(); }, 50);
-}
-function passVerifyDialog(title, msg, done) {
-  var a = pinInput('pass-current', 'Current passcode');
-  var err = el('p', { class: 'pnote', id: 'pass-err', hidden: true });
-  function go() { passCheck(a.value).then(function (ok) { if (!ok) { err.textContent = 'That passcode is not right.'; err.hidden = false; a.value = ''; return; } closeModal(); done(); }); }
-  a.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
-  openModal(title, [el('p', { class: 'mmsg', text: msg }), a, err,
-    el('button', { class: 'btn', id: 'pass-verify', text: 'Continue', onclick: go }),
-    el('button', { class: 'btn alt', text: 'Cancel', onclick: function () { closeModal(); openSettings(); } })]);
-  setTimeout(function () { a.focus(); }, 50);
-}
-function passSettingsBlock() {
-  var on = passOn();
-  var c = el('input', { type: 'checkbox', class: 'switch', id: 'set-passcode', role: 'switch', 'aria-label': 'App passcode' });
-  c.checked = on;
-  c.addEventListener('click', function (e) {
-    e.preventDefault();
-    closeModal();
-    if (!passOn()) passSetupDialog('Set app passcode', function () { openSettings(); });
-    else passVerifyDialog('Turn off app passcode', 'Enter the current passcode to turn it off.', function () { passSave(null); toast('App passcode off'); openSettings(); });
-  });
-  var kids = [el('label', { class: 'swrow' }, [el('span', { class: 'swt' }, [el('b', { text: 'App passcode' }),
-    el('small', { text: 'Asks for a 4\u20136 digit passcode whenever the app opens or comes back. A light privacy lock, not encryption: if you forget it, you can reset it without losing any data.' })]), c])];
-  if (on) kids.push(el('div', { class: 'row passrow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'pass-change', text: 'Change passcode', onclick: function () {
-    closeModal();
-    passVerifyDialog('Change passcode', 'Enter the current passcode first.', function () { passSetupDialog('Change passcode', function () { openSettings(); }); });
-  } })]));
-  return el('div', { class: 'passblock' }, kids);
-}
-var passLockEl = null, passHiddenAt = 0;
-function passShowLock() {
-  if (passLockEl || !passOn()) return;
-  var a = pinInput('pass-enter', 'Passcode');
-  var err = el('p', { class: 'pnote', id: 'pass-lock-err', hidden: true });
-  function unlock() {
-    passCheck(a.value).then(function (ok) {
-      if (!ok) { err.textContent = 'Wrong passcode.'; err.hidden = false; a.value = ''; return; }
-      passHideLock();
-    });
-  }
-  a.addEventListener('keydown', function (e) { if (e.key === 'Enter') unlock(); });
-  var forgot1 = false;
-  var forgot = el('button', { type: 'button', class: 'linklike', id: 'pass-forgot', text: 'Forgot passcode?' });
-  var fmsg = el('p', { class: 'mmsg', id: 'pass-forgot-msg', hidden: true });
-  forgot.addEventListener('click', function () {
-    if (!forgot1) { forgot1 = true; fmsg.textContent = 'Reset the passcode? Your sheets, notes and settings are kept. Tap again to confirm.'; fmsg.hidden = false; forgot.textContent = 'Yes, reset the passcode'; return; }
-    passSave(null); passHideLock(); toast('Passcode reset. Your data is unchanged.');
-  });
-  passLockEl = el('div', { class: 'passlock', id: 'pass-lock', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'App passcode' }, [
-    el('div', { class: 'passbox' }, [el('h2', { text: 'Enter passcode' }), a, err,
-      el('button', { class: 'btn', id: 'pass-unlock', text: 'Unlock', onclick: unlock }), fmsg, forgot])]);
-  document.body.append(passLockEl);
-  setTimeout(function () { try { a.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 80);
-}
-function passHideLock() { if (passLockEl) { passLockEl.remove(); passLockEl = null; } }
-document.addEventListener('visibilitychange', function () {
-  if (document.visibilityState === 'hidden') passHiddenAt = Date.now();
-  else if (passHiddenAt) { passHiddenAt = 0; passShowLock(); }
-});
-window.addEventListener('pageshow', function (e) { if (e.persisted) passShowLock(); });
 
 /* =====================================================================
    v22: Table connect (player side). Only active when Settings > Table connect is on.
@@ -3820,7 +3720,6 @@ requestPersist();
 applyTheme();
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) { /* old Safari */ }
 route();
-passShowLock();
 
 if ('serviceWorker' in navigator) {
   // When a new version of the app takes over, reload once so the new files are used.
