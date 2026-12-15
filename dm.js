@@ -236,6 +236,7 @@
     if (!session || !MAP_ON || !M) return;
     clearTimeout(bcT);
     bcT = setTimeout(function () { if (session) Object.keys(session.peers).forEach(sendMapTo); }, 60);
+    drawLocalDisplay();
   }
   function onPeerMessage(pid, d, p) {
     if (!MAP_ON || !d || typeof d !== 'object') return;
@@ -264,6 +265,7 @@
 
   /* ---------------- map drawing (DM) ---------------- */
   function drawMap() {
+    drawLocalDisplay();
     if (!mapCanvas || !M || dmTab !== 'map') return;
     window.CSMap.fitCanvas(mapCanvas, mapBox, M.w, M.h);
     window.CSMap.draw(mapCanvas, { img: M.img, grid: M.grid, cols: M.cols, fog: M.fogOn ? M.fog : null, tokens: M.tokens, dm: true,
@@ -397,7 +399,7 @@
         el('h2', { text: 'Table display' }),
         el('p', { class: 'mmsg', text: 'Show the map on a tablet or TV in the middle of the table. Open this address there and enter the join code:' }),
         el('p', { class: 'mapurl', id: 'map-display-url', text: location.href.replace(/dm\.html.*$/, '').replace(/[?#].*$/, '') + 'table.html' }),
-        session && session.code ? el('a', { class: 'btn alt small', id: 'map-display-open', href: 'table.html#/' + session.code, target: '_blank', rel: 'noopener', text: 'Open table display here' }) : null]),
+        session && session.code ? el('button', { type: 'button', class: 'btn alt small', id: 'map-display-open', text: 'Open table display here', onclick: openLocalDisplay }) : null, el('p', { class: 'phint', text: 'Shows the display full screen in this tab, so the session keeps running. For a separate tablet or TV, use the address above.' })]),
       el('div', { class: 'pcard', id: 'map-clear-card' }, [
         el('h2', { text: 'Clear this table' }),
         el('p', { class: 'phint', text: 'Removes the monster tokens and fog from "' + tableName(TBL.sel) + '" only. Players stay where they are.' }),
@@ -626,6 +628,7 @@
         try { sessionStorage.removeItem('cs-dm-tab'); } catch (e) { /* ignore */ }
         dmTab = 'party';
         resetting = false;
+        closeLocalDisplay();
         render(); refreshAll();
         toast(newCode ? 'Table reset. New join code.' : 'Table reset. Same join code.');
       }, 250);
@@ -782,6 +785,49 @@
     saveMap(); renderMapTab(); broadcastMap();
     toast('Cleared "' + tableName(idx) + '"');
   }
+  /* =====================================================================
+     v28: "Open table display here" shows the display inside the DM tab, drawn from the DM's own
+     state (no network). Opening table.html in a new tab on the same device sends the DM tab to the
+     background, where phones and tablets suspend it, so that display could never reach the host. */
+  var ldIdx = null, ldCanvas = null, ldStage = null;
+  function openLocalDisplay() {
+    if (!TBL) return;
+    ldIdx = TBL.sel;
+    renderLocalDisplay();
+  }
+  function closeLocalDisplay() {
+    ldIdx = null; ldCanvas = null; ldStage = null;
+    var o = document.getElementById('dm-local-display'); if (o) o.remove();
+    document.body.classList.remove('ldopen');
+  }
+  function renderLocalDisplay() {
+    var old = document.getElementById('dm-local-display'); if (old) old.remove();
+    if (ldIdx == null) return;
+    ldCanvas = el('canvas', { id: 'ld-canvas', 'aria-label': 'Table display' });
+    ldStage = el('div', { class: 'tdstage ldstage', id: 'ld-stage' }, [ldCanvas, el('span', { class: 'tdtname', id: 'ld-table' })]);
+    var pick = el('select', { id: 'ld-pick', class: 'ldpick', 'aria-label': 'Table shown on this display' }, tableOptions(ldIdx));
+    pick.addEventListener('change', function () { ldIdx = okIdx(pick.value); drawLocalDisplay(); });
+    var o = el('div', { class: 'ldoverlay', id: 'dm-local-display', role: 'dialog', 'aria-label': 'Table display' }, [
+      ldStage,
+      el('div', { class: 'tdbar ldbar', id: 'ld-bar' }, [
+        el('button', { type: 'button', class: 'btn alt small', id: 'ld-close', text: '\u2039 Close', onclick: closeLocalDisplay }),
+        el('span', { class: 'ldlbl', text: 'Shows' }), pick])]);
+    document.body.append(o); document.body.classList.add('ldopen');
+    drawLocalDisplay();
+  }
+  function drawLocalDisplay() {
+    if (ldIdx == null || !ldCanvas || !TBL || !window.CSMap) return;
+    var pick = document.getElementById('ld-pick');
+    if (pick) { pick.replaceChildren.apply(pick, tableOptions(ldIdx)); }
+    var MM = TBL.tables[ldIdx];
+    window.CSMap.fitCanvas(ldCanvas, ldStage, MM.w, MM.h);
+    var toks = publicTokens('', MM);
+    ldCanvas.setAttribute('data-map', JSON.stringify({ img: (MM.img || '').length, imgId: MM.imgId, grid: !!MM.grid, fogOn: !!MM.fogOn, tokens: toks }));
+    window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay });
+    var n = document.getElementById('ld-table'); if (n) n.textContent = tableName(ldIdx);
+  }
+  window.addEventListener('resize', function () { drawLocalDisplay(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ldIdx != null) closeLocalDisplay(); });
   applyTheme();
   try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) { /* old Safari */ }
   render();

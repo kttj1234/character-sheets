@@ -66,7 +66,18 @@
     paintName();
     paintStatus();
   }
+  /* v28: after a while without reaching the DM, say why instead of an endless "Reconnecting\u2026" */
+  var UNREACH_MS = window.CS_DISPLAY_FAST ? 3000 : 15000;
+  var downSince = 0, unreachT = null;
+  var UNREACH_MSG = 'Can\u2019t reach the DM. Keep DM tools open on the DM device.';
+  function unreachable() { return !!conn && status !== 'connected' && downSince && Date.now() - downSince >= UNREACH_MS; }
+  function noteStatus() {
+    if (!conn || status === 'connected') { downSince = 0; clearTimeout(unreachT); unreachT = null; return; }
+    if (!downSince) downSince = Date.now();
+    if (!unreachT) unreachT = setTimeout(function () { unreachT = null; paintStatus(); draw(); }, Math.max(50, UNREACH_MS - (Date.now() - downSince)) + 20);
+  }
   function statusText() {
+    if (unreachable()) return UNREACH_MSG;
     return status === 'connected' ? 'Connected' : status === 'notfound' ? 'No table with that code yet, retrying\u2026' : status === 'reconnecting' ? 'Reconnecting\u2026' : 'Connecting\u2026';
   }
   function paintName() {   // v27: table name, small, in a corner
@@ -95,17 +106,18 @@
     if (c.length < 4) return;
     code = c; save(c); state = null; img = '';
     conn = window.CSTable.join(code, {
-      onStatus: function (s) { status = s; paintStatus(); if (s !== 'connected') draw(); },
+      onStatus: function (s) { status = s; noteStatus(); paintStatus(); if (s !== 'connected') draw(); },
       onConnected: function () { conn.send({ type: 'viewer', vid: viewerId() }); conn.send({ type: 'mapneed' }); paintStatus(); },
       onData: onData,
       onKicked: function () { conn = null; save(''); status = ''; render(); },
       onRemoved: function (d) { conn = null; save(''); status = ''; state = null; render(); }
     });
+    noteStatus();
     render(); keepAwake();
   }
   function leave() {
     if (conn) { try { conn.close(); } catch (e) { /* ignore */ } }
-    conn = null; save(''); status = ''; state = null;
+    conn = null; save(''); status = ''; state = null; noteStatus();
     try { if (wake) wake.release(); } catch (e) { /* ignore */ }
     render();
   }
