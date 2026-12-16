@@ -4525,7 +4525,7 @@ function pmDraw() {
   window.CSMap.fitCanvas(pmCanvas, pmBox, vs.w, vs.h);
   window.CSMap.draw(pmCanvas, { img: v.img, grid: vs.grid, cols: vs.cols, fog: vs.fogOn ? vs.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw });
   pmCanvas.setAttribute('data-map', JSON.stringify({ img: v.img.length, imgId: vs.imgId, grid: !!vs.grid, fogOn: !!vs.fogOn, allowMove: !!vs.allowMove, me: vs.me, fam: pmState.fam || '', sel: pmSelSheet(), table: vs.table, tokens: vs.tokens }));
-  if (hint) hint.textContent = vs.allowMove ? (pmHasFam() ? 'Drag the selected token (gold ring) to move it.' : 'Drag your token (gold ring) to move it.') : 'The DM moves the tokens.';
+  if (hint) hint.textContent = pmAllowMove() ? (pmHasFam() ? 'Drag the selected token (gold ring) to move it.' : 'Drag your token (gold ring) to move it.') : 'The DM moves the tokens.';
   pmMovingBar();
   pmPaintName();
 }
@@ -4535,6 +4535,15 @@ function pmPaintName() {   // v27: show which table this player is on
   var nm = vs && vs.tableName ? String(vs.tableName) : '';
   n.textContent = nm; n.hidden = !nm;
 }
+/* v33: "Players can move their own token" also lets a player move their linked familiar. When the familiar
+   is on another table, the permission counts if it is on for the familiar's table OR for the owner's table. */
+function pmAllowMove() {
+  var vs = pmView().st;
+  if (!vs) return false;
+  if (vs.allowMove) return true;
+  return !!(pmHasFam() && pmSel === 'fam' && pmFamState && pmState && pmState.allowMove);
+}
+function pmViewTokens() { var vs = pmView().st; return (vs && vs.tokens) || []; }
 function pmMine() {
   var sel = pmSelSheet();
   var list = pmTokens().filter(function (t) { return t.mine; });
@@ -4542,10 +4551,10 @@ function pmMine() {
   return list.filter(function (t) { return t.sheetId === pmState.me; })[0] || list[0];
 }
 function pmDown(e) {
-  if (!pmState || !pmState.allowMove) return;
+  if (!pmState || !pmAllowMove()) return;
   var me = pmMine(); if (!me) return;
   var p = window.CSMap.pos(pmCanvas, e);
-  var rad = 1.2 / Math.max(2, pmState.cols || 20);
+  var rad = 1.2 / Math.max(2, pmView().st.cols || 20);
   if (Math.hypot(me.x - p.x, me.y - p.y) > rad) return;
   e.preventDefault(); pmDrag = me.id;
   try { pmCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
@@ -4554,12 +4563,12 @@ function pmMove(e) {
   if (!pmDrag || !pmState) return;
   e.preventDefault();
   var p = window.CSMap.pos(pmCanvas, e);
-  (pmState.tokens || []).forEach(function (t) { if (t.id === pmDrag) { t.x = p.x; t.y = p.y; } });
+  pmViewTokens().forEach(function (t) { if (t.id === pmDrag) { t.x = p.x; t.y = p.y; } });   // v33: the shown table (the familiar's own table when it is elsewhere)
   pmDraw();
 }
 function pmUp() {
   if (!pmDrag || !pmState) { pmDrag = null; return; }
-  var t = (pmState.tokens || []).filter(function (q) { return q.id === pmDrag; })[0];
+  var t = pmViewTokens().filter(function (q) { return q.id === pmDrag; })[0];
   pmDrag = null;
   if (t && tableConn && tableStatus === 'connected') {
     var mv = { type: 'tokenmove', x: t.x, y: t.y };

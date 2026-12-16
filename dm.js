@@ -252,6 +252,8 @@
         if (FM.img && p.mapImgF !== FM.imgId) { p.mapImgF = FM.imgId; window.CSMap.sendImage(function (d) { d.fam = true; session.send(pid, d); }, FM.imgId, FM.img); }
         if (!FM.img && p.mapImgF !== '') { p.mapImgF = ''; session.send(pid, { type: 'mapimg', id: '', part: -1, n: 0, fam: true }); }
         var fs = mapStateFor(p, fi); fs.type = 'mapfamstate'; fs.fam = fm.id;
+        // v33: the familiar may be moved if its own table allows player moves, or the owner's table does
+        fs.allowMove = (!!TBL.tables[fi].allowMove || !!MM.allowMove) && !!(p.summary && p.summary.id);
         session.send(pid, st);
         session.send(pid, fs);
         return;
@@ -276,14 +278,16 @@
       if (dmTab === 'map') drawMap();
       renderTokenList();
     } else if (d.type === 'tokenmove' && M && p && p.summary && !isViewer(p)) {
-      var sid = String(p.summary.id || ''), x = Number(d.x), y = Number(d.y);
+      var own = String(p.summary.id || ''), sid = own, x = Number(d.x), y = Number(d.y), movingFam = false;
       if (d.sheet && String(d.sheet) !== sid) {   // v31: moving the familiar
         var fm = famOf(p);
         if (!fm || String(d.sheet) !== fm.id) return;
-        sid = fm.id;
+        sid = fm.id; movingFam = true;
       }
       var PT = TBL.tables[tableOfSheet(sid)];
-      if (!PT.allowMove) return;
+      // v33: "Players can move their own token" also covers the player's linked familiar, on the same table or another one.
+      // A familiar on another table may move if that table allows player moves or the owner's table does.
+      if (!PT.allowMove && !(movingFam && TBL.tables[tableOfSheet(own)].allowMove)) return;
       if (!isFinite(x) || !isFinite(y)) return;
       var t = PT.tokens.filter(function (q) { return q.kind === 'pc' && q.sheetId === sid; })[0];
       if (!t) return;
