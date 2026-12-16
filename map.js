@@ -37,6 +37,13 @@
   function fogFill(fog, val) { for (var i = 0; i < fog.cells.length; i++) fog.cells[i] = val; }
   function fogCount(fog) { var n = 0; if (fog) fog.cells.forEach(function (c) { n += c ? 1 : 0; }); return n; }
 
+  /* v30: token colors chosen by the DM */
+  function validColor(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c); }
+  function inkFor(c) {   // dark initials on light fills, light initials on dark fills
+    var n = parseInt(c.slice(1), 16), R = n >> 16, G = (n >> 8) & 255, B = n & 255;
+    return (0.2126 * R + 0.7152 * G + 0.0722 * B) > 150 ? '#2b2118' : '#fff8ea';
+  }
+
   /* image cache for drawing */
   var imgs = {};
   function getImg(src, onload) {
@@ -73,10 +80,15 @@
       ctx.save();
       if (view.dm && (t.hidden || covered)) ctx.globalAlpha = 0.45;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.closePath();
-      ctx.fillStyle = t.kind === 'monster' ? (t.color || '#b3261e') : '#e9dcc0'; ctx.fill();
+      var pick = validColor(t.pick) ? t.pick : '';   // v30: color chosen by the DM
+      ctx.fillStyle = pick || (t.kind === 'monster' ? (t.color || '#b3261e') : '#e9dcc0'); ctx.fill();
       var pic = t.portrait && /^data:image\//.test(t.portrait) ? getImg(t.portrait, view.redraw) : null;
-      if (pic) { ctx.save(); ctx.clip(); var s = Math.max(2 * r / pic.width, 2 * r / pic.height); ctx.drawImage(pic, x - pic.width * s / 2, y - pic.height * s / 2, pic.width * s, pic.height * s); ctx.restore(); }
-      else { ctx.fillStyle = '#fff8ea'; ctx.font = 'bold ' + Math.round(r * 1.05) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(t.name || '?').slice(0, 2), x, y + r * 0.05); }
+      if (pic) {
+        ctx.save();
+        if (pick) { ctx.beginPath(); ctx.arc(x, y, r * 0.8, 0, Math.PI * 2); ctx.closePath(); }   // v30: chosen color shows as a ring around the portrait
+        ctx.clip(); var s = Math.max(2 * r / pic.width, 2 * r / pic.height); ctx.drawImage(pic, x - pic.width * s / 2, y - pic.height * s / 2, pic.width * s, pic.height * s); ctx.restore();
+      }
+      else { ctx.fillStyle = pick ? inkFor(pick) : '#fff8ea'; ctx.font = 'bold ' + Math.round(r * 1.05) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(t.name || '?').slice(0, 2), x, y + r * 0.05); }
       ctx.lineWidth = Math.max(2, r * (t.mine ? 0.22 : 0.14));
       ctx.strokeStyle = t.mine ? '#ffd24a' : t.kind === 'monster' ? '#3a0a08' : '#2f6b2f';
       ctx.stroke();
@@ -199,7 +211,7 @@
     return { id: this.id, img: s };
   };
 
-  window.CSMap = { FOG_COLS: FOG_COLS, COLORS: COLORS, fogRows: fogRows, newFog: newFog, isFogged: isFogged, fogBrush: fogBrush, fogRect: fogRect,
+  window.CSMap = { FOG_COLS: FOG_COLS, COLORS: COLORS, validColor: validColor, inkFor: inkFor, fogRows: fogRows, newFog: newFog, isFogged: isFogged, fogBrush: fogBrush, fogRect: fogRect,
     fogFill: fogFill, fogCount: fogCount, draw: draw, fitCanvas: fitCanvas, pos: pos, tokenAt: tokenAt, compressMap: compressMap,
     save: storeSave, load: storeLoad, sendImage: sendImage, ImageRx: ImageRx, getImg: getImg };
 })();

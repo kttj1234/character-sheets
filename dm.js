@@ -211,7 +211,9 @@
       if (t.hidden) return false;
       return !(MM.fogOn && window.CSMap.isFogged(MM.fog, t.x, t.y));
     }).map(function (t) {
-      return { id: t.id, kind: t.kind, sheetId: t.sheetId || '', name: t.name, portrait: t.portrait || '', color: t.color || '', x: t.x, y: t.y };
+      var o = { id: t.id, kind: t.kind, sheetId: t.sheetId || '', name: t.name, portrait: t.portrait || '', color: t.color || '', x: t.x, y: t.y };
+      var pk = tokenPick(t); if (pk) o.pick = pk;   // v30
+      return o;
     });
   }
   function mapStateFor(p, ti) {
@@ -268,7 +270,7 @@
     drawLocalDisplay();
     if (!mapCanvas || !M || dmTab !== 'map') return;
     window.CSMap.fitCanvas(mapCanvas, mapBox, M.w, M.h);
-    window.CSMap.draw(mapCanvas, { img: M.img, grid: M.grid, cols: M.cols, fog: M.fogOn ? M.fog : null, tokens: M.tokens, dm: true,
+    window.CSMap.draw(mapCanvas, { img: M.img, grid: M.grid, cols: M.cols, fog: M.fogOn ? M.fog : null, tokens: M.tokens.map(withPick), dm: true,
       previewRect: drag && drag.kind === 'rect' ? drag : null, redraw: drawMap });
   }
   function aspect() { return (M.h || 3) / (M.w || 4); }
@@ -320,7 +322,7 @@
     var inp = document.getElementById('map-monster-name');
     var name = (inp && inp.value.trim()) || '';
     monsterN++;
-    if (!name) name = 'Monster ' + monsterN;
+    if (!name) name = 'NPC ' + monsterN;
     var n = M.tokens.filter(function (x) { return x.kind === 'monster'; }).length;
     M.tokens.push({ id: 'm-' + uid(), kind: 'monster', name: name.slice(0, 20), color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: 0.5 + ((n % 5) - 2) * 0.06, y: 0.15, hidden: false });
     if (inp) inp.value = '';
@@ -349,11 +351,71 @@
     var pct = Math.round(100 * window.CSMap.fogCount(M.fog) / M.fog.cells.length);
     n.textContent = pct + '% of the map is covered by fog. Players and the table display see covered areas as solid fog, and tokens standing in fog are not sent to them.';
   }
+
+  /* =====================================================================
+     v30: token colors. The DM taps the dot next to a token's name to choose its fill.
+     NPC colors are kept on the token (t.pick). Player colors are kept per character id
+     (TBL.pcolors), so they survive moving tables, reconnecting and Reset all tables. */
+  var SWATCHES = [['Red', '#d32f2f'], ['Orange', '#f57c00'], ['Yellow', '#fbc02d'], ['Green', '#388e3c'], ['Teal', '#00897b'],
+    ['Blue', '#1976d2'], ['Purple', '#7b1fa2'], ['Pink', '#e0508f'], ['Brown', '#795548'], ['Gray', '#757575'], ['Black', '#1c1c1c'], ['White', '#f5f5f5']];
+  function tokenPick(t) {
+    if (!t) return '';
+    if (t.kind === 'pc') { var c = TBL && TBL.pcolors ? TBL.pcolors[t.sheetId] : ''; return window.CSMap.validColor(c) ? c : ''; }
+    return window.CSMap.validColor(t.pick) ? t.pick : '';
+  }
+  function tokenFill(t) { return tokenPick(t) || (t.kind === 'monster' ? (t.color || '#b3261e') : '#e9dcc0'); }
+  function setTokenColor(t, c) {
+    if (t.kind === 'pc') {
+      if (!TBL.pcolors) TBL.pcolors = {};
+      if (c) TBL.pcolors[t.sheetId] = c; else delete TBL.pcolors[t.sheetId];
+    } else { if (c) t.pick = c; else delete t.pick; }
+    saveMap(); drawMap(); broadcastMap(); renderTokenList();
+  }
+  function closeColorPop() { var p = document.getElementById('tok-color-pop'); if (p) p.remove(); }
+  function colorDot(t) {
+    var pick = tokenPick(t);
+    return el('button', { type: 'button', class: 'tokdot' + (pick ? ' picked' : ''), 'data-token': t.id, 'aria-label': 'Color of ' + t.name, title: 'Color of ' + t.name,
+      'aria-haspopup': 'dialog', style: 'background:' + tokenFill(t),
+      onclick: function (e) { e.stopPropagation(); openColorPop(t, e.currentTarget); } });
+  }
+  function openColorPop(t, anchor) {
+    var was = document.getElementById('tok-color-pop');
+    var same = was && was.getAttribute('data-token') === t.id;
+    closeColorPop();
+    if (same) return;
+    var cur = tokenPick(t);
+    function choose(c) { closeColorPop(); setTokenColor(t, c); }
+    var sw = SWATCHES.map(function (s) {
+      return el('button', { type: 'button', class: 'toksw' + (cur && cur.toLowerCase() === s[1] ? ' on' : ''), 'data-color': s[1], 'aria-label': s[0], title: s[0],
+        style: 'background:' + s[1], onclick: function () { choose(s[1]); } });
+    });
+    var custom = el('input', { type: 'color', id: 'tok-color-custom', class: 'tokcustom', 'aria-label': 'Custom color', value: cur || tokenFill(t) });
+    custom.addEventListener('change', function () { choose(custom.value.toLowerCase()); });
+    var pop = el('div', { class: 'tokpop', id: 'tok-color-pop', role: 'dialog', 'aria-label': 'Color of ' + t.name, 'data-token': t.id }, [
+      el('div', { class: 'tokpophd' }, [el('span', { text: 'Color of ' + t.name }),
+        el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close color picker', text: '\u00d7', onclick: closeColorPop })]),
+      el('div', { class: 'toksws' }, sw),
+      el('div', { class: 'tokpoprow' }, [
+        el('label', { class: 'tokcustomlbl' }, [custom, el('span', { text: 'Custom' })]),
+        el('button', { type: 'button', class: 'btn alt small', id: 'tok-color-default', text: 'Default color', onclick: function () { choose(''); } })])]);
+    document.body.append(pop);
+    var a = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    var left = Math.max(6, Math.min(window.innerWidth - pw - 6, a.left));
+    var top = a.bottom + 6 + ph > window.innerHeight && a.top - ph - 6 > 0 ? a.top - ph - 6 : a.bottom + 6;
+    pop.style.left = Math.round(left + window.scrollX) + 'px'; pop.style.top = Math.round(top + window.scrollY) + 'px';
+  }
+  document.addEventListener('click', function (e) {
+    var p = document.getElementById('tok-color-pop');
+    if (p && !p.contains(e.target) && !(e.target.closest && e.target.closest('.tokdot'))) closeColorPop();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeColorPop(); });
+  function withPick(t) { var c = {}, pk = tokenPick(t); Object.keys(t).forEach(function (k) { c[k] = t[k]; }); if (pk) c.pick = pk; else delete c.pick; return c; }
   function renderTokenList() {
     var box = document.getElementById('map-tokens'); if (!box || !M) return;
     if (!M.tokens.length) { box.replaceChildren(el('p', { class: 'phint', text: 'No tokens yet. Joined characters get a token automatically.' })); return; }
     box.replaceChildren.apply(box, M.tokens.map(function (t) {
       return el('div', { class: 'maptok' + (t.id === selectedTok ? ' sel' : ''), 'data-token': t.id }, [
+        MAP_ON && TBL ? colorDot(t) : null,
         el('span', { class: 'maptokname', text: t.name + (t.kind === 'pc' && !t.online ? ' (offline)' : '') }),
         el('button', { type: 'button', class: 'btn alt small', text: t.hidden ? 'Show' : 'Hide', 'aria-label': (t.hidden ? 'Show ' : 'Hide ') + t.name, onclick: function () { t.hidden = !t.hidden; saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }),
         t.kind === 'pc' ? tablePicker(t.sheetId, t.name, 'mappick') : null,
@@ -391,8 +453,8 @@
       ]),
       el('div', { class: 'pcard' }, [
         el('h2', { text: 'Tokens' }),
-        el('div', { class: 'maprow' }, [el('input', { type: 'text', id: 'map-monster-name', placeholder: 'Monster name', maxlength: '20', 'aria-label': 'Monster name', class: 'mapmonster' }),
-          el('button', { type: 'button', class: 'btn small', id: 'map-add-monster', text: 'Add monster', onclick: addMonster })]),
+        el('div', { class: 'maprow' }, [el('input', { type: 'text', id: 'map-monster-name', placeholder: 'NPC name', maxlength: '20', 'aria-label': 'NPC name', class: 'mapmonster' }),
+          el('button', { type: 'button', class: 'btn small', id: 'map-add-monster', text: 'Add NPC', onclick: addMonster })]),
         el('div', { id: 'map-tokens', class: 'maptokens' }),
         el('p', { class: 'phint', text: 'Drag tokens on the map with "Move tokens" selected. "Hide" keeps a token off players\' screens even outside fog.' })]),
       el('div', { class: 'pcard' }, [
@@ -402,7 +464,7 @@
         session && session.code ? el('button', { type: 'button', class: 'btn alt small', id: 'map-display-open', text: 'Open table display here', onclick: openLocalDisplay }) : null, el('p', { class: 'phint', text: 'Shows the display full screen in this tab, so the session keeps running. For a separate tablet or TV, use the address above.' })]),
       el('div', { class: 'pcard', id: 'map-clear-card' }, [
         el('h2', { text: 'Clear this table' }),
-        el('p', { class: 'phint', text: 'Removes the monster tokens and fog from "' + tableName(TBL.sel) + '" only. Players stay where they are.' }),
+        el('p', { class: 'phint', text: 'Removes the NPC tokens and fog from "' + tableName(TBL.sel) + '" only. Players stay where they are.' }),
         el('button', { type: 'button', class: 'btn alt small danger', id: 'map-clear-table', text: 'Clear this table\u2026', onclick: clearDialog })])
     ]));
     renderMapTools(); renderTokenList(); drawMap();
@@ -579,7 +641,7 @@
     var dlg = el('div', { class: 'dmoverlay', id: 'dm-reset-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': MAP_ON ? 'Reset all tables' : 'Reset table' }, [
       el('div', { class: 'dmoverlaybox pcard' }, [
         el('h2', { text: MAP_ON ? 'Reset all tables?' : 'Reset table?' }),
-        el('p', { class: 'mmsg', text: (MAP_ON ? 'Resets all four tables. ' : '') + 'Removes every player and table display, all character and monster tokens, and the fog. Everyone connected is told. Players can rejoin with the code.' }),
+        el('p', { class: 'mmsg', text: (MAP_ON ? 'Resets all four tables. ' : '') + 'Removes every player and table display, all character and NPC tokens, and the fog. Everyone connected is told. Players can rejoin with the code.' }),
         keepRow,
         el('button', { class: 'btn', id: 'reset-same', text: 'Reset and keep the code ' + (session.code || ''), onclick: function () { close(); resetTable(keep.checked, false); } }),
         el('button', { class: 'btn alt', id: 'reset-new', text: 'Reset and start a new code', onclick: function () { close(); resetTable(keep.checked, true); } }),
@@ -642,7 +704,7 @@
   var TBL = null;
   var DEFAULT_NAMES = ['Main', 'Table 2', 'Table 3', 'Table 4'];
   function loadBundle(m) {
-    var b = { v: 2, sel: 0, tables: [], where: {}, spots: {}, screens: {} };
+    var b = { v: 2, sel: 0, tables: [], where: {}, spots: {}, screens: {}, pcolors: {} };
     var multi = !!(m && m.v === 2 && Array.isArray(m.tables));
     var src = multi ? m.tables : [m];   // v26 saved a single map: it becomes Main
     for (var i = 0; i < 4; i++) {
@@ -655,13 +717,16 @@
       if (m.where && typeof m.where === 'object') b.where = m.where;
       if (m.spots && typeof m.spots === 'object') b.spots = m.spots;
       if (m.screens && typeof m.screens === 'object') b.screens = m.screens;
+    }
+    if (m && m.pcolors && typeof m.pcolors === 'object') Object.keys(m.pcolors).forEach(function (k) { if (window.CSMap.validColor(m.pcolors[k])) b.pcolors[k] = m.pcolors[k]; });
+    if (multi) {
       if (m.show >= 0 && m.show < 4) b.show = m.show;   // v29: table the displays show by default
     }
     return b;
   }
   function bundle() {
     // tables[0] (Main) is also mirrored at the top level
-    var o = { v: 2, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens, show: showDefault() };
+    var o = { v: 2, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens, show: showDefault(), pcolors: TBL.pcolors || {} };
     var main = TBL.tables[0];
     ['img', 'imgId', 'w', 'h', 'grid', 'cols', 'allowMove', 'tokens', 'fogOn', 'fog'].forEach(function (k) { o[k] = main[k]; });
     return o;
@@ -824,7 +889,7 @@
     var dlg = el('div', { class: 'dmoverlay', id: 'dm-clear-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Clear this table' }, [
       el('div', { class: 'dmoverlaybox pcard' }, [
         el('h2', { text: 'Clear "' + tableName(idx) + '"?' }),
-        el('p', { class: 'mmsg', text: 'Removes the monster tokens and fog from this table only. Players on it stay, and the other tables are not changed.' }),
+        el('p', { class: 'mmsg', text: 'Removes the NPC tokens and fog from this table only. Players on it stay, and the other tables are not changed.' }),
         el('label', { class: 'mapcheck', for: 'clear-keep-map' }, [keep, el('span', { text: 'Keep the map image' })]),
         el('button', { class: 'btn', id: 'clear-go', text: 'Clear this table', onclick: function () { close(); clearTable(idx, keep.checked); } }),
         el('button', { class: 'btn alt', id: 'clear-cancel', text: 'Cancel', onclick: close })])]);
