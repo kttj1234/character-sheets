@@ -170,7 +170,18 @@
     if (!Array.isArray(d.tokens)) d.tokens = [];
     return d;
   }
-  function saveMap() { clearTimeout(saveT); saveT = setTimeout(function () { if (M && window.CSMap) window.CSMap.save(MKEY, bundle()); }, 250); }
+  /* v35: remember where each character / familiar token is on its table, so a token that is
+     re-created (for example a familiar whose token was dropped while its owner reconnected after a DM
+     reload) comes back at its last position instead of the default bottom corner. */
+  function rememberSpots() {
+    if (!TBL) return;
+    TBL.tables.forEach(function (TB, i) { TB.tokens.forEach(function (t) {
+      if (t.kind !== 'pc' || !t.sheetId || !isFinite(t.x) || !isFinite(t.y)) return;
+      if (!TBL.spots[t.sheetId]) TBL.spots[t.sheetId] = {};
+      TBL.spots[t.sheetId][i] = { x: t.x, y: t.y };
+    }); });
+  }
+  function saveMap() { rememberSpots(); clearTimeout(saveT); saveT = setTimeout(function () { if (M && window.CSMap) window.CSMap.save(MKEY, bundle()); }, 250); }
   function loadMapLib() {
     return loadScript('map.js');
   }
@@ -205,6 +216,10 @@
       var n = TB.tokens.length;
       TB.tokens = TB.tokens.filter(function (t) {
         if (!(t.kind === 'pc' && t.fam && !live[t.sheetId])) return true;
+        // v35: the owner is connected but its familiar is not (yet) in its summary: keep the familiar token
+        // where it is (a reconnecting owner can send its summary before the familiar is known). It is
+        // removed as before once the owner has gone, or when the owner stopped bringing it (below).
+        if (t.ownerId && live[t.ownerId] && !ownerStoppedFam(t.ownerId, t.sheetId)) return true;
         // v34: a familiar ghost stays until it is brought again (or the DM removes / clears it)
         return !!(ghostsOn() && t.ghost);
       });
@@ -632,6 +647,23 @@
     p.fam = f && p.famOff !== f.id ? f : null;     // the DM removed this familiar on its own
   }
   function famOf(p) { return p && !isViewer(p) && p.summary && p.fam ? p.fam : null; }
+  // v35: true when the connected owner explicitly is not bringing this familiar (stopped bringing it,
+  // or the DM removed it). Unknown owners count as stopped, so old behaviour is kept.
+  function ownerStoppedFam(oid, fid) {
+    if (!session) return true;
+    var found = false, stopped = true;
+    Object.keys(session.peers).forEach(function (pid) {
+      var p = session.peers[pid];
+      if (isViewer(p) || sheetOf(p) !== oid) return;
+      found = true;
+      var fm = famOf(p);
+      if (fm && fm.id === fid) stopped = false;
+      else if (p.famOff === fid) stopped = true;
+      else if (p.summary && !cleanFam(p.summary.familiar)) stopped = true;
+      else stopped = false;   // summary not received yet
+    });
+    return !found || stopped;
+  }
   function syncFamToken(p, pid, fm) {
     if (!fm) return false;
     var changed = false, fid = fm.id;
