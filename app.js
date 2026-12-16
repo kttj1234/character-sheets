@@ -257,6 +257,76 @@ function requestPersist() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* ignore */ }
 }
 
+
+/* =====================================================================
+   v31: official link between a character sheet and a familiar sheet. They stay two separate sheets.
+   The link is the familiar's top-level "owner" (the character's sheet id): one owner per familiar,
+   a character can have several familiars. Behind Settings > Familiar link (on by default). */
+function famLinkOn() { return ST.famlink !== false; }
+function ownerOf(f) {
+  if (!famLinkOn() || !f || f.type !== 'familiar' || typeof f.owner !== 'string') return null;
+  var o = loadOne(f.owner);
+  return o && o.type === 'character' ? o : null;
+}
+function familiarsOf(cid) {
+  if (!famLinkOn()) return [];
+  return loadAll().filter(function (s) { return s.type === 'familiar' && s.owner === cid; });
+}
+function setOwner(fam, cid) {
+  var f = loadOne(fam.id) || fam;
+  if (cid) f.owner = cid; else delete f.owner;
+  f.updated = Date.now();
+  save(f);
+  if (fam !== f) { if (cid) fam.owner = cid; else delete fam.owner; }
+}
+function clearLinksTo(cid) {   // character deleted: its familiars stay, unlinked
+  loadAll().forEach(function (s) { if (s.type === 'familiar' && s.owner === cid) { delete s.owner; save(s); } });
+}
+function famRowCharacter(ch) {
+  var locked = isLocked(ch);
+  var fams = familiarsOf(ch.id);
+  var kids = [el('span', { class: 'famlbl', text: fams.length > 1 ? 'Familiars' : 'Familiar' })];
+  fams.forEach(function (f) {
+    kids.push(el('span', { class: 'famitem', 'data-fam': f.id }, [
+      el('span', { class: 'famname', text: '\ud83d\udc26 ' + sheetName(f) }),
+      el('button', { type: 'button', class: 'btn alt small famopen', text: 'Open', 'aria-label': 'Open ' + sheetName(f), onclick: function () { go('#/sheet/' + f.id); } }),
+      el('button', { type: 'button', class: 'btn alt small famunlink', text: 'Unlink', 'aria-label': 'Unlink ' + sheetName(f), disabled: locked, onclick: function () {
+        if (isLocked(ch)) return;
+        setOwner(f, null); toast('Unlinked ' + sheetName(f)); route();
+      } })]));
+  });
+  var avail = loadAll().filter(function (s) { return s.type === 'familiar' && s.owner !== ch.id; });
+  var sel = el('select', { id: 'fam-pick', class: 'fampick', 'aria-label': 'Link a familiar sheet', disabled: locked });
+  sel.append(el('option', { value: '', text: fams.length ? '+ Link another familiar\u2026' : 'Choose a familiar\u2026' }));
+  avail.forEach(function (f) {
+    var o = ownerOf(f);
+    sel.append(el('option', { value: f.id, text: sheetName(f) + (o ? ' (familiar of ' + sheetName(o) + ')' : '') }));
+  });
+  sel.append(el('option', { value: '__new', text: '+ New familiar for ' + sheetName(ch) }));
+  sel.addEventListener('change', function () {
+    var v = sel.value; sel.value = '';
+    if (!v || isLocked(ch)) return;
+    if (v === '__new') { var f = createSheet('familiar'); if (!f) return; setOwner(f, ch.id); go('#/sheet/' + f.id); return; }
+    var f = loadOne(v); if (!f) return;
+    var o = ownerOf(f);
+    if (o && o.id !== ch.id && !window.confirm('"' + sheetName(f) + '" is the familiar of ' + sheetName(o) + '. Make it the familiar of ' + sheetName(ch) + ' instead?')) return;
+    setOwner(f, ch.id); toast(sheetName(f) + ' is now the familiar of ' + sheetName(ch)); route();
+  });
+  kids.push(sel);
+  return el('div', { class: 'famrow', id: 'fam-row' }, kids);
+}
+function famRowFamiliar(f) {
+  var o = ownerOf(f);
+  if (!o) return null;
+  return el('div', { class: 'famrow famof', id: 'fam-of' }, [
+    el('span', { class: 'famname', text: 'Familiar of ' + sheetName(o) }),
+    el('button', { type: 'button', class: 'btn alt small', id: 'fam-of-open', text: 'Open ' + sheetName(o), onclick: function () { go('#/sheet/' + o.id); } })]);
+}
+function famHomeTag(s) {
+  var o = ownerOf(s);
+  return o ? el('div', { class: 'm famtag', text: '\u21b3 ' + sheetName(o) }) : null;
+}
+
 /* ---------- sheet CRUD ---------- */
 function createSheet(type) {
   var now = Date.now();
@@ -738,6 +808,7 @@ function viewList() {
         s.data.portrait ? el('img', { class: 'cardimg', src: s.data.portrait, alt: '' }) : null,
         el('div', { class: 't' }, [isLocked(s) ? lockGlyph(true, 'lockglyph cardlock') : null, sheetName(s)]),
         el('div', { class: 'm' }, [el('span', { class: 'badge', text: t.label }), sum]),
+        famHomeTag(s),
         el('div', { class: 'm', text: 'Edited ' + fmtDate(s.updated) })
       ]),
       el('div', { class: 'acts' }, [
@@ -785,6 +856,7 @@ function remove(s) {
   if (isLocked(s)) { openModal('Sheet is locked', [el('p', { class: 'mmsg', id: 'locked-delete-msg', text: '"' + sheetName(s) + '" is locked. Unlock it first (open the sheet and tap the padlock at the top), then delete it.' }), el('button', { class: 'btn alt', text: 'OK', onclick: closeModal })]); return; }
   if (window.confirm('Delete "' + sheetName(s) + '"? This cannot be undone.')) {
     try { localStorage.removeItem(PREFIX + s.id); } catch (e) { /* ignore */ }
+    if (s.type === 'character') clearLinksTo(s.id);   // v31: its familiars stay, just unlinked
     toast('Deleted');
     route();
   }
@@ -842,6 +914,8 @@ function viewSheet(id) {
       el('button', { class: 'btn alt small', id: 'share-btn', text: 'Share', onclick: function () { shareSheet(sheet); } }),
       ST.level && sheet.type === 'character' ? el('button', { class: 'btn small', id: 'levelup-btn', text: '⬆ Level up', onclick: function () { levelUp(sheet); } }) : null]));
     if (tab.id === type.tabs[0].id && ST.table) panel.append(tableCardControls(sheet));
+    if (tab.id === type.tabs[0].id && famLinkOn() && sheet.type === 'character') panel.append(famRowCharacter(sheet));
+    if (tab.id === type.tabs[0].id && sheet.type === 'familiar') { var fo = famRowFamiliar(sheet); if (fo) panel.append(fo); }
     tab.blocks.forEach(function (b) { panel.append(renderBlock(sheet, b)); });
     panels.push(panel);
     body.append(panel);
@@ -910,7 +984,7 @@ function importFile(file) {
     try { parsed = JSON.parse(String(r.result)); } catch (e) { toast('That file is not valid JSON.', 4000); return; }
     var list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.sheets) ? parsed.sheets : (parsed && parsed.type && parsed.data ? [parsed] : null));
     if (!list) { toast('No sheets found in that file.', 4000); return; }
-    var added = 0, updated = 0, skipped = 0, bad = 0, failed = false;
+    var added = 0, updated = 0, skipped = 0, bad = 0, failed = false, remap31 = {};
     var shared = parsed && parsed.kind === 'share';
     if (shared) {
       list.forEach(function (raw) { if (!raw || !TYPES[raw.type] || !raw.data || typeof raw.data !== 'object') { bad++; return; } if (addSharedCopy(raw.type, raw.data)) added++; else failed = true; });
@@ -926,13 +1000,15 @@ function importFile(file) {
         created: Number(raw.created) || now, updated: Number(raw.updated) || now
       };
       if (raw.locked === true) inc.locked = true;
+      if (raw.type === 'familiar' && typeof raw.owner === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.owner)) inc.owner = raw.owner;
       var have = loadOne(id);
       if (have && have.type === inc.type) {
         if (inc.updated > (have.updated || 0)) { if (save(inc)) updated++; else failed = true; } else skipped++;
       } else if (have) {
-        inc.id = uid(); if (save(inc)) added++; else failed = true;
+        inc.id = uid(); remap31[id] = inc.id; if (save(inc)) added++; else failed = true;
       } else if (save(inc)) added++; else failed = true;
     });
+    remapOwners31(remap31);
     var msg = 'Imported ' + added + ' new' + (updated ? ', ' + updated + ' updated' : '') + (skipped ? ', ' + skipped + ' already up to date' : '') + (bad ? ', ' + bad + ' invalid skipped' : '') + '.';
     if (failed) msg += ' Some could not be saved (storage full?).';
     toast(msg, 4500);
@@ -1024,7 +1100,7 @@ function normSettings(s) {
   s = s || {};
   return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
-    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false };
+    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false };
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -1572,6 +1648,7 @@ function openSettings() {
       }))]),
     sw('set-art', 'art', 'Character art', 'A "Create art from description" button next to the portrait photo picker. Uploading your own photo always works.'),
     sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
+    sw('set-famlink', 'famlink', 'Familiar link', 'Link a familiar sheet to its character: a Familiar row on the character, a "Familiar of" line on the familiar, and a tag on the home screen. The sheets stay separate.'),
     sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'),
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
     sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'),
@@ -1604,12 +1681,17 @@ function backupAll() {
   var payload = { format: FORMAT, version: FORMAT_VERSION, kind: 'backup', app: 'sheets-v' + APP_VERSION, exported: new Date().toISOString(), settings: ST, rolls: loadRolls(), sheets: sheets };
   shareOrDownload(JSON.stringify(payload), 'character-sheets-backup-' + stamp() + '.json', 'Character Sheets backup', 'Backup shared');
 }
+function remapOwners31(map) {   // v31: a sheet got a new id on import/restore: point familiar links at the new id
+  if (!map || !Object.keys(map).length) return;
+  loadAll().forEach(function (s) { if (s.type === 'familiar' && s.owner && map[s.owner]) { s.owner = map[s.owner]; save(s); } });
+}
 function cleanSheet(raw) {
   if (!raw || !TYPES[raw.type] || !raw.data || typeof raw.data !== 'object') return null;
   var now = Date.now();
   var o = { id: typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : uid(), type: raw.type, data: cleanData(raw.data),
     created: Number(raw.created) || now, updated: Number(raw.updated) || now };
   if (raw.locked === true) o.locked = true;
+  if (raw.type === 'familiar' && typeof raw.owner === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.owner)) o.owner = raw.owner;
   return o;
 }
 function restoreFile(file) {
@@ -1637,13 +1719,14 @@ function restoreFile(file) {
   r.readAsText(file);
 }
 function doRestore(good, parsed, replace) {
-  var before = loadAll(), added = 0, updated = 0, skipped = 0, failed = false;
+  var before = loadAll(), added = 0, updated = 0, skipped = 0, failed = false, remap31 = {};
   if (replace) before.forEach(function (s) { try { localStorage.removeItem(PREFIX + s.id); } catch (e) { /* ignore */ } });
   good.forEach(function (inc) {
     var cur = replace ? null : loadOne(inc.id);
     if (cur && cur.type === inc.type) { if (inc.updated > (cur.updated || 0)) { if (save(inc)) updated++; else failed = true; } else skipped++; }
-    else { if (cur) inc.id = uid(); if (save(inc)) added++; else failed = true; }
+    else { if (cur) { var old31 = inc.id; inc.id = uid(); remap31[old31] = inc.id; } if (save(inc)) added++; else failed = true; }
   });
+  remapOwners31(remap31);
   if (failed && replace) {
     loadAll().forEach(function (s) { try { localStorage.removeItem(PREFIX + s.id); } catch (e) { /* ignore */ } });
     before.forEach(save);
@@ -3585,7 +3668,29 @@ function tableSummary(s) {
   });
   out.conc = String(d.conc_spell || '').trim();
   if (typeof d.portrait === 'string' && /^data:image\//.test(d.portrait)) out.portrait = d.portrait;
+  var fam = broughtFamiliar(s);
+  if (fam) {
+    var fs = tableSummaryRaw(fam);
+    out.familiar = { id: fam.id, name: fs.name, hp: fs.hp, hpMax: fs.hpMax, ac: fs.ac, portrait: fs.portrait || '' };
+  }
   return out;
+}
+function tableSummaryRaw(s) {   // summary without the familiar part
+  var keep = tableFamSent; tableFamSent = false;
+  try { return tableSummary(s); } finally { tableFamSent = keep; }
+}
+var tableFamSent = true;   // v31: false while building the familiar's own summary
+function broughtFamiliar(s) {
+  if (!tableFamSent || !ST.table || !s || s.type !== 'character') return null;
+  var w = tableWanted();
+  if (!w || w.id !== s.id || !w.fam) return null;
+  var f = loadOne(w.fam);
+  return f && f.type === 'familiar' ? f : null;
+}
+function linkedFamiliarOf(s) {
+  if (!s || s.type !== 'character') return null;
+  var f = loadAll().filter(function (x) { return x.type === 'familiar' && x.owner === s.id; })[0];
+  return f || null;
 }
 var tableLastSent = '', tableTimer = null, tableBeat = 0;
 function tableSendSummary(force) {
@@ -3599,19 +3704,26 @@ function tableSendSummary(force) {
 }
 function tableStartWatch() {
   clearInterval(tableTimer);
-  tableTimer = setInterval(function () { tableBeat++; if (tableBeat % 5 === 0) tableLastSent = ''; tableSendSummary(false); tablePaintIndicators();
+  tableTimer = setInterval(function () { tableBeat++; if (tableBeat % 5 === 0) tableLastSent = ''; tableSendSummary(false); famTablePaint(); tablePaintIndicators();
     if (tableConn && tableStatus === 'connected' && tableBeat % 5 === 2) { try { tableConn.send({ type: 'ping' }); } catch (e) { /* ignore */ } } }, 1000);
 }
-function tableJoin(sheetId, code) {
+function tableJoin(sheetId, code, famId) {
   code = window.CSTable.codeFromText(code);
   if (code.length < 4) { toast('Enter the join code from the DM.'); return; }
   if (tableConn) tableLeave(true);
   tableSheetId = sheetId; tableLastSent = '';
-  tableRemember({ code: code, id: sheetId });
+  if (famId === undefined) { var pw = tableWanted(); famId = pw && pw.id === sheetId && pw.code === code ? pw.fam : ''; }   // v31: resuming after a reload keeps the familiar
+  tableRemember(famId ? { code: code, id: sheetId, fam: famId } : { code: code, id: sheetId });
   tableConn = window.CSTable.join(code, {
     onStatus: function (st) { tableStatus = st; tablePaintIndicators(); },
     onConnected: function () { tableLastSent = ''; tableSendSummary(true); if (ST.map && tableConn) tableConn.send({ type: 'mapneed' }); toast('Joined the table'); },
-    onData: function (d) { pmOnData(d); },
+    onData: function (d) {
+      if (d && d.type === 'famremoved') {   // v31: the DM removed the familiar on its own
+        var w = tableWanted(); if (w && w.fam && (!d.id || w.fam === d.id)) { delete w.fam; tableRemember(w); tableLastSent = ''; toast('The DM removed your familiar from the table.', 4000); route(); }
+        return;
+      }
+      pmOnData(d);
+    },
     onKicked: function () { tableConn = null; tableSheetId = null; tableRemember(null); tableStatus = ''; pmReset(); toast('The DM ended your connection.'); route(); },
     onRemoved: function (d) {   // v25: removed or table reset by the DM; not a ban, can rejoin with the code
       tableConn = null; tableSheetId = null; tableRemember(null); tableStatus = ''; clearInterval(tableTimer); pmReset();
@@ -3646,6 +3758,7 @@ function tablePaintIndicators() {
   });
   document.querySelectorAll('.tableleave').forEach(function (b) { b.hidden = !(tableConn && b.getAttribute('data-id') === tableSheetId); });
   document.querySelectorAll('.tablemap').forEach(function (b) { b.hidden = !(ST.map && tableConn && b.getAttribute('data-id') === tableSheetId); });
+  famTablePaint();
   if (pmOpen && !tableConn) pmClose();
   var ps = document.getElementById('pm-status'); if (ps) { ps.textContent = tableStatusText(); ps.className = 'tableind pmstat ' + (tableStatus === 'connected' ? 'ok' : 'wait'); }
 }
@@ -3658,9 +3771,14 @@ function tableJoinDialog(sheetId) {
   var scanBox = el('div', { class: 'scanbox', id: 'join-scan', hidden: true });
   var stream = null, raf = 0;
   function stopScan() { cancelAnimationFrame(raf); if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; } scanBox.hidden = true; }
-  function doJoin(code) { stopScan(); closeModal(); loadTableLib().then(function () { tableJoin(sheetId, code); route(); }, function () { toast('Could not load table connect. Check your connection once.', 4000); }); }
-  var kids = [el('p', { class: 'mmsg', text: 'Join as ' + sheetName(s) + '. Enter the code shown on the DM screen, or scan its QR code.' }), inp,
-    el('button', { class: 'btn', id: 'join-go', text: 'Join', onclick: function () { doJoin(inp.value); } })];
+  var bring = null, linked = ST.table ? linkedFamiliarOf(s) : null;
+  function doJoin(code) { var fid = bring && bring.checked && linked ? linked.id : ''; stopScan(); closeModal(); loadTableLib().then(function () { tableJoin(sheetId, code, fid); route(); }, function () { toast('Could not load table connect. Check your connection once.', 4000); }); }
+  var kids = [el('p', { class: 'mmsg', text: 'Join as ' + sheetName(s) + '. Enter the code shown on the DM screen, or scan its QR code.' }), inp];
+  if (linked) {
+    bring = el('input', { type: 'checkbox', id: 'join-bring-fam', class: 'mapchk' }); bring.checked = false;
+    kids.push(el('label', { class: 'bringfam', for: 'join-bring-fam' }, [bring, el('span', { text: 'Bring ' + sheetName(linked) + ' (familiar)' })]));
+  }
+  kids.push(el('button', { class: 'btn', id: 'join-go', text: 'Join', onclick: function () { doJoin(inp.value); } }));
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.BarcodeDetector) {
     kids.push(el('button', { class: 'btn alt', id: 'join-scan-btn', text: 'Scan QR code', onclick: function () {
       scanBox.hidden = false;
@@ -3690,7 +3808,30 @@ function tableCardControls(s) {
     el('button', { type: 'button', class: 'btn alt small tablejoin', 'data-id': s.id, text: 'Join table', onclick: function () { tableJoinDialog(s.id); } }),
     tableIndicator(s.id),
     ST.map ? el('button', { type: 'button', class: 'btn alt small tablemap', 'data-id': s.id, text: 'Map', hidden: true, onclick: pmShow }) : null,
-    el('button', { type: 'button', class: 'btn alt small tableleave', 'data-id': s.id, text: 'Leave table', onclick: function () { tableLeave(); } })]);
+    el('button', { type: 'button', class: 'btn alt small tableleave', 'data-id': s.id, text: 'Leave table', onclick: function () { tableLeave(); } }),
+    famTableBtn(s)]);
+}
+function famTableBtn(s) {
+  var linked = linkedFamiliarOf(s); if (!linked) return null;
+  var w = tableWanted();
+  var brought = !!(w && w.id === s.id && w.fam);
+  return el('button', { type: 'button', class: 'btn alt small tablefam', 'data-id': s.id, 'data-fam': linked.id, hidden: !(tableConn && tableSheetId === s.id),
+    text: brought ? 'Remove ' + sheetName(linked) : 'Bring ' + sheetName(linked),
+    onclick: function () {
+      var w = tableWanted(); if (!w || !tableConn || tableSheetId !== s.id) return;
+      if (w.fam) { delete w.fam; tableRemember(w); toast(sheetName(linked) + ' removed from the table'); }
+      else { w.fam = linked.id; tableRemember(w); toast(sheetName(linked) + ' joins the table'); }
+      tableLastSent = ''; tableSendSummary(true);
+      route();
+    } });
+}
+function famTablePaint() {
+  document.querySelectorAll('.tablefam').forEach(function (b) {
+    var id = b.getAttribute('data-id');
+    b.hidden = !(tableConn && id === tableSheetId);
+    var w = tableWanted(), f = loadOne(b.getAttribute('data-fam'));
+    if (f) b.textContent = (w && w.id === id && w.fam ? 'Remove ' : 'Bring ') + sheetName(f);
+  });
 }
 function tableResume() {
   if (!ST.table || tableConn) return;
@@ -3744,27 +3885,75 @@ if ('serviceWorker' in navigator) {
    v23: player map view. Only when Settings > Table map is on and this character is joined.
    Receives the map, tokens and the fog players may see from the DM. Can move only its own token,
    and only while the DM allows it. Never changes the sheet. */
-var pmState = null, pmImg = '', pmImgId = '', pmRx = null, pmOpen = false, pmCanvas = null, pmBox = null, pmDrag = null, pmLibP = null;
+var pmState = null, pmImg = '', pmImgId = '', pmRx = null, pmOpen = false,
+  pmFamState = null, pmFamImg = '', pmFamRx = null, pmSel = 'me';   // v31: the familiar's table when it is elsewhere, and which token is being moved
+var pmCanvas = null, pmBox = null, pmDrag = null, pmLibP = null;
 function pmWanted() { return ST.map && !!tableConn; }
 function pmLoad() {
   if (window.CSMap) return Promise.resolve();
   if (!pmLibP) pmLibP = loadScript('map.js');
   return pmLibP;
 }
-function pmReset() { pmState = null; pmImg = ''; pmImgId = ''; pmRx = null; if (pmOpen) pmClose(); }
+function pmReset() { pmState = null; pmImg = ''; pmImgId = ''; pmRx = null; pmFamState = null; pmFamImg = ''; pmFamRx = null; pmSel = 'me'; if (pmOpen) pmClose(); }
 function pmOnData(d) {
-  if (!ST.map || !d || typeof d !== 'object' || (d.type !== 'mapimg' && d.type !== 'mapstate')) return;
+  if (!ST.map || !d || typeof d !== 'object' || (d.type !== 'mapimg' && d.type !== 'mapstate' && d.type !== 'mapfamstate')) return;
   pmLoad().then(function () {
-    if (d.type === 'mapimg') {
+    if (d.fam && d.type === 'mapimg') {
+      if (d.n === 0) { pmFamImg = ''; }
+      else { if (!pmFamRx) pmFamRx = new window.CSMap.ImageRx(); var gf = pmFamRx.add(d); if (gf) pmFamImg = gf.img; }
+    } else if (d.type === 'mapfamstate') {
+      pmFamState = d;
+    } else if (d.type === 'mapimg') {
       if (d.n === 0) { pmImg = ''; pmImgId = ''; }
       else { if (!pmRx) pmRx = new window.CSMap.ImageRx(); var got = pmRx.add(d); if (got) { pmImg = got.img; pmImgId = got.id; } }
-    } else pmState = d;
+    } else { pmState = d; if (!d.fam) pmFamState = null; }
     tablePaintIndicators();
     if (pmOpen) pmDraw();
   }, function () { /* offline */ });
 }
+function pmHasFam() { return !!(pmState && pmState.fam); }
+function pmView() {   // v31: the table shown: the familiar's own table only while "Moving: familiar" is selected and it is elsewhere
+  if (pmHasFam() && pmSel === 'fam' && pmFamState) return { st: pmFamState, img: pmFamImg };
+  return { st: pmState, img: pmImg };
+}
 function pmTokens() {
-  return (pmState && pmState.tokens || []).map(function (t) { var c = {}; Object.keys(t).forEach(function (k) { c[k] = t[k]; }); c.mine = !!(pmState.me && t.kind === 'pc' && t.sheetId === pmState.me); return c; });
+  var v = pmView(), st = v.st;
+  return (st && st.tokens || []).map(function (t) {
+    var c = {}; Object.keys(t).forEach(function (k) { c[k] = t[k]; });
+    c.mine = !!(st.me && t.kind === 'pc' && (t.sheetId === st.me || (st.fam && t.sheetId === st.fam)));
+    return c;
+  });
+}
+function pmSelSheet() {
+  if (!pmState) return '';
+  return pmHasFam() && pmSel === 'fam' ? pmState.fam : pmState.me;
+}
+function pmMovingBar() {
+  var bar = document.getElementById('pm-moving');
+  if (!pmHasFam()) { if (bar) bar.remove(); return; }
+  var host = document.getElementById('pmap'); if (!host) return;
+  if (!bar) {
+    bar = el('div', { class: 'pmmoving', id: 'pm-moving' }, [el('span', { class: 'pmmovinglbl', text: 'Moving:' }),
+      el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Moving' }, [['me', 'pm-move-me'], ['fam', 'pm-move-fam']].map(function (k) {
+        return el('button', { type: 'button', class: 'segb', id: k[1], role: 'radio', onclick: function () { pmSel = k[0]; pmDraw(); } });
+      }))]);
+    var box = document.getElementById('pm-box'); host.insertBefore(bar, box);
+  }
+  var ft = pmFamToken();
+  var names = { me: pmOwnName(pmState.me), fam: ft ? ft.name : 'Familiar' };
+  bar.querySelector('#pm-move-me').textContent = names.me;
+  bar.querySelector('#pm-move-fam').textContent = names.fam;
+  ['me', 'fam'].forEach(function (k) { var b = bar.querySelector(k === 'me' ? '#pm-move-me' : '#pm-move-fam'); b.classList.toggle('on', pmSel === k); b.setAttribute('aria-checked', String(pmSel === k)); });
+}
+function pmFamToken() {
+  var all = ((pmState && pmState.tokens) || []).concat((pmFamState && pmFamState.tokens) || []);
+  return all.filter(function (t) { return pmState && t.sheetId === pmState.fam; })[0] || null;
+}
+function pmOwnName(sid) {
+  var s = sid ? loadOne(sid) : null;
+  if (s) return sheetName(s);
+  var t = ((pmState && pmState.tokens) || []).filter(function (q) { return q.sheetId === sid; })[0];
+  return t ? t.name : 'Me';
 }
 function pmDraw() {
   if (!pmOpen || !pmCanvas || !window.CSMap) return;
@@ -3776,18 +3965,26 @@ function pmDraw() {
   }
   if (msg) msg.hidden = true;
   pmCanvas.hidden = false;
-  window.CSMap.fitCanvas(pmCanvas, pmBox, pmState.w, pmState.h);
-  window.CSMap.draw(pmCanvas, { img: pmImg, grid: pmState.grid, cols: pmState.cols, fog: pmState.fogOn ? pmState.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw });
-  pmCanvas.setAttribute('data-map', JSON.stringify({ img: pmImg.length, imgId: pmState.imgId, grid: !!pmState.grid, fogOn: !!pmState.fogOn, allowMove: !!pmState.allowMove, me: pmState.me, tokens: pmState.tokens }));
-  if (hint) hint.textContent = pmState.allowMove ? 'Drag your token (gold ring) to move it.' : 'The DM moves the tokens.';
+  var v = pmView(), vs = v.st;
+  window.CSMap.fitCanvas(pmCanvas, pmBox, vs.w, vs.h);
+  window.CSMap.draw(pmCanvas, { img: v.img, grid: vs.grid, cols: vs.cols, fog: vs.fogOn ? vs.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw });
+  pmCanvas.setAttribute('data-map', JSON.stringify({ img: v.img.length, imgId: vs.imgId, grid: !!vs.grid, fogOn: !!vs.fogOn, allowMove: !!vs.allowMove, me: vs.me, fam: pmState.fam || '', sel: pmSelSheet(), table: vs.table, tokens: vs.tokens }));
+  if (hint) hint.textContent = vs.allowMove ? (pmHasFam() ? 'Drag the selected token (gold ring) to move it.' : 'Drag your token (gold ring) to move it.') : 'The DM moves the tokens.';
+  pmMovingBar();
   pmPaintName();
 }
 function pmPaintName() {   // v27: show which table this player is on
   var n = document.getElementById('pm-table'); if (!n) return;
-  var nm = pmState && pmState.tableName ? String(pmState.tableName) : '';
+  var vs = pmView().st;
+  var nm = vs && vs.tableName ? String(vs.tableName) : '';
   n.textContent = nm; n.hidden = !nm;
 }
-function pmMine() { return pmTokens().filter(function (t) { return t.mine; })[0]; }
+function pmMine() {
+  var sel = pmSelSheet();
+  var list = pmTokens().filter(function (t) { return t.mine; });
+  if (pmHasFam()) { var s = list.filter(function (t) { return t.sheetId === sel; })[0]; if (s) return s; if (pmSel === 'fam') return null; }
+  return list.filter(function (t) { return t.sheetId === pmState.me; })[0] || list[0];
+}
 function pmDown(e) {
   if (!pmState || !pmState.allowMove) return;
   var me = pmMine(); if (!me) return;
@@ -3808,7 +4005,11 @@ function pmUp() {
   if (!pmDrag || !pmState) { pmDrag = null; return; }
   var t = (pmState.tokens || []).filter(function (q) { return q.id === pmDrag; })[0];
   pmDrag = null;
-  if (t && tableConn && tableStatus === 'connected') tableConn.send({ type: 'tokenmove', x: t.x, y: t.y });
+  if (t && tableConn && tableStatus === 'connected') {
+    var mv = { type: 'tokenmove', x: t.x, y: t.y };
+    if (pmHasFam() && t.sheetId && t.sheetId !== pmState.me) mv.sheet = t.sheetId;
+    tableConn.send(mv);
+  }
 }
 function pmClose() {
   pmOpen = false; pmCanvas = null; pmBox = null; pmDrag = null;

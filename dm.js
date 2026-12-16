@@ -97,7 +97,8 @@
       el('div', { class: 'dmline' }, [el('small', { text: 'Conditions' }), el('span', { class: 'dmconds' }, conds.length ? conds.map(function (c) { return el('span', { class: 'dmchip', text: String(c) }); }) : [el('span', { class: 'dmmuted', text: 'None' })])]),
       s.type === 'familiar' ? null : el('div', { class: 'dmline' }, [el('small', { text: 'Spell slots used' }), el('span', { class: 'dmslots' }, slots.length ? slots.map(function (x) { return el('span', { class: 'dmslot' + (x.used >= x.max ? ' spent' : ''), text: 'L' + x.l + ': ' + x.used + '/' + x.max }); }) : [el('span', { class: 'dmmuted', text: 'None' })])]),
       s.conc ? el('div', { class: 'dmline conc' }, [el('small', { text: 'Concentrating' }), el('span', { text: String(s.conc) })]) : null,
-      el('div', { class: 'dmcardfoot' }, [dc ? el('span', { class: 'dcbadge', text: 'Disconnected' }) : null, MAP_ON && TBL && s.id ? tablePicker(String(s.id), s.name || 'player', 'partypick') : null, removeBtn(peerId, s.name || 'player')])
+      el('div', { class: 'dmcardfoot' }, [dc ? el('span', { class: 'dcbadge', text: 'Disconnected' }) : null, MAP_ON && TBL && s.id ? tablePicker(String(s.id), s.name || 'player', 'partypick') : null, removeBtn(peerId, s.name || 'player')]),
+      famSubCard(peerId, p)
     ]);
   }
   function renderParty() {
@@ -183,6 +184,7 @@
     Object.keys(session.peers).forEach(function (pid) {
       var p = session.peers[pid]; if (isViewer(p) || !p.summary) return;
       var s = p.summary, sid = String(s.id || pid); live[sid] = true;
+      var fm = famOf(p); if (fm) live[fm.id] = true;
       var ti = tableOfSheet(sid), TB = TBL.tables[ti];
       var mine = findPc(sid).filter(function (f) { return f.i === ti; })[0];
       findPc(sid).forEach(function (f) { if (f.i !== ti) { f.T.tokens = f.T.tokens.filter(function (x) { return x !== f.t; }); changed = true; } });
@@ -195,6 +197,13 @@
       if (t.name !== (s.name || 'Unnamed')) { t.name = s.name || 'Unnamed'; changed = true; }
       var por = typeof s.portrait === 'string' && /^data:image\//.test(s.portrait) ? s.portrait : '';
       if (t.portrait !== por) { t.portrait = por; changed = true; }
+      if (syncFamToken(p, pid, fm)) changed = true;
+    });
+    // v31: a familiar the player stopped bringing (or the DM removed) leaves the map
+    TBL.tables.forEach(function (TB) {
+      var n = TB.tokens.length;
+      TB.tokens = TB.tokens.filter(function (t) { return !(t.kind === 'pc' && t.fam && !live[t.sheetId]); });
+      if (TB.tokens.length !== n) changed = true;
     });
     TBL.tables.forEach(function (TB) { TB.tokens.forEach(function (t) {
       if (t.kind === 'pc' && !live[t.sheetId] && t.online) { t.online = false; changed = true; }
@@ -208,10 +217,12 @@
     MM = MM || M;
     return MM.tokens.filter(function (t) {
       if (forSheet && t.kind === 'pc' && t.sheetId === forSheet) return true;   // you always see your own token
+      if (forSheet && t.kind === 'pc' && t.fam && t.ownerId === forSheet) return true;   // v31: and your familiar
       if (t.hidden) return false;
       return !(MM.fogOn && window.CSMap.isFogged(MM.fog, t.x, t.y));
     }).map(function (t) {
       var o = { id: t.id, kind: t.kind, sheetId: t.sheetId || '', name: t.name, portrait: t.portrait || '', color: t.color || '', x: t.x, y: t.y };
+      if (t.fam) { o.fam = true; o.ownerId = t.ownerId || ''; }
       var pk = tokenPick(t); if (pk) o.pick = pk;   // v30
       return o;
     });
@@ -231,7 +242,22 @@
     var ti = tableForPeer(p, pid), MM = TBL.tables[ti];
     if (MM.img && p.mapImg !== MM.imgId) { p.mapImg = MM.imgId; window.CSMap.sendImage(function (d) { session.send(pid, d); }, MM.imgId, MM.img); }
     if (!MM.img && p.mapImg !== '') { p.mapImg = ''; session.send(pid, { type: 'mapimg', id: '', part: -1, n: 0 }); }
-    session.send(pid, mapStateFor(p, ti));
+    var st = mapStateFor(p, ti);
+    var fm = !isViewer(p) ? famOf(p) : null;
+    if (fm) {
+      st.fam = fm.id;
+      var fi = tableOfSheet(fm.id);
+      if (fi !== ti) {
+        var FM = TBL.tables[fi];
+        if (FM.img && p.mapImgF !== FM.imgId) { p.mapImgF = FM.imgId; window.CSMap.sendImage(function (d) { d.fam = true; session.send(pid, d); }, FM.imgId, FM.img); }
+        if (!FM.img && p.mapImgF !== '') { p.mapImgF = ''; session.send(pid, { type: 'mapimg', id: '', part: -1, n: 0, fam: true }); }
+        var fs = mapStateFor(p, fi); fs.type = 'mapfamstate'; fs.fam = fm.id;
+        session.send(pid, st);
+        session.send(pid, fs);
+        return;
+      }
+    } else if (p.mapImgF) { p.mapImgF = null; }
+    session.send(pid, st);
   }
   var bcT = null;
   function broadcastMap() {
@@ -245,12 +271,17 @@
     if (d.type === 'summary' || d.type === 'hello' || d.type === 'viewer' || d.type === 'mapneed') {
       if (!M) return;
       syncTokens();
-      if (d.type === 'mapneed' && p) p.mapImg = null;
+      if (d.type === 'mapneed' && p) { p.mapImg = null; p.mapImgF = null; }
       sendMapTo(pid);
       if (dmTab === 'map') drawMap();
       renderTokenList();
     } else if (d.type === 'tokenmove' && M && p && p.summary && !isViewer(p)) {
       var sid = String(p.summary.id || ''), x = Number(d.x), y = Number(d.y);
+      if (d.sheet && String(d.sheet) !== sid) {   // v31: moving the familiar
+        var fm = famOf(p);
+        if (!fm || String(d.sheet) !== fm.id) return;
+        sid = fm.id;
+      }
       var PT = TBL.tables[tableOfSheet(sid)];
       if (!PT.allowMove) return;
       if (!isFinite(x) || !isFinite(y)) return;
@@ -419,6 +450,7 @@
         el('span', { class: 'maptokname', text: t.name + (t.kind === 'pc' && !t.online ? ' (offline)' : '') }),
         el('button', { type: 'button', class: 'btn alt small', text: t.hidden ? 'Show' : 'Hide', 'aria-label': (t.hidden ? 'Show ' : 'Hide ') + t.name, onclick: function () { t.hidden = !t.hidden; saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }),
         t.kind === 'pc' ? tablePicker(t.sheetId, t.name, 'mappick') : null,
+        t.kind === 'pc' && t.fam ? el('button', { type: 'button', class: 'btn alt small danger dmremove famremove', text: 'Remove', 'aria-label': 'Remove ' + t.name + ' from the table', onclick: function () { if (window.confirm('Remove ' + t.name + ' from the table? The player can bring it again.')) { removeFamiliar(t.sheetId); } } }) :
         t.kind === 'pc' && t.peerId && session && session.peers[t.peerId] ? removeBtn(t.peerId, t.name, 'mapremove') :
         t.kind === 'pc' ? el('button', { type: 'button', class: 'btn alt small danger dmremove', text: 'Remove', 'aria-label': 'Remove ' + t.name + ' from the table', onclick: function () { if (window.confirm('Remove ' + t.name + ' from the table? They can rejoin anytime with the same code.')) { removeTokenFor(t.sheetId); refreshAll(); } } }) :
         t.kind === 'monster' ? el('button', { type: 'button', class: 'btn alt small danger', text: 'Remove', 'aria-label': 'Remove ' + t.name, onclick: function () { M.tokens = M.tokens.filter(function (x) { return x !== t; }); saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }) : null]);
@@ -504,6 +536,11 @@
     });
     if (TBL.where[sid] !== undefined) { delete TBL.where[sid]; changed = true; }
     if (TBL.spots[sid]) { delete TBL.spots[sid]; changed = true; }
+    TBL.tables.forEach(function (TB) {
+      var n = TB.tokens.length;
+      TB.tokens = TB.tokens.filter(function (t) { return !(t.kind === 'pc' && t.fam && t.ownerId === sid); });
+      if (TB.tokens.length !== n) changed = true;
+    });
     if (changed) saveMap();
   }
   function dropPeer(pid) { if (session && session.drop) session.drop(pid); }
@@ -539,6 +576,62 @@
     if (MAP_ON && M) { syncTokens(); renderTokenList(); renderTabCounts(); drawMap(); broadcastMap(); }
   }
 
+
+  /* =====================================================================
+     v31: a player can bring a linked familiar. It rides on the owner's connection as
+     summary.familiar and gets its own token keyed by the familiar's sheet id. */
+  function cleanFam(f) {
+    if (!f || typeof f !== 'object' || typeof f.id !== 'string' || !f.id) return null;
+    return { id: String(f.id).slice(0, 64), name: String(f.name || 'Familiar').slice(0, 60), hp: f.hp != null ? String(f.hp).slice(0, 12) : '',
+      hpMax: f.hpMax != null ? String(f.hpMax).slice(0, 12) : '', ac: f.ac != null ? String(f.ac).slice(0, 12) : '',
+      portrait: typeof f.portrait === 'string' && /^data:image\//.test(f.portrait) ? f.portrait : '' };
+  }
+  function noteFamiliar(p, s) {
+    if (!p) return;
+    var f = s && typeof s === 'object' ? cleanFam(s.familiar) : null;
+    if (!f) p.famOff = null;                       // player stopped bringing it: a later bring is allowed again
+    p.fam = f && p.famOff !== f.id ? f : null;     // the DM removed this familiar on its own
+  }
+  function famOf(p) { return p && !isViewer(p) && p.summary && p.fam ? p.fam : null; }
+  function syncFamToken(p, pid, fm) {
+    if (!fm) return false;
+    var changed = false, fid = fm.id;
+    var ti = tableOfSheet(fid), TB = TBL.tables[ti];
+    var mine = findPc(fid).filter(function (x) { return x.i === ti; })[0];
+    findPc(fid).forEach(function (x) { if (x.i !== ti) { x.T.tokens = x.T.tokens.filter(function (q) { return q !== x.t; }); changed = true; } });
+    var t = mine ? mine.t : null;
+    if (!t) { t = newPcToken(TB, fid); changed = true; }
+    if (!t.fam) { t.fam = true; changed = true; }
+    var oid = sheetOf(p); if (t.ownerId !== oid) { t.ownerId = oid; changed = true; }
+    if (t.peerId !== pid) { t.peerId = pid; changed = true; }
+    var on = !isDisconnected(p); if (!!t.online !== on || t.online === undefined) { t.online = on; changed = true; }
+    if (t.name !== fm.name) { t.name = fm.name; changed = true; }
+    if ((t.portrait || '') !== fm.portrait) { t.portrait = fm.portrait; changed = true; }
+    return changed;
+  }
+  function ownerPeerOfFam(fid) {
+    if (!session) return null;
+    var out = null;
+    Object.keys(session.peers).forEach(function (pid) { var p = session.peers[pid]; if (!out && p.fam && p.fam.id === fid) out = pid; });
+    return out;
+  }
+  function removeFamiliar(fid) {
+    var pid = ownerPeerOfFam(fid);
+    if (pid) { var p = session.peers[pid]; p.famOff = fid; p.fam = null; try { p.send({ type: 'famremoved', id: fid }); } catch (e) { /* ignore */ } }
+    removeTokenFor(fid);
+    refreshAll();
+  }
+  function famSubCard(pid, p) {
+    var fm = famOf(p); if (!fm) return null;
+    var img = fm.portrait ? el('img', { class: 'dmportrait dmfamportrait', src: fm.portrait, alt: '' }) : el('div', { class: 'dmportrait dmfamportrait none', 'aria-hidden': 'true', text: (fm.name || '?').slice(0, 1) });
+    var hp = (fm.hp !== '' ? fm.hp : '?') + ' / ' + (fm.hpMax !== '' ? fm.hpMax : '?');
+    return el('div', { class: 'dmfam', 'data-fam': fm.id }, [
+      img,
+      el('div', { class: 'dmfamname' }, [el('b', { text: '\ud83d\udc26 ' + fm.name }), el('span', { class: 'dmfamstats', text: 'HP ' + hp + ' \u00b7 AC ' + (fm.ac !== '' ? fm.ac : '\u2014') })]),
+      MAP_ON && TBL ? tablePicker(fm.id, fm.name, 'fampick') : null,
+      el('button', { type: 'button', class: 'btn alt small danger dmremove famremove', text: 'Remove', 'aria-label': 'Remove ' + fm.name + ' from the table',
+        onclick: function () { if (window.confirm('Remove ' + fm.name + ' from the table? The player can bring it again.')) { removeFamiliar(fm.id); toast('Removed ' + fm.name); } } })]);
+  }
   /* dedupe: one entry per character; a reconnecting character replaces its old entry (same card and token) */
   function dedupe(pid, p) {
     if (!session || !p) return;
@@ -571,6 +664,7 @@
     }
     if (p) { p.lastSeen = now(); p.linkDown = false; }
     if (d.type === 'viewer' && p) p.vid = String(d.vid || '');
+    if (d.type === 'summary' && p) noteFamiliar(p, d.s);
     if (d.type === 'summary' || d.type === 'hello' || d.type === 'viewer') dedupe(pid, p);
     if (d.type === 'ping') { if (MAP_ON && M && p && !isViewer(p) && p.summary) { /* heartbeat only */ } }
   }
@@ -595,10 +689,11 @@
     // tokens of characters that are not connected (e.g. left before a DM reload): remove after the same delay
     if (MAP_ON && M) {
       var live = {};
-      Object.keys(session.peers).forEach(function (pid) { var s = sheetOf(session.peers[pid]); if (s) live[s] = true; });
+      Object.keys(session.peers).forEach(function (pid) { var s = sheetOf(session.peers[pid]); if (s) live[s] = true; var fm = famOf(session.peers[pid]); if (fm) live[fm.id] = true; });
       TBL.tables.forEach(function (TB) {
         var before = TB.tokens.length;
         TB.tokens = TB.tokens.filter(function (t) {
+          if (t.kind === 'pc' && t.fam && t.ownerId && live[t.ownerId]) { delete t.goneAt; return true; }
           if (t.kind !== 'pc' || live[t.sheetId]) { if (t.kind === 'pc') delete t.goneAt; return true; }
           if (!t.goneAt) { t.goneAt = now(); return true; }
           return now() - t.goneAt < REMOVE_MS;
