@@ -104,7 +104,7 @@ var TYPES = {
         { title: 'Portrait', open: true, items: [{ t: 'portrait', w: 'full' }] },
         { title: 'Familiar', open: true, items: [
           T('name', 'Name', { w: 'full' }), T('subtitle', 'Subtitle', { w: 'full' }),
-          T('type', 'Type'), T('origin', 'Origin')
+          T('type', 'Type'), T('origin', 'Origin'), { t: 'famspirit', w: 'full' }
         ]},
         { title: 'Combat', open: true, items: [
           N('ac', 'Armor class'), N('hp', 'Hit points'),
@@ -306,7 +306,7 @@ function famRowCharacter(ch) {
   sel.addEventListener('change', function () {
     var v = sel.value; sel.value = '';
     if (!v || isLocked(ch)) return;
-    if (v === '__new') { var f = createSheet('familiar'); if (!f) return; setOwner(f, ch.id); go('#/sheet/' + f.id); return; }
+    if (v === '__new') { newFamiliarStart(ch.id); return; }
     var f = loadOne(v); if (!f) return;
     var o = ownerOf(f);
     if (o && o.id !== ch.id && !window.confirm('"' + sheetName(f) + '" is the familiar of ' + sheetName(o) + '. Make it the familiar of ' + sheetName(ch) + ' instead?')) return;
@@ -388,6 +388,7 @@ function field(sheet, it) {
     return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), ta])]);
   }
   if (it.k === 'background' && sheet.type === 'character') return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), bgField(sheet)])]);
+  if (it.k === 'type' && sheet.type === 'familiar') return famSheetTypeField(sheet, it);
   var ctr = it.t !== 'text' ? ' ctr' : '';
   var inner = textInput(sheet, it.k, it.t, it.l);
   if (ST.dice && (it.k === 'initiative' || it.k === 'spell_attack')) {
@@ -741,6 +742,7 @@ function renderItem(sheet, it) {
     case 'coins': return coins(sheet);
     case 'slots': return slots(sheet, it.n);
     case 'portrait': return portraitControl(sheet);
+    case 'famspirit': return famSheetSpiritRow(sheet);
     case 'spellrows': return spellRows(sheet, it);
     case 'conditions': return conditionsBlock(sheet);
     default: return field(sheet, it);
@@ -749,7 +751,7 @@ function renderItem(sheet, it) {
 function renderBlock(sheet, blk) {
   var body = el('div', { class: 'body' });
   var grid = el('div', { class: 'grid' });
-  var simple = blk.items.every(function (it) { return ['text', 'num', 'snum', 'area'].indexOf(it.t) >= 0; });
+  var simple = blk.items.every(function (it) { return ['text', 'num', 'snum', 'area', 'famspirit'].indexOf(it.t) >= 0; });   // v32: the Spirit row keeps the familiar block in its usual grid layout
   blk.items.forEach(function (it) {
     var node = renderItem(sheet, it);
     if (simple) grid.append(node); else body.append(node);
@@ -795,7 +797,7 @@ function viewList() {
   var home = el('div', { class: 'home' });
   home.append(el('div', { class: 'newrow' }, [
     el('button', { class: 'btn', id: 'new-character', text: '+ New character', onclick: newCharacterStart }),
-    el('button', { class: 'btn alt', id: 'new-familiar', text: '+ New familiar', onclick: function () { var s = createSheet('familiar'); if (s) go('#/sheet/' + s.id); } })
+    el('button', { class: 'btn alt', id: 'new-familiar', text: '+ New familiar', onclick: function () { newFamiliarStart(''); } })
   ]));
   if (!sheets.length) {
     home.append(el('div', { class: 'empty', id: 'empty' }, [el('b', { text: 'No sheets yet' }), 'Tap “New character” or “New familiar” to start. Everything saves automatically on this device.']));
@@ -3625,12 +3627,566 @@ function quickPreview(R, sp, o) {
     el('button', { class: 'btn alt', id: 'qc-back', text: '\u2039 Change level', onclick: quickCharacter })]);
 }
 
+/* 2014 rules only (Kyle): 2014 PHB Find Familiar list and Pact of the Chain forms, 2014 Monster Manual stat blocks. Never 2024/2025 versions. */
+
+/* =====================================================================
+   v32: New familiar chooser (Blank / Step by step / Quick familiar), familiar Type combo with
+   stat fill, Spirit drop-down, familiar wizard and quick familiar. Uses the existing Builder and
+   Quick character switches, like "New character". */
+// 2014 rules only: forms from the 2014 Player's Handbook (Find Familiar, Pact of the Chain) with 2014 Monster Manual stat blocks. No 2024 PHB / 2025 MM content.
+var FAM_FORMS = [
+  { k: 'bat', n: 'Bat', size: 'Tiny', ac: '12', hp: '1', hpf: '1d4 - 1', speed: '5 ft., fly 30 ft.', ab: [2, 15, 8, 2, 12, 4], skills: '', senses: 'Blindsight 60 ft., passive Perception 11', languages: '\u2014', cr: '0',
+    traits: ['Echolocation: blindsight does not work while deafened.', 'Keen Hearing: advantage on hearing-based Perception checks.'] },
+  { k: 'cat', n: 'Cat', size: 'Tiny', ac: '12', hp: '2', hpf: '1d4', speed: '40 ft., climb 30 ft.', ab: [3, 15, 10, 3, 12, 7], skills: 'Perception +3, Stealth +4', senses: 'Passive Perception 13', languages: '\u2014', cr: '0',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.'] },
+  { k: 'crab', n: 'Crab', size: 'Tiny', ac: '11', hp: '2', hpf: '1d4', speed: '20 ft., swim 20 ft.', ab: [2, 11, 10, 1, 8, 2], skills: 'Stealth +2', senses: 'Blindsight 30 ft., passive Perception 9', languages: '\u2014', cr: '0',
+    traits: ['Amphibious: can breathe air and water.'] },
+  { k: 'frog', n: 'Frog (toad)', size: 'Tiny', ac: '11', hp: '1', hpf: '1d4 - 1', speed: '20 ft., swim 20 ft.', ab: [1, 13, 8, 1, 8, 3], skills: 'Perception +1, Stealth +3', senses: 'Darkvision 30 ft., passive Perception 11', languages: '\u2014', cr: '0',
+    traits: ['Amphibious: can breathe air and water.', 'Standing Leap: long jump up to 10 ft., high jump up to 5 ft., no running start needed.'] },
+  { k: 'hawk', n: 'Hawk', size: 'Tiny', ac: '13', hp: '1', hpf: '1d4 - 1', speed: '10 ft., fly 60 ft.', ab: [5, 16, 8, 2, 14, 6], skills: 'Perception +4', senses: 'Passive Perception 14', languages: '\u2014', cr: '0',
+    traits: ['Keen Sight: advantage on sight-based Perception checks.'] },
+  { k: 'lizard', n: 'Lizard', size: 'Tiny', ac: '10', hp: '2', hpf: '1d4', speed: '20 ft., climb 20 ft.', ab: [2, 11, 10, 1, 8, 3], skills: '', senses: 'Darkvision 30 ft., passive Perception 9', languages: '\u2014', cr: '0', traits: [] },
+  { k: 'octopus', n: 'Octopus', size: 'Small', ac: '12', hp: '3', hpf: '1d6', speed: '5 ft., swim 30 ft.', ab: [4, 15, 11, 3, 10, 4], skills: 'Perception +2, Stealth +4', senses: 'Darkvision 30 ft., passive Perception 12', languages: '\u2014', cr: '0',
+    traits: ['Hold Breath: can hold its breath for 30 minutes out of water.', 'Underwater Camouflage: advantage on Stealth checks while underwater.', 'Water Breathing: can breathe only underwater.'],
+    actions: ['Ink Cloud (recharge 6): while underwater, releases ink in a 5-ft. radius; the area is heavily obscured for 1 minute, then the octopus can Dash as a bonus action.'] },
+  { k: 'owl', n: 'Owl', size: 'Tiny', ac: '11', hp: '1', hpf: '1d4 - 1', speed: '5 ft., fly 60 ft.', ab: [3, 13, 8, 2, 12, 7], skills: 'Perception +3, Stealth +3', senses: 'Darkvision 120 ft., passive Perception 13', languages: '\u2014', cr: '0',
+    traits: ['Flyby: flying away does not provoke opportunity attacks.', 'Keen Hearing and Sight: advantage on hearing- and sight-based Perception checks.'] },
+  { k: 'snake', n: 'Poisonous snake', size: 'Tiny', ac: '13', hp: '2', hpf: '1d4', speed: '30 ft., swim 30 ft.', ab: [2, 16, 11, 1, 10, 3], skills: '', senses: 'Blindsight 10 ft., passive Perception 10', languages: '\u2014', cr: '1/8',
+    actions: ['Bite: +5 to hit, reach 5 ft.; 1 piercing damage, plus 5 (2d4) poison damage (DC 10 Constitution save for half).'] },
+  { k: 'quipper', n: 'Fish (quipper)', size: 'Tiny', ac: '13', hp: '1', hpf: '1d4 - 1', speed: '0 ft., swim 40 ft.', ab: [2, 16, 9, 1, 7, 2], skills: '', senses: 'Darkvision 60 ft., passive Perception 8', languages: '\u2014', cr: '0',
+    traits: ['Blood Frenzy: advantage on attacks against creatures that do not have all their hit points.', 'Water Breathing: can breathe only underwater.'] },
+  { k: 'rat', n: 'Rat', size: 'Tiny', ac: '10', hp: '1', hpf: '1d4 - 1', speed: '20 ft.', ab: [2, 11, 9, 2, 10, 4], skills: '', senses: 'Darkvision 30 ft., passive Perception 10', languages: '\u2014', cr: '0',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.'] },
+  { k: 'raven', n: 'Raven', size: 'Tiny', ac: '12', hp: '1', hpf: '1d4 - 1', speed: '10 ft., fly 50 ft.', ab: [2, 14, 8, 2, 12, 6], skills: 'Perception +3', senses: 'Passive Perception 13', languages: '\u2014', cr: '0',
+    traits: ['Mimicry: can mimic simple sounds it has heard; a listener can tell it is mimicry with a DC 10 Insight check.'] },
+  { k: 'seahorse', n: 'Sea horse', size: 'Tiny', ac: '11', hp: '1', hpf: '1d4 - 1', speed: '0 ft., swim 20 ft.', ab: [1, 12, 8, 1, 10, 2], skills: '', senses: 'Passive Perception 10', languages: '\u2014', cr: '0',
+    traits: ['Water Breathing: can breathe only underwater.'] },
+  { k: 'spider', n: 'Spider', size: 'Tiny', ac: '12', hp: '1', hpf: '1d4 - 1', speed: '20 ft., climb 20 ft.', ab: [2, 14, 8, 1, 10, 2], skills: 'Stealth +4', senses: 'Darkvision 30 ft., passive Perception 12', languages: '\u2014', cr: '0',
+    traits: ['Spider Climb: can climb difficult surfaces, including ceilings, without a check.', 'Web Sense: while touching a web, knows the exact location of anything else touching it.', 'Web Walker: ignores movement restrictions from webs.'] },
+  { k: 'weasel', n: 'Weasel', size: 'Tiny', ac: '13', hp: '1', hpf: '1d4 - 1', speed: '30 ft.', ab: [3, 16, 8, 2, 12, 3], skills: 'Perception +3, Stealth +5', senses: 'Passive Perception 13', languages: '\u2014', cr: '0',
+    traits: ['Keen Hearing and Smell: advantage on hearing- and smell-based Perception checks.'] },
+  { k: 'imp', n: 'Imp', pact: true, size: 'Tiny', ac: '13', hp: '10', hpf: '3d4 + 3', speed: '20 ft., fly 40 ft.', ab: [6, 17, 13, 11, 12, 14], skills: 'Deception +4, Insight +3, Persuasion +4, Stealth +5', senses: 'Darkvision 120 ft., passive Perception 11', languages: 'Infernal, Common', cr: '1',
+    traits: ['Shapechanger: can turn into a rat, raven or spider, or back to its true form.', "Devil's Sight: magical darkness does not block its darkvision.", 'Magic Resistance: advantage on saves against spells and magical effects.'],
+    actions: ['Sting: +5 to hit, reach 5 ft.; 5 (1d4 + 3) piercing damage plus 10 (3d6) poison damage (DC 11 Constitution save for half).', 'Invisibility: turns invisible until it attacks or loses concentration.'] },
+  { k: 'pseudodragon', n: 'Pseudodragon', pact: true, size: 'Tiny', ac: '13', hp: '7', hpf: '2d4 + 2', speed: '15 ft., fly 60 ft.', ab: [6, 15, 13, 10, 12, 10], skills: 'Perception +3, Stealth +4', senses: 'Blindsight 10 ft., Darkvision 60 ft., passive Perception 13', languages: 'Understands Common and Draconic but cannot speak', cr: '1/4',
+    traits: ['Keen Senses: advantage on sight-, hearing- and smell-based Perception checks.', 'Magic Resistance: advantage on saves against spells and magical effects.', 'Limited Telepathy: can share simple ideas, emotions and images with a creature within 100 ft.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 4 (1d4 + 2) piercing damage.', 'Sting: +4 to hit, reach 5 ft.; 4 (1d4 + 2) piercing damage; DC 11 Constitution save or poisoned for 1 hour (fail by 5 or more: unconscious, wakes if damaged or shaken).'] },
+  { k: 'quasit', n: 'Quasit', pact: true, size: 'Tiny', ac: '13', hp: '7', hpf: '3d4', speed: '40 ft.', ab: [5, 17, 10, 7, 10, 10], skills: 'Stealth +5', senses: 'Darkvision 120 ft., passive Perception 10', languages: 'Abyssal, Common', cr: '1',
+    traits: ['Shapechanger: can turn into a bat, centipede or toad, or back to its true form.', 'Magic Resistance: advantage on saves against spells and magical effects.'],
+    actions: ['Claw: +4 to hit, reach 5 ft.; 5 (1d4 + 3) piercing damage; DC 10 Constitution save or poisoned for 1 minute.', 'Scare (1/day): one creature within 20 ft. makes a DC 10 Wisdom save or is frightened for 1 minute.', 'Invisibility: turns invisible until it attacks or loses concentration.'] },
+  { k: 'sprite', n: 'Sprite', pact: true, size: 'Tiny', ac: '15', hp: '2', hpf: '1d4', speed: '10 ft., fly 40 ft.', ab: [3, 18, 10, 14, 13, 11], skills: 'Perception +3, Stealth +8', senses: 'Passive Perception 13', languages: 'Common, Elvish, Sylvan', cr: '1/4',
+    traits: ['Heart Sight: touch a creature to learn its emotional state; DC 10 Charisma save or know its alignment and learn its emotional state; celestials, fiends and undead automatically fail.'],
+    actions: ['Longsword: +2 to hit, reach 5 ft.; 1 slashing damage.', 'Shortbow: +6 to hit, range 40/160 ft.; 1 piercing damage; DC 10 Constitution save or poisoned for 1 minute (fail by 5 or more: unconscious, wakes if damaged or shaken).', 'Invisibility: turns invisible until it attacks or loses concentration.'] }
+];
+
+// 2014 rules only: Homunculus, 2014 Monster Manual (construct; the 2014 MM says a homunculus can be a familiar). No 2024 PHB / 2025 MM content.
+var FAM_HOMUNCULUS = { k: 'homunculus', n: 'Homunculus', dmok: true, size: 'Tiny', ac: '13', hp: '5', hpf: '2d4', speed: '20 ft., fly 40 ft.', ab: [4, 15, 11, 10, 10, 7], skills: '', senses: 'Darkvision 60 ft., passive Perception 10', languages: "Understands the languages of its creator but can't speak", cr: '0',
+  traits: ['Telepathic Bond: while on the same plane as its master, shares what it senses and communicates telepathically.'],
+  actions: ["Bite: +4 to hit, reach 5 ft.; 1 piercing damage; DC 10 Constitution save or poisoned for 1 minute (fail by 5 or more: poisoned for 5 (1d10) minutes and unconscious while poisoned)."] };
+// 2014 rules only: the other beasts of the 2014 Monster Manual (SRD 5.1 list), mechanics only. Shown only on the blank familiar sheet ("Other animals"). No 2024 PHB / 2025 MM content.
+var FAM_OTHER = [
+  { k: 'ape', n: 'Ape', other: true, size: 'Medium', ac: '12', hp: '19', hpf: '3d8 + 6', speed: '30 ft., climb 30 ft.', ab: [16, 14, 14, 6, 12, 7], skills: 'Athletics +5, Perception +3', senses: 'passive Perception 13', languages: '—', cr: '1/2',
+    actions: ['Multiattack: two fist attacks.', 'Fist: +5 to hit, reach 5 ft.; 6 (1d6 + 3) bludgeoning damage.', 'Rock: +5 to hit, range 25/50 ft.; 6 (1d6 + 3) bludgeoning damage.'] },
+  { k: 'axe-beak', n: 'Axe Beak', other: true, size: 'Large', ac: '11', hp: '19', hpf: '3d10 + 3', speed: '50 ft.', ab: [14, 12, 12, 2, 10, 5], skills: '', senses: 'passive Perception 10', languages: '—', cr: '1/4',
+    actions: ['Beak: +4 to hit, reach 5 ft.; 6 (1d8 + 2) slashing damage.'] },
+  { k: 'baboon', n: 'Baboon', other: true, size: 'Small', ac: '12', hp: '3', hpf: '1d6', speed: '30 ft., climb 30 ft.', ab: [8, 14, 11, 4, 12, 6], skills: '', senses: 'passive Perception 11', languages: '—', cr: '0',
+    traits: ['Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Bite: +1 to hit, reach 5 ft.; 1 (1d4 - 1) piercing damage.'] },
+  { k: 'badger', n: 'Badger', other: true, size: 'Tiny', ac: '10', hp: '3', hpf: '1d4 + 1', speed: '20 ft., burrow 5 ft.', ab: [4, 11, 12, 2, 12, 5], skills: '', senses: 'Darkvision 30 ft., passive Perception 11', languages: '—', cr: '0',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.'],
+    actions: ['Bite: +2 to hit, reach 5 ft.; 1 piercing damage.'] },
+  { k: 'black-bear', n: 'Black Bear', other: true, size: 'Medium', ac: '11', hp: '19', hpf: '3d8 + 6', speed: '40 ft., climb 30 ft.', ab: [15, 10, 14, 2, 12, 7], skills: '', senses: 'passive Perception 13', languages: '—', cr: '1/2',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.'],
+    actions: ['Multiattack: two attacks: one with its bite and one with its claws.', 'Bite: +3 to hit, reach 5 ft.; 5 (1d6 + 2) piercing damage.', 'Claws: +3 to hit, reach 5 ft.; 7 (2d4 + 2) slashing damage.'] },
+  { k: 'blood-hawk', n: 'Blood Hawk', other: true, size: 'Small', ac: '12', hp: '7', hpf: '2d6', speed: '10 ft., fly 60 ft.', ab: [6, 14, 10, 3, 14, 5], skills: 'Perception +4', senses: 'passive Perception 14', languages: '—', cr: '1/8',
+    traits: ['Keen Sight: advantage on sight-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Beak: +4 to hit, reach 5 ft.; 4 (1d4 + 2) piercing damage.'] },
+  { k: 'boar', n: 'Boar', other: true, size: 'Medium', ac: '11', hp: '11', hpf: '2d8 + 2', speed: '40 ft.', ab: [13, 11, 12, 2, 9, 5], skills: '', senses: 'passive Perception 9', languages: '—', cr: '1/4',
+    traits: ['Charge: after moving 20 ft. straight toward a target and hitting with a melee attack, the target takes an extra 3 (1d6) slashing damage and, if it is a creature, makes a DC 11 Strength save or falls prone.', 'Relentless (recharge after a short or long rest): when reduced to 0 HP by damage of 7 or less, drops to 1 HP instead.'],
+    actions: ['Tusk: +3 to hit, reach 5 ft.; 4 (1d6 + 1) slashing damage.'] },
+  { k: 'brown-bear', n: 'Brown Bear', other: true, size: 'Large', ac: '11', hp: '34', hpf: '4d10 + 12', speed: '40 ft., climb 30 ft.', ab: [19, 10, 16, 2, 13, 7], skills: 'Perception +3', senses: 'passive Perception 13', languages: '—', cr: '1',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.'],
+    actions: ['Multiattack: two attacks: one with its bite and one with its claws.', 'Bite: +5 to hit, reach 5 ft.; 8 (1d8 + 4) piercing damage.', 'Claws: +5 to hit, reach 5 ft.; 11 (2d6 + 4) slashing damage.'] },
+  { k: 'camel', n: 'Camel', other: true, size: 'Large', ac: '9', hp: '15', hpf: '2d10 + 4', speed: '50 ft.', ab: [16, 8, 14, 2, 8, 5], skills: '', senses: 'passive Perception 9', languages: '—', cr: '1/8',
+    actions: ['Bite: +5 to hit, reach 5 ft.; 2 (1d4) bludgeoning damage.'] },
+  { k: 'constrictor-snake', n: 'Constrictor Snake', other: true, size: 'Large', ac: '12', hp: '13', hpf: '2d10 + 2', speed: '30 ft., swim 30 ft.', ab: [15, 14, 12, 1, 10, 3], skills: '', senses: 'Blindsight 10 ft., passive Perception 10', languages: '—', cr: '1/4',
+    actions: ['Bite: +4 to hit, reach 5 ft.; 5 (1d6 + 2) piercing damage.', 'Constrict: +4 to hit, reach 5 ft.; 6 (1d8 + 2) bludgeoning damage.'] },
+  { k: 'crocodile', n: 'Crocodile', other: true, size: 'Large', ac: '12', hp: '19', hpf: '3d10 + 3', speed: '20 ft., swim 20 ft.', ab: [15, 10, 13, 2, 10, 5], skills: 'Stealth +2', senses: 'passive Perception 10', languages: '—', cr: '1/2',
+    traits: ['Hold Breath: can hold its breath for 15 minutes.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 7 (1d10 + 2) piercing damage.'] },
+  { k: 'deer', n: 'Deer', other: true, size: 'Medium', ac: '13', hp: '4', hpf: '1d8', speed: '50 ft.', ab: [11, 16, 11, 2, 14, 5], skills: '', senses: 'passive Perception 12', languages: '—', cr: '0',
+    actions: ['Bite: +2 to hit, reach 5 ft.; 2 (1d4) piercing damage.'] },
+  { k: 'dire-wolf', n: 'Dire Wolf', other: true, size: 'Large', ac: '14', hp: '37', hpf: '5d10 + 10', speed: '50 ft.', ab: [17, 15, 15, 3, 12, 7], skills: 'Perception +3, Stealth +4', senses: 'passive Perception 13', languages: '—', cr: '1',
+    traits: ['Keen Hearing and Smell: advantage on hearing- and smell-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Bite: +5 to hit, reach 5 ft.; 10 (2d6 + 3) piercing damage; DC 13 Strength save or knocked prone.'] },
+  { k: 'draft-horse', n: 'Draft Horse', other: true, size: 'Large', ac: '10', hp: '19', hpf: '3d10 + 3', speed: '40 ft.', ab: [18, 10, 12, 2, 11, 7], skills: '', senses: 'passive Perception 10', languages: '—', cr: '1/4',
+    actions: ['Hooves: +6 to hit, reach 5 ft.; 9 (2d4 + 4) bludgeoning damage.'] },
+  { k: 'eagle', n: 'Eagle', other: true, size: 'Small', ac: '12', hp: '3', hpf: '1d6', speed: '10 ft., fly 60 ft.', ab: [6, 15, 10, 2, 14, 7], skills: 'Perception +4', senses: 'passive Perception 14', languages: '—', cr: '0',
+    traits: ['Keen Sight: advantage on sight-based Perception checks.'],
+    actions: ['Talons: +4 to hit, reach 5 ft.; 4 (1d4 + 2) slashing damage.'] },
+  { k: 'elephant', n: 'Elephant', other: true, size: 'Huge', ac: '12', hp: '76', hpf: '8d12 + 24', speed: '40 ft.', ab: [22, 9, 17, 3, 11, 6], skills: '', senses: 'passive Perception 10', languages: '—', cr: '4',
+    traits: ['Trampling Charge: after moving 20 ft. straight toward a creature and hitting with a melee attack, DC 12 Strength save or knocked prone, then a bonus-action attack against the prone creature.'],
+    actions: ['Gore: +8 to hit, reach 5 ft.; 19 (3d8 + 6) piercing damage.', 'Stomp: +8 to hit, reach 5 ft.; 22 (3d10 + 6) bludgeoning damage.'] },
+  { k: 'elk', n: 'Elk', other: true, size: 'Large', ac: '10', hp: '13', hpf: '2d10 + 2', speed: '50 ft.', ab: [16, 10, 12, 2, 10, 6], skills: '', senses: 'passive Perception 10', languages: '—', cr: '1/4',
+    traits: ['Charge: after moving 20 ft. straight toward a target and hitting with a melee attack, the target takes an extra 7 (2d6) damage and, if it is a creature, makes a DC 13 Strength save or falls prone.'],
+    actions: ['Ram: +5 to hit, reach 5 ft.; 6 (1d6 + 3) bludgeoning damage.', 'Hooves: +5 to hit, reach 5 ft.; 8 (2d4 + 3) bludgeoning damage.'] },
+  { k: 'flying-snake', n: 'Flying Snake', other: true, size: 'Tiny', ac: '14', hp: '5', hpf: '2d4', speed: '30 ft., fly 60 ft., swim 30 ft.', ab: [4, 18, 11, 2, 12, 5], skills: '', senses: 'Blindsight 10 ft., passive Perception 11', languages: '—', cr: '1/8',
+    traits: ['Flyby: flying away does not provoke opportunity attacks.'],
+    actions: ['Bite: +6 to hit, reach 5 ft.; 1 piercing damage plus 7 (3d4) poison damage.'] },
+  { k: 'giant-ape', n: 'Giant Ape', other: true, size: 'Huge', ac: '12', hp: '157', hpf: '15d12 + 60', speed: '40 ft., climb 40 ft.', ab: [23, 14, 18, 7, 12, 7], skills: 'Athletics +9, Perception +4', senses: 'passive Perception 14', languages: '—', cr: '7',
+    actions: ['Multiattack: two fist attacks.', 'Fist: +9 to hit, reach 10 ft.; 22 (3d10 + 6) bludgeoning damage.', 'Rock: +9 to hit, range 50/100 ft.; 30 (7d6 + 6) bludgeoning damage.'] },
+  { k: 'giant-badger', n: 'Giant Badger', other: true, size: 'Medium', ac: '10', hp: '13', hpf: '2d8 + 4', speed: '30 ft., burrow 10 ft.', ab: [13, 10, 15, 2, 12, 5], skills: '', senses: 'Darkvision 30 ft., passive Perception 11', languages: '—', cr: '1/4',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.'],
+    actions: ['Multiattack: two attacks: one with its bite and one with its claws.', 'Bite: +3 to hit, reach 5 ft.; 4 (1d6 + 1) piercing damage.', 'Claws: +3 to hit, reach 5 ft.; 6 (2d4 + 1) slashing damage.'] },
+  { k: 'giant-bat', n: 'Giant Bat', other: true, size: 'Large', ac: '13', hp: '22', hpf: '4d10', speed: '10 ft., fly 60 ft.', ab: [15, 16, 11, 2, 12, 6], skills: '', senses: 'Blindsight 60 ft., passive Perception 11', languages: '—', cr: '1/4',
+    traits: ['Echolocation: blindsight does not work while deafened.', 'Keen Hearing: advantage on hearing-based Perception checks.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 5 (1d6 + 2) piercing damage.'] },
+  { k: 'giant-boar', n: 'Giant Boar', other: true, size: 'Large', ac: '12', hp: '42', hpf: '5d10 + 15', speed: '40 ft.', ab: [17, 10, 16, 2, 7, 5], skills: '', senses: 'passive Perception 8', languages: '—', cr: '2',
+    traits: ['Charge: after moving 20 ft. straight toward a target and hitting with a melee attack, the target takes an extra 7 (2d6) slashing damage and, if it is a creature, makes a DC 13 Strength save or falls prone.', 'Relentless (recharge after a short or long rest): when reduced to 0 HP by damage of 10 or less, drops to 1 HP instead.'],
+    actions: ['Tusk: +5 to hit, reach 5 ft.; 10 (2d6 + 3) slashing damage.'] },
+  { k: 'giant-centipede', n: 'Giant Centipede', other: true, size: 'Small', ac: '13', hp: '4', hpf: '1d6 + 1', speed: '30 ft., climb 30 ft.', ab: [5, 14, 12, 1, 7, 3], skills: '', senses: 'Blindsight 30 ft., passive Perception 8', languages: '—', cr: '1/4',
+    actions: ['Bite: +4 to hit, reach 5 ft.; 4 (1d4 + 2) piercing damage; DC 11 Constitution save or poisoned'] },
+  { k: 'giant-constrictor-snake', n: 'Giant Constrictor Snake', other: true, size: 'Huge', ac: '12', hp: '60', hpf: '8d12 + 8', speed: '30 ft., swim 30 ft.', ab: [19, 14, 12, 1, 10, 3], skills: 'Perception +2', senses: 'Blindsight 10 ft., passive Perception 12', languages: '—', cr: '2',
+    actions: ['Bite: +6 to hit, reach 10 ft.; 11 (2d6 + 4) piercing damage.', 'Constrict: +6 to hit, reach 5 ft.; 13 (2d8 + 4) bludgeoning damage.'] },
+  { k: 'giant-crab', n: 'Giant Crab', other: true, size: 'Medium', ac: '15', hp: '13', hpf: '3d8', speed: '30 ft., swim 30 ft.', ab: [13, 15, 11, 1, 9, 3], skills: 'Stealth +4', senses: 'Blindsight 30 ft., passive Perception 9', languages: '—', cr: '1/8',
+    traits: ['Amphibious: can breathe air and water.'],
+    actions: ['Claw: +3 to hit, reach 5 ft.; 4 (1d6 + 1) bludgeoning damage.'] },
+  { k: 'giant-crocodile', n: 'Giant Crocodile', other: true, size: 'Huge', ac: '14', hp: '85', hpf: '9d12 + 27', speed: '30 ft., swim 50 ft.', ab: [21, 9, 17, 2, 10, 7], skills: 'Stealth +5', senses: 'passive Perception 10', languages: '—', cr: '5',
+    traits: ['Hold Breath: can hold its breath for 30 minutes.'],
+    actions: ['Multiattack: two attacks: one with its bite and one with its tail.', 'Bite: +8 to hit, reach 5 ft.; 21 (3d10 + 5) piercing damage.', 'Tail: +8 to hit, reach 10 ft.; 14 (2d8 + 5) bludgeoning damage; DC 16 Strength save or knocked prone.'] },
+  { k: 'giant-eagle', n: 'Giant Eagle', other: true, size: 'Large', ac: '13', hp: '26', hpf: '4d10 + 4', speed: '10 ft., fly 80 ft.', ab: [16, 17, 13, 8, 14, 10], skills: 'Perception +4', senses: 'passive Perception 14', languages: "Giant Eagle, understands Common and Auran but can't speak", cr: '1',
+    traits: ['Keen Sight: advantage on sight-based Perception checks.'],
+    actions: ['Multiattack: two attacks: one with its beak and one with its talons.', 'Beak: +5 to hit, reach 5 ft.; 6 (1d6 + 3) piercing damage.', 'Talons: +5 to hit, reach 5 ft.; 10 (2d6 + 3) slashing damage.'] },
+  { k: 'giant-elk', n: 'Giant Elk', other: true, size: 'Huge', ac: '14', hp: '42', hpf: '5d12 + 10', speed: '60 ft.', ab: [19, 16, 14, 7, 14, 10], skills: 'Perception +4', senses: 'passive Perception 14', languages: "Giant Elk, understands Common, Elvish, and Sylvan but can't speak", cr: '2',
+    traits: ['Charge: after moving 20 ft. straight toward a target and hitting with a melee attack, the target takes an extra 7 (2d6) damage and, if it is a creature, makes a DC 14 Strength save or falls prone.'],
+    actions: ['Ram: +6 to hit, reach 10 ft.; 11 (2d6 + 4) bludgeoning damage.', 'Hooves: +6 to hit, reach 5 ft.; 22 (4d8 + 4) bludgeoning damage.'] },
+  { k: 'giant-fire-beetle', n: 'Giant Fire Beetle', other: true, size: 'Small', ac: '13', hp: '4', hpf: '1d6 + 1', speed: '30 ft.', ab: [8, 10, 12, 1, 7, 3], skills: '', senses: 'Blindsight 30 ft., passive Perception 8', languages: '—', cr: '0',
+    traits: ['Illumination: sheds bright light in a 10 ft. radius and dim light for 10 ft. more.'],
+    actions: ['Bite: +1 to hit, reach 5 ft.; 2 (1d6 - 1) slashing damage.'] },
+  { k: 'giant-frog', n: 'Giant Frog', other: true, size: 'Medium', ac: '11', hp: '18', hpf: '4d8', speed: '30 ft., swim 30 ft.', ab: [12, 13, 11, 2, 10, 3], skills: 'Perception +2, Stealth +3', senses: 'Darkvision 30 ft., passive Perception 12', languages: '—', cr: '1/4',
+    traits: ['Amphibious: can breathe air and water.', 'Standing Leap: long jump up to 20 ft., high jump up to 10 ft., no running start needed.'],
+    actions: ['Bite: +3 to hit, reach 5 ft.; 4 (1d6 + 1) piercing damage.', 'Swallow: bites a grappled target of the right size; on a hit it is swallowed (blinded and restrained).'] },
+  { k: 'giant-goat', n: 'Giant Goat', other: true, size: 'Large', ac: '11', hp: '19', hpf: '3d10 + 3', speed: '40 ft.', ab: [17, 11, 12, 3, 12, 6], skills: '', senses: 'passive Perception 11', languages: '—', cr: '1/2',
+    traits: ['Charge: after moving 20 ft. straight toward a target and hitting with a melee attack, the target takes an extra 5 (2d4) bludgeoning damage and, if it is a creature, makes a DC 13 Strength save or falls prone.', 'Sure-Footed: advantage on Strength and Dexterity saves against being knocked prone.'],
+    actions: ['Ram: +5 to hit, reach 5 ft.; 8 (2d4 + 3) bludgeoning damage.'] },
+  { k: 'giant-hyena', n: 'Giant Hyena', other: true, size: 'Large', ac: '12', hp: '45', hpf: '6d10 + 12', speed: '50 ft.', ab: [16, 14, 14, 2, 12, 7], skills: 'Perception +3', senses: 'passive Perception 13', languages: '—', cr: '1',
+    traits: ['Rampage: bonus-action move up to half its speed and a bite after reducing a creature to 0 HP.'],
+    actions: ['Bite: +5 to hit, reach 5 ft.; 10 (2d6 + 3) piercing damage.'] },
+  { k: 'giant-lizard', n: 'Giant Lizard', other: true, size: 'Large', ac: '12', hp: '19', hpf: '3d10 + 3', speed: '30 ft., climb 30 ft.', ab: [15, 12, 13, 2, 10, 5], skills: '', senses: 'Darkvision 30 ft., passive Perception 10', languages: '—', cr: '1/4',
+    actions: ['Bite: +4 to hit, reach 5 ft.; 6 (1d8 + 2) piercing damage.'] },
+  { k: 'giant-octopus', n: 'Giant Octopus', other: true, size: 'Large', ac: '11', hp: '52', hpf: '8d10 + 8', speed: '10 ft., swim 60 ft.', ab: [17, 13, 13, 4, 10, 4], skills: 'Perception +4, Stealth +5', senses: 'Darkvision 60 ft., passive Perception 14', languages: '—', cr: '1',
+    traits: ['Hold Breath: can hold its breath for 1 hour.', 'Underwater Camouflage: advantage on Stealth checks while underwater.', 'Water Breathing: can breathe only underwater.'],
+    actions: ['Tentacles: +5 to hit, reach 15 ft.; 10 (2d6 + 3) bludgeoning damage.', 'Ink Cloud (recharge 6): while underwater, releases ink in a 20 ft. radius; the area is heavily obscured for 1 minute, then it can Dash as a bonus action.'] },
+  { k: 'giant-owl', n: 'Giant Owl', other: true, size: 'Large', ac: '12', hp: '19', hpf: '3d10 + 3', speed: '5 ft., fly 60 ft.', ab: [13, 15, 12, 8, 13, 10], skills: 'Perception +5, Stealth +4', senses: 'Darkvision 120 ft., passive Perception 15', languages: "Giant Owl, understands Common, Elvish, and Sylvan but can't speak", cr: '1/4',
+    traits: ['Flyby: flying away does not provoke opportunity attacks.', 'Keen Hearing and Sight: advantage on hearing- and sight-based Perception checks.'],
+    actions: ['Talons: +3 to hit, reach 5 ft.; 8 (2d6 + 1) slashing damage.'] },
+  { k: 'giant-poisonous-snake', n: 'Giant Poisonous Snake', other: true, size: 'Medium', ac: '14', hp: '11', hpf: '2d8 + 2', speed: '30 ft., swim 30 ft.', ab: [10, 18, 13, 2, 10, 3], skills: 'Perception +2', senses: 'Blindsight 10 ft., passive Perception 12', languages: '—', cr: '1/4',
+    actions: ['Bite: +6 to hit, reach 10 ft.; 6 (1d4 + 4) piercing damage; DC 11 Constitution save, half as much on a success'] },
+  { k: 'giant-rat', n: 'Giant Rat', other: true, size: 'Small', ac: '12', hp: '7', hpf: '2d6', speed: '30 ft.', ab: [7, 15, 11, 2, 10, 4], skills: '', senses: 'Darkvision 60 ft., passive Perception 10', languages: '—', cr: '1/8',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 4 (1d4 + 2) piercing damage.'] },
+  { k: 'giant-rat-diseased', n: 'Giant Rat (Diseased)', other: true, size: 'Small', ac: '12', hp: '7', hpf: '2d6', speed: '30 ft.', ab: [7, 15, 11, 2, 10, 4], skills: '', senses: 'Darkvision 60 ft., passive Perception 10', languages: '—', cr: '1/8',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 4 (1d4 + 2) piercing damage; DC 10 Constitution save or contract a disease'] },
+  { k: 'giant-scorpion', n: 'Giant Scorpion', other: true, size: 'Large', ac: '15', hp: '52', hpf: '7d10 + 14', speed: '40 ft.', ab: [15, 13, 15, 1, 9, 3], skills: '', senses: 'Blindsight 60 ft., passive Perception 9', languages: '—', cr: '3',
+    actions: ['Multiattack: three attacks: two with its claws and one with its sting.', 'Claw: +4 to hit, reach 5 ft.; 6 (1d8 + 2) bludgeoning damage.', 'Sting: +4 to hit, reach 5 ft.; 7 (1d10 + 2) piercing damage; DC 12 Constitution save, half as much on a success'] },
+  { k: 'giant-sea-horse', n: 'Giant Sea Horse', other: true, size: 'Large', ac: '13', hp: '16', hpf: '3d10', speed: '0 ft., swim 40 ft.', ab: [12, 15, 11, 2, 12, 5], skills: '', senses: 'passive Perception 11', languages: '—', cr: '1/2',
+    traits: ['Charge: after moving 20 ft. straight toward a target and hitting with a melee attack, the target takes an extra 7 (2d6) bludgeoning damage and, if it is a creature, makes a Strength save or falls prone.', 'Water Breathing: can breathe only underwater.'],
+    actions: ['Ram: +3 to hit, reach 5 ft.; 4 (1d6 + 1) bludgeoning damage.'] },
+  { k: 'giant-shark', n: 'Giant Shark', other: true, size: 'Huge', ac: '13', hp: '126', hpf: '11d12 + 55', speed: '0 ft., swim 50 ft.', ab: [23, 11, 21, 1, 10, 5], skills: 'Perception +3', senses: 'Blindsight 60 ft., passive Perception 13', languages: '—', cr: '5',
+    traits: ['Blood Frenzy: advantage on attacks against creatures that do not have all their hit points.', 'Water Breathing: can breathe only underwater.'],
+    actions: ['Bite: +9 to hit, reach 5 ft.; 22 (3d10 + 6) piercing damage.'] },
+  { k: 'giant-spider', n: 'Giant Spider', other: true, size: 'Large', ac: '14', hp: '26', hpf: '4d10 + 4', speed: '30 ft., climb 30 ft.', ab: [14, 16, 12, 2, 11, 4], skills: 'Stealth +7', senses: 'Blindsight 10 ft., Darkvision 60 ft., passive Perception 10', languages: '—', cr: '1',
+    traits: ['Spider Climb: can climb difficult surfaces, including ceilings, without a check.', 'Web Sense: while touching a web, knows the exact location of anything else touching it.', 'Web Walker: ignores movement restrictions from webs.'],
+    actions: ['Bite: +5 to hit, reach 5 ft.; 7 (1d8 + 3) piercing damage; DC 11 Constitution save or poisoned', 'Web: +5 to hit, range 30/60 ft.'] },
+  { k: 'giant-toad', n: 'Giant Toad', other: true, size: 'Large', ac: '11', hp: '39', hpf: '6d10 + 6', speed: '20 ft., swim 40 ft.', ab: [15, 13, 13, 2, 10, 3], skills: '', senses: 'Darkvision 30 ft., passive Perception 10', languages: '—', cr: '1',
+    traits: ['Amphibious: can breathe air and water.', 'Standing Leap: long jump up to 20 ft., high jump up to 10 ft., no running start needed.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 7 (1d10 + 2) piercing damage plus 5 (1d10) poison damage.', 'Swallow: bites a grappled target of the right size; on a hit it is swallowed (blinded and restrained).'] },
+  { k: 'giant-vulture', n: 'Giant Vulture', other: true, size: 'Large', ac: '10', hp: '22', hpf: '3d10 + 6', speed: '10 ft., fly 60 ft.', ab: [15, 10, 15, 6, 12, 7], skills: 'Perception +3', senses: 'passive Perception 13', languages: "Understands Common but can't speak", cr: '1',
+    traits: ['Keen Sight and Smell: advantage on sight- and smell-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Multiattack: two attacks: one with its beak and one with its talons.', 'Beak: +4 to hit, reach 5 ft.; 7 (2d4 + 2) piercing damage.', 'Talons: +4 to hit, reach 5 ft.; 9 (2d6 + 2) slashing damage.'] },
+  { k: 'giant-wasp', n: 'Giant Wasp', other: true, size: 'Medium', ac: '12', hp: '13', hpf: '3d8', speed: '10 ft., fly 50 ft., swim 50 ft.', ab: [10, 14, 10, 1, 10, 3], skills: '', senses: 'passive Perception 10', languages: '—', cr: '1/2',
+    actions: ['Sting: +4 to hit, reach 5 ft.; 5 (1d6 + 2) piercing damage; DC 11 Constitution save or poisoned'] },
+  { k: 'giant-weasel', n: 'Giant Weasel', other: true, size: 'Medium', ac: '13', hp: '9', hpf: '2d8', speed: '40 ft.', ab: [11, 16, 10, 4, 12, 5], skills: 'Perception +3, Stealth +5', senses: 'Darkvision 60 ft., passive Perception 13', languages: '—', cr: '1/8',
+    traits: ['Keen Hearing and Smell: advantage on hearing- and smell-based Perception checks.'],
+    actions: ['Bite: +5 to hit, reach 5 ft.; 5 (1d4 + 3) piercing damage.'] },
+  { k: 'giant-wolf-spider', n: 'Giant Wolf Spider', other: true, size: 'Medium', ac: '13', hp: '11', hpf: '2d8 + 2', speed: '40 ft., climb 40 ft.', ab: [12, 16, 13, 3, 12, 4], skills: 'Perception +3, Stealth +7', senses: 'Blindsight 10 ft., Darkvision 60 ft., passive Perception 13', languages: '—', cr: '1/4',
+    traits: ['Spider Climb: can climb difficult surfaces, including ceilings, without a check.', 'Web Sense: while touching a web, knows the exact location of anything else touching it.', 'Web Walker: ignores movement restrictions from webs.'],
+    actions: ['Bite: +3 to hit, reach 5 ft.; 4 (1d6 + 1) piercing damage; DC 11 Constitution save or poisoned'] },
+  { k: 'goat', n: 'Goat', other: true, size: 'Medium', ac: '10', hp: '4', hpf: '1d8', speed: '40 ft.', ab: [12, 10, 11, 2, 10, 5], skills: '', senses: 'passive Perception 10', languages: '—', cr: '0',
+    traits: ['Charge: after moving 20 ft. straight toward a target and hitting with a melee attack, the target takes an extra 2 (1d4) bludgeoning damage and, if it is a creature, makes a DC 10 Strength save or falls prone.', 'Sure-Footed: advantage on Strength and Dexterity saves against being knocked prone.'],
+    actions: ['Ram: +3 to hit, reach 5 ft.; 3 (1d4 + 1) bludgeoning damage.'] },
+  { k: 'hunter-shark', n: 'Hunter Shark', other: true, size: 'Large', ac: '12', hp: '45', hpf: '6d10 + 12', speed: '0 ft., swim 40 ft.', ab: [18, 13, 15, 1, 10, 4], skills: 'Perception +2', senses: 'Darkvision 30 ft., passive Perception 12', languages: '—', cr: '2',
+    traits: ['Blood Frenzy: advantage on attacks against creatures that do not have all their hit points.', 'Water Breathing: can breathe only underwater.'],
+    actions: ['Bite: +6 to hit, reach 5 ft.; 13 (2d8 + 4) piercing damage.'] },
+  { k: 'hyena', n: 'Hyena', other: true, size: 'Medium', ac: '11', hp: '5', hpf: '1d8 + 1', speed: '50 ft.', ab: [11, 13, 12, 2, 12, 5], skills: 'Perception +3', senses: 'passive Perception 13', languages: '—', cr: '0',
+    traits: ['Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Bite: +2 to hit, reach 5 ft.; 3 (1d6) piercing damage.'] },
+  { k: 'jackal', n: 'Jackal', other: true, size: 'Small', ac: '12', hp: '3', hpf: '1d6', speed: '40 ft.', ab: [8, 15, 11, 3, 12, 6], skills: 'Perception +3', senses: 'passive Perception 13', languages: '—', cr: '0',
+    traits: ['Keen Hearing and Smell: advantage on hearing- and smell-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Bite: +1 to hit, reach 5 ft.; 1 (1d4 - 1) piercing damage.'] },
+  { k: 'killer-whale', n: 'Killer Whale', other: true, size: 'Huge', ac: '12', hp: '90', hpf: '12d12 + 12', speed: '0 ft., swim 60 ft.', ab: [19, 10, 13, 3, 12, 7], skills: 'Perception +3', senses: 'Blindsight 120 ft., passive Perception 13', languages: '—', cr: '3',
+    traits: ['Echolocation: blindsight does not work while deafened.', 'Hold Breath: can hold its breath for 30 minutes.', 'Keen Hearing: advantage on hearing-based Perception checks.'],
+    actions: ['Bite: +6 to hit, reach 5 ft.; 21 (5d6 + 4) piercing damage.'] },
+  { k: 'lion', n: 'Lion', other: true, size: 'Large', ac: '12', hp: '26', hpf: '4d10 + 4', speed: '50 ft.', ab: [17, 15, 13, 3, 12, 8], skills: 'Perception +3, Stealth +6', senses: 'passive Perception 13', languages: '—', cr: '1',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.', 'Pounce: after moving 20 ft. straight toward a creature and hitting with a claw, DC 13 Strength save or knocked prone, then a bonus-action bite.', 'Running Leap: with a 10 ft. running start, long jump up to 25 ft., high jump up to ? ft.'],
+    actions: ['Bite: +5 to hit, reach 5 ft.; 7 (1d8 + 3) piercing damage.', 'Claw: +5 to hit, reach 5 ft.; 6 (1d6 + 3) slashing damage.'] },
+  { k: 'mammoth', n: 'Mammoth', other: true, size: 'Huge', ac: '13', hp: '126', hpf: '11d12 + 55', speed: '40 ft.', ab: [24, 9, 21, 3, 11, 6], skills: '', senses: 'passive Perception 10', languages: '—', cr: '6',
+    traits: ['Trampling Charge: after moving 20 ft. straight toward a creature and hitting with a melee attack, DC 18 Strength save or knocked prone, then a bonus-action attack against the prone creature.'],
+    actions: ['Gore: +10 to hit, reach 10 ft.; 25 (4d8 + 7) piercing damage.', 'Stomp: +10 to hit, reach 5 ft.; 29 (4d10 + 7) bludgeoning damage.'] },
+  { k: 'mastiff', n: 'Mastiff', other: true, size: 'Medium', ac: '12', hp: '5', hpf: '1d8 + 1', speed: '40 ft.', ab: [13, 14, 12, 3, 12, 7], skills: 'Perception +3', senses: 'passive Perception 13', languages: '—', cr: '1/8',
+    traits: ['Keen Hearing and Smell: advantage on hearing- and smell-based Perception checks.'],
+    actions: ['Bite: +3 to hit, reach 5 ft.; 4 (1d6 + 1) piercing damage; DC 11 Strength save or knocked prone.'] },
+  { k: 'mule', n: 'Mule', other: true, size: 'Medium', ac: '10', hp: '11', hpf: '2d8 + 2', speed: '40 ft.', ab: [14, 10, 13, 2, 10, 5], skills: '', senses: 'passive Perception 10', languages: '—', cr: '1/8',
+    traits: ['Beast of Burden: counts as Large for carrying capacity.', 'Sure-Footed: advantage on Strength and Dexterity saves against being knocked prone.'],
+    actions: ['Hooves: +2 to hit, reach 5 ft.; 4 (1d4 + 2) bludgeoning damage.'] },
+  { k: 'panther', n: 'Panther', other: true, size: 'Medium', ac: '12', hp: '13', hpf: '3d8', speed: '50 ft., climb 40 ft.', ab: [14, 15, 10, 3, 14, 7], skills: 'Perception +4, Stealth +6', senses: 'passive Perception 14', languages: '—', cr: '1/4',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.', 'Pounce: after moving 20 ft. straight toward a creature and hitting with a claw, DC 12 Strength save or knocked prone, then a bonus-action bite.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 5 (1d6 + 2) piercing damage.', 'Claw: +4 to hit, reach 5 ft.; 4 (1d4 + 2) slashing damage.'] },
+  { k: 'plesiosaurus', n: 'Plesiosaurus', other: true, size: 'Large', ac: '13', hp: '68', hpf: '8d10 + 24', speed: '20 ft., swim 40 ft.', ab: [18, 15, 16, 2, 12, 5], skills: 'Perception +3, Stealth +4', senses: 'passive Perception 13', languages: '—', cr: '2',
+    traits: ['Hold Breath: can hold its breath for 1 hour.'],
+    actions: ['Bite: +6 to hit, reach 10 ft.; 14 (3d6 + 4) piercing damage.'] },
+  { k: 'polar-bear', n: 'Polar Bear', other: true, size: 'Large', ac: '12', hp: '42', hpf: '5d10 + 15', speed: '40 ft., swim 30 ft.', ab: [20, 10, 16, 2, 13, 7], skills: 'Perception +3', senses: 'passive Perception 13', languages: '—', cr: '2',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.'],
+    actions: ['Multiattack: two attacks: one with its bite and one with its claws.', 'Bite: +7 to hit, reach 5 ft.; 9 (1d8 + 5) piercing damage.', 'Claws: +7 to hit, reach 5 ft.; 12 (2d6 + 5) slashing damage.'] },
+  { k: 'pony', n: 'Pony', other: true, size: 'Medium', ac: '10', hp: '11', hpf: '2d8 + 2', speed: '40 ft.', ab: [15, 10, 13, 2, 11, 7], skills: '', senses: 'passive Perception 10', languages: '—', cr: '1/8',
+    actions: ['Hooves: +4 to hit, reach 5 ft.; 7 (2d4 + 2) bludgeoning damage.'] },
+  { k: 'reef-shark', n: 'Reef Shark', other: true, size: 'Medium', ac: '12', hp: '22', hpf: '4d8 + 4', speed: '0 ft., swim 40 ft.', ab: [14, 13, 13, 1, 10, 4], skills: 'Perception +2', senses: 'Blindsight 30 ft., passive Perception 12', languages: '—', cr: '1/2',
+    traits: ['Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.', 'Water Breathing: can breathe only underwater.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 6 (1d8 + 2) piercing damage.'] },
+  { k: 'rhinoceros', n: 'Rhinoceros', other: true, size: 'Large', ac: '11', hp: '45', hpf: '6d10 + 12', speed: '40 ft.', ab: [21, 8, 15, 2, 12, 6], skills: '', senses: 'passive Perception 11', languages: '—', cr: '2',
+    traits: ['Charge: after moving 20 ft. straight toward a target and hitting with a melee attack, the target takes an extra 9 (2d8) bludgeoning damage and, if it is a creature, makes a DC 15 Strength save or falls prone.'],
+    actions: ['Gore: +7 to hit, reach 5 ft.; 14 (2d8 + 5) bludgeoning damage.'] },
+  { k: 'riding-horse', n: 'Riding Horse', other: true, size: 'Large', ac: '10', hp: '13', hpf: '2d10 + 2', speed: '60 ft.', ab: [16, 10, 12, 2, 11, 7], skills: '', senses: 'passive Perception 10', languages: '—', cr: '1/4',
+    actions: ['Hooves: +5 to hit, reach 5 ft.; 8 (2d4 + 3) bludgeoning damage.'] },
+  { k: 'saber-toothed-tiger', n: 'Saber-Toothed Tiger', other: true, size: 'Large', ac: '12', hp: '52', hpf: '7d10 + 14', speed: '40 ft.', ab: [18, 14, 15, 3, 12, 8], skills: 'Perception +3, Stealth +6', senses: 'passive Perception 13', languages: '—', cr: '2',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.', 'Pounce: after moving 20 ft. straight toward a creature and hitting with a claw, DC 14 Strength save or knocked prone, then a bonus-action bite.'],
+    actions: ['Bite: +6 to hit, reach 5 ft.; 10 (1d10 + 5) piercing damage.', 'Claw: +6 to hit, reach 5 ft.; 12 (2d6 + 5) slashing damage.'] },
+  { k: 'scorpion', n: 'Scorpion', other: true, size: 'Tiny', ac: '11', hp: '1', hpf: '1d4 - 1', speed: '10 ft.', ab: [2, 11, 8, 1, 8, 2], skills: '', senses: 'Blindsight 10 ft., passive Perception 9', languages: '—', cr: '0',
+    actions: ['Sting: +2 to hit, reach 5 ft.; 1 piercing damage; DC 9 Constitution save, half as much on a success'] },
+  { k: 'stirge', n: 'Stirge', other: true, size: 'Tiny', ac: '14', hp: '2', hpf: '1d4', speed: '10 ft., fly 40 ft.', ab: [4, 16, 11, 2, 8, 6], skills: '', senses: 'Darkvision 60 ft., passive Perception 9', languages: '—', cr: '1/8',
+    actions: ['Blood Drain: +5 to hit, reach 5 ft.; 5 (1d4 + 3) piercing damage; attaches to the target and drains blood'] },
+  { k: 'tiger', n: 'Tiger', other: true, size: 'Large', ac: '12', hp: '37', hpf: '5d10 + 10', speed: '40 ft.', ab: [17, 15, 14, 3, 12, 8], skills: 'Perception +3, Stealth +6', senses: 'Darkvision 60 ft., passive Perception 13', languages: '—', cr: '1',
+    traits: ['Keen Smell: advantage on smell-based Perception checks.', 'Pounce: after moving 20 ft. straight toward a creature and hitting with a claw, DC 13 Strength save or knocked prone, then a bonus-action bite.'],
+    actions: ['Bite: +5 to hit, reach 5 ft.; 8 (1d10 + 3) piercing damage.', 'Claw: +5 to hit, reach 5 ft.; 7 (1d8 + 3) slashing damage.'] },
+  { k: 'triceratops', n: 'Triceratops', other: true, size: 'Huge', ac: '13', hp: '95', hpf: '10d12 + 30', speed: '50 ft.', ab: [22, 9, 17, 2, 11, 5], skills: '', senses: 'passive Perception 10', languages: '—', cr: '5',
+    traits: ['Trampling Charge: after moving 20 ft. straight toward a creature and hitting with a melee attack, DC 13 Strength save or knocked prone, then a bonus-action attack against the prone creature.'],
+    actions: ['Gore: +9 to hit, reach 5 ft.; 24 (4d8 + 6) piercing damage.', 'Stomp: +9 to hit, reach 5 ft.; 22 (3d10 + 6) bludgeoning damage.'] },
+  { k: 'tyrannosaurus-rex', n: 'Tyrannosaurus Rex', other: true, size: 'Huge', ac: '13', hp: '136', hpf: '13d12 + 52', speed: '50 ft.', ab: [25, 10, 19, 2, 12, 9], skills: 'Perception +4', senses: 'passive Perception 14', languages: '—', cr: '8',
+    actions: ["Multiattack: two attacks: one with its bite and one with its tail. It can't make both attacks against the same target.", 'Bite: +10 to hit, reach 10 ft.; 33 (4d12 + 7) piercing damage.', 'Tail: +10 to hit, reach 10 ft.; 20 (3d8 + 7) bludgeoning damage.'] },
+  { k: 'vulture', n: 'Vulture', other: true, size: 'Medium', ac: '10', hp: '5', hpf: '1d8 + 1', speed: '10 ft., fly 50 ft.', ab: [7, 10, 13, 2, 12, 4], skills: 'Perception +3', senses: 'passive Perception 13', languages: '—', cr: '0',
+    traits: ['Keen Sight and Smell: advantage on sight- and smell-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Beak: +2 to hit, reach 5 ft.; 2 (1d4) piercing damage.'] },
+  { k: 'warhorse', n: 'Warhorse', other: true, size: 'Large', ac: '11', hp: '19', hpf: '3d10 + 3', speed: '60 ft.', ab: [18, 12, 13, 2, 12, 7], skills: '', senses: 'passive Perception 11', languages: '—', cr: '1/2',
+    traits: ['Trampling Charge: after moving 20 ft. straight toward a creature and hitting with a melee attack, DC 14 Strength save or knocked prone, then a bonus-action attack against the prone creature.'],
+    actions: ['Hooves: +6 to hit, reach 5 ft.; 11 (2d6 + 4) bludgeoning damage.'] },
+  { k: 'wolf', n: 'Wolf', other: true, size: 'Medium', ac: '13', hp: '11', hpf: '2d8 + 2', speed: '40 ft.', ab: [12, 15, 12, 3, 12, 6], skills: 'Perception +3, Stealth +4', senses: 'passive Perception 13', languages: '—', cr: '1/4',
+    traits: ['Keen Hearing and Smell: advantage on hearing- and smell-based Perception checks.', 'Pack Tactics: advantage on attacks while an ally is within 5 ft. of the target.'],
+    actions: ['Bite: +4 to hit, reach 5 ft.; 7 (2d4 + 2) piercing damage; DC 11 Strength save or knocked prone.'] },
+];
+// Forms the 2014 Monster Manual lets any spellcaster use as a familiar with the DM's permission (variant familiar rule), plus the homunculus.
+var FAM_DMOK = ['homunculus', 'imp', 'quasit', 'pseudodragon'];
+function famAllForms() { return FAM_FORMS.concat([FAM_HOMUNCULUS], FAM_OTHER); }
+var FAM_SPIRITS = [['', 'No spirit type'], ['celestial', 'Celestial'], ['fey', 'Fey'], ['fiend', 'Fiend']];
+var FAM_NAMES = ['Ash', 'Bramble', 'Cinder', 'Dusk', 'Ember', 'Fable', 'Glimmer', 'Hazel', 'Ink', 'Jinx', 'Kestrel', 'Lumen', 'Mochi', 'Nib', 'Onyx', 'Pip', 'Quill', 'Rue', 'Sable', 'Thistle', 'Umbra', 'Vesper', 'Wisp', 'Yarrow', 'Zephyr'];
+function famForm(k) { return famAllForms().filter(function (f) { return f.k === k; })[0] || null; }
+function famFormByName(n) {
+  n = String(n || '').trim().toLowerCase();
+  return famAllForms().filter(function (f) { return f.n.toLowerCase() === n || f.k === n; })[0] || null;
+}
+function famTypeText(form, spirit, typed) {
+  var base = form ? form.n : String(typed || '').trim();
+  if (!spirit) return base;
+  var sp = spirit.charAt(0).toUpperCase() + spirit.slice(1);
+  var formName = form ? form.n.replace(/\s*\(.*\)/, '').replace(/^Fish \(quipper\)$/i, 'quipper') : base;
+  if (form || base) return (form ? form.size : 'Tiny') + ' ' + spirit + ' (' + String(formName).toLowerCase() + ' form)';
+  return sp;
+}
+function famStats(form, spirit, typed) {
+  var d = { type: famTypeText(form, spirit, typed) };
+  if (spirit) d.spirit = spirit;
+  if (!form) return d;
+  d.ac = form.ac; d.hp = form.hp; d.hp_formula = form.hpf; d.speed = form.speed;
+  ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(function (a, i) { d[a] = String(form.ab[i]); d[a + '_mod'] = sgn(Math.floor((form.ab[i] - 10) / 2)); });
+  d.skills = form.skills; d.senses = form.senses; d.languages = form.languages; d.challenge = form.cr;
+  d.trait = (form.traits || []).join('\n');
+  d.actions = (form.actions || []).join('\n');
+  return d;
+}
+function famPreviewLines(form, spirit) {
+  if (!form) return [];
+  var L = ['Type: ' + famTypeText(form, spirit), 'AC ' + form.ac + '   HP ' + form.hp + ' (' + form.hpf + ')   Speed ' + form.speed,
+    ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'].map(function (a, i) { return a + ' ' + form.ab[i]; }).join('  ')];
+  if (form.skills) L.push('Skills: ' + form.skills);
+  L.push('Senses: ' + form.senses + '   Challenge ' + form.cr);
+  var t = (form.traits || []).concat(form.actions || []).map(function (x) { return x.split(':')[0]; });
+  if (t.length) L.push('Traits & actions: ' + t.join(', '));
+  return L;
+}
+function famPreviewBox(id) { return el('div', { class: 'fampreview', id: id || 'fam-preview', hidden: true }); }
+function famShowPreview(box, form, spirit) {
+  var L = famPreviewLines(form, spirit);
+  box.hidden = !L.length;
+  box.replaceChildren.apply(box, L.map(function (x) { return el('p', { class: 'cnote', text: x }); }));
+}
+
+/* searchable type combo: text input + list with groups; free text allowed */
+var famPopEl = null, famPopFor = null;
+function closeFamPop() { if (famPopEl) famPopEl.remove(); if (famPopFor) famPopFor.setAttribute('aria-expanded', 'false'); famPopEl = null; famPopFor = null; }
+function openFamPop(inp, onPick, filter, opts) {
+  opts = opts || {};
+  closeFamPop(); closeSpellPop && closeSpellPop();
+  var q = String(filter || '').trim().toLowerCase();
+  var pop = el('div', { class: 'sppop fampop', role: 'listbox', id: 'fam-type-list' });
+  var any = false;
+  function addBtn(f, label, key, cls) {
+    any = true;
+    var b = el('button', { type: 'button', class: 'spopt' + (cls ? ' ' + cls : ''), role: 'option', 'data-form': key, text: label });
+    b.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+    b.addEventListener('click', function () { closeFamPop(); onPick(f); });
+    pop.append(b);
+  }
+  function addGroup(title, items, labelFn, keyFn) {
+    items = items.filter(function (f) { return !q || f.n.toLowerCase().indexOf(q) >= 0 || (labelFn && labelFn(f).toLowerCase().indexOf(q) >= 0); });
+    if (!items.length) return;
+    pop.append(el('div', { class: 'fampopgrp', text: title }));
+    items.forEach(function (f) { addBtn(f, labelFn ? labelFn(f) : f.n, keyFn ? keyFn(f) : f.k); });
+  }
+  // Blank familiar sheet only: "Custom…" at the top lets you type anything and fills no stats.
+  if (opts.blank && opts.onCustom && (!q || 'custom'.indexOf(q) === 0)) {
+    any = true;
+    var cb = el('button', { type: 'button', class: 'spopt famcustom', role: 'option', 'data-form': 'custom', text: 'Custom\u2026 (type your own, no stats filled)' });
+    cb.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+    cb.addEventListener('click', function () { closeFamPop(); opts.onCustom(); });
+    pop.append(cb);
+  }
+  addGroup('Find Familiar forms', FAM_FORMS.filter(function (f) { return !f.pact; }));
+  addGroup('Pact of the Chain', FAM_FORMS.filter(function (f) { return f.pact; }));
+  // 2014 MM variant familiar rule: homunculus, imp, quasit and pseudodragon can serve any caster with the DM's OK.
+  addGroup("DM's OK", FAM_DMOK.map(famForm), function (f) { return f.n + " (DM's OK)"; }, function (f) { return 'dm-' + f.k; });
+  if (opts.blank) addGroup('Other animals', FAM_OTHER);
+  if (!any) pop.append(el('div', { class: 'fampopgrp', text: 'No match. You can keep your own text.' }));
+  (inp.closest('.modal') || document.body).append(pop);   // inside a dialog so it stays clickable
+  var r = inp.getBoundingClientRect();
+  pop.style.left = Math.round(Math.max(6, Math.min(window.innerWidth - pop.offsetWidth - 6, r.left))) + 'px';
+  var below = window.innerHeight - r.bottom - 8, above = r.top - 8;
+  if (below < 180 && above > below) { pop.style.maxHeight = Math.round(Math.min(320, above)) + 'px'; pop.style.top = Math.round(Math.max(6, r.top - 2 - pop.offsetHeight)) + 'px'; }
+  else { pop.style.maxHeight = Math.round(Math.min(320, Math.max(120, below))) + 'px'; pop.style.top = Math.round(r.bottom + 2) + 'px'; }
+  pop.style.minWidth = Math.round(r.width) + 'px';
+  famPopEl = pop; famPopFor = inp; inp.setAttribute('aria-expanded', 'true');
+}
+document.addEventListener('pointerdown', function (e) { if (famPopEl && !famPopEl.contains(e.target) && e.target !== famPopFor) closeFamPop(); }, true);
+window.addEventListener('resize', closeFamPop);
+
+function famTypeCombo(value, onPick, onText, locked, id, opts) {
+  opts = opts || {};
+  var inp = el('input', { type: 'text', class: 'famtypeinp', id: id || 'fam-type-inp', autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false',
+    placeholder: 'Type or pick a familiar', 'aria-label': 'Type', role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': 'false' });
+  inp.value = value || '';
+  if (locked) { inp.readOnly = true; inp.disabled = true; }
+  var typed = false;
+  function pick(f) { inp.value = f.n; onPick(f); }
+  var popts = { blank: !!opts.blank, onCustom: opts.blank ? function () { inp.focus(); inp.select(); } : null };
+  inp.addEventListener('focus', function () { if (locked) return; typed = false; openFamPop(inp, pick, '', popts); });
+  inp.addEventListener('click', function () { if (locked) return; if (famPopFor !== inp) { typed = false; openFamPop(inp, pick, '', popts); } });
+  inp.addEventListener('input', function () { if (locked) return; typed = true; openFamPop(inp, pick, inp.value, popts); if (onText) onText(inp.value); });
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeFamPop(); if (e.key === 'Enter') { e.preventDefault(); closeFamPop(); inp.blur(); } });
+  return inp;
+}
+function famSpiritSelect(value, onChange, locked, id) {
+  var s = el('select', { id: id || 'fam-spirit', class: 'famspirit', 'aria-label': 'Spirit' });
+  FAM_SPIRITS.forEach(function (o) { var op = el('option', { value: o[0], text: o[1] }); if (o[0] === (value || '')) op.selected = true; s.append(op); });
+  if (locked) s.disabled = true;
+  s.addEventListener('change', function () { if (!locked) onChange(s.value); });
+  return s;
+}
+
+/* ----- on the familiar sheet ----- */
+var FAM_STAT_KEYS = ['ac', 'hp', 'hp_formula', 'speed', 'str', 'dex', 'con', 'int', 'wis', 'cha', 'skills', 'senses', 'languages', 'challenge', 'trait', 'actions'];
+function famHasStats(d) { return FAM_STAT_KEYS.some(function (k) { return d[k] != null && String(d[k]).trim() !== ''; }); }
+function famApplyToSheet(sheet, form, spirit, fillStats) {
+  var d = sheet.data;
+  if (fillStats && form) {
+    var st = famStats(form, spirit, '');
+    Object.keys(st).forEach(function (k) { d[k] = st[k]; });
+  } else {
+    d.type = famTypeText(form, spirit, d.type);
+    if (spirit) d.spirit = spirit; else delete d.spirit;
+  }
+  sheet.updated = Date.now();
+  touch(sheet);
+  route();
+}
+function famSheetTypeField(sheet, it) {
+  var d = sheet.data, locked = isLocked(sheet);
+  var inp = famTypeCombo(d.type || '', function (f) {
+    if (isLocked(sheet)) return;
+    // Kyle: stats are filled only during creation. On a sheet, only the first pick on a brand-new blank
+    // familiar that still has no stats fills them. On any other (existing) familiar, picking a Type only
+    // changes the Type text and never touches the stats, and there is no overwrite prompt.
+    var cur = loadOne(sheet.id) || sheet;
+    var fill = cur.famnew === true && !famHasStats(d);
+    if (cur.famnew) { delete cur.famnew; delete sheet.famnew; save(cur); }
+    famApplyToSheet(sheet, f, d.spirit || '', fill);
+  }, function (v) { d.type = v; touch(sheet); }, locked, 'fam-type-inp', { blank: true });
+  inp.classList.add('famtype-sheet');
+  return el('div', { class: 'f' }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), inp])]);
+}
+function famSheetSpiritRow(sheet) {
+  var d = sheet.data, locked = isLocked(sheet);
+  var s = famSpiritSelect(d.spirit || '', function (v) {
+    if (isLocked(sheet)) return;
+    var form = famFormByName(String(d.type || '').replace(/^.*\((.*?) form\)$/, '$1')) || famFormByName(d.type);
+    if (!form) { var m = /\((.+?) form\)/i.exec(String(d.type || '')); if (m) form = famFormByName(m[1] === 'quipper' ? 'Fish (quipper)' : m[1]); }
+    if (v) d.spirit = v; else delete d.spirit;
+    if (form) d.type = famTypeText(form, v);
+    else if (v && !String(d.type || '').trim()) d.type = v.charAt(0).toUpperCase() + v.slice(1);
+    sheet.updated = Date.now(); touch(sheet); route();
+  }, locked, 'fam-spirit');
+  return el('div', { class: 'f famspiritrow', id: 'fam-spirit-row' }, [el('label', {}, [el('span', { class: 'lbl', text: 'Spirit' }), s])]);
+}
+
+/* ----- chooser ----- */
+function newBlankFamiliar(ownerId) {
+  var s = createSheet('familiar'); if (!s) return;
+  s.famnew = true; save(s);   // brand-new blank familiar: its first Type pick may fill stats (only while it has none)
+  if (ownerId) setOwner(s, ownerId);
+  go('#/sheet/' + s.id);
+}
+function newFamiliarStart(ownerId) {
+  if (ownerId && !famLinkOn()) ownerId = '';
+  if (!ST.build && !ST.quick) { newBlankFamiliar(ownerId); return; }
+  var kids = [newChoice('new-fam-blank', '\uD83D\uDCC4', 'Blank sheet', 'Start from an empty familiar sheet and fill it in yourself.', function () { newBlankFamiliar(ownerId); })];
+  if (ST.build) kids.push(newChoice('build-familiar', '\u2728', 'Step by step', 'Choose a type, spirit, owner and portrait, one step at a time.', function () { FBLD = { step: 0, name: '', form: '', typed: '', spirit: '', owner: ownerId || '', portrait: '' }; go('#/familiar'); }));
+  if (ST.quick) kids.push(newChoice('quick-familiar', '\uD83C\uDFB2', 'Quick familiar', 'Pick a type and spirit and get a ready-to-play familiar.', function () { quickFamiliar(ownerId); }));
+  kids.push(el('button', { type: 'button', class: 'btn alt', id: 'new-fam-cancel', text: 'Cancel', onclick: closeModal }));
+  openModal('New familiar', kids);
+  if (modalEl) modalEl.classList.add('newchoose');
+}
+function famOwnerSelect(value, id) {
+  var s = el('select', { id: id, class: 'famowner', 'aria-label': 'Link to character' });
+  s.append(el('option', { value: '', text: 'No character' }));
+  loadAll().filter(function (x) { return x.type === 'character'; }).forEach(function (c) { var o = el('option', { value: c.id, text: sheetName(c) }); if (c.id === value) o.selected = true; s.append(o); });
+  return s;
+}
+function famCreate(o) {
+  var s = createSheet('familiar'); if (!s) return null;
+  var form = famForm(o.form);
+  var d = form ? famStats(form, o.spirit, '') : famStats(null, o.spirit, o.typed);
+  if (o.name && o.name.trim()) d.name = o.name.trim();
+  if (o.portrait) d.portrait = o.portrait;
+  s.data = cleanData(d);
+  if (d.spirit) s.data.spirit = d.spirit;
+  touch(s);
+  if (o.owner && famLinkOn()) setOwner(s, o.owner);
+  return s;
+}
+
+/* ----- quick familiar ----- */
+function quickFamiliar(ownerId) {
+  var st = { form: '', typed: '', spirit: '' };
+  var combo = famTypeCombo('', function (f) { st.form = f.k; st.typed = ''; prev(); }, function (v) { st.typed = v; st.form = (famFormByName(v) || {}).k || ''; prev(); }, false, 'qf-type');
+  var spirit = famSpiritSelect('', function (v) { st.spirit = v; prev(); }, false, 'qf-spirit');
+  var name = el('input', { type: 'text', id: 'qf-name', autocomplete: 'off', autocapitalize: 'words', 'aria-label': 'Name', placeholder: 'Name' });
+  var rnd_ = el('button', { type: 'button', class: 'btn alt small', id: 'qf-random', text: '\uD83C\uDFB2 Random name', onclick: function () { name.value = FAM_NAMES[Math.floor(Math.random() * FAM_NAMES.length)]; } });
+  var owner = famLinkOn() ? famOwnerSelect(ownerId || '', 'qf-owner') : null;
+  var prev = function () { famShowPreview(box, famForm(st.form), st.spirit); };
+  var box = famPreviewBox('qf-preview');
+  openModal('Quick familiar', [
+    el('p', { class: 'mmsg', text: 'Pick a type and go. The familiar gets its stats and traits, ready to play.' }),
+    el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Type' }), combo]),
+    el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Spirit' }), spirit]),
+    el('div', { class: 'qfnamerow' }, [el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Name' }), name]), rnd_]),
+    owner ? el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Link to character (optional)' }), owner]) : null,
+    box,
+    el('button', { class: 'btn', id: 'qf-create', text: 'Create familiar', onclick: function () {
+      var s = famCreate({ form: st.form, typed: combo.value, spirit: st.spirit, name: name.value, owner: owner ? owner.value : '' });
+      if (!s) return; closeModal(); go('#/sheet/' + s.id);
+    } }),
+    el('button', { class: 'btn alt', id: 'qf-cancel', text: 'Cancel', onclick: closeModal })]);
+  if (modalEl) modalEl.classList.add('quickfam');
+}
+
+/* ----- step by step ----- */
+var FBLD = null;
+var FSTEPS = ['Name', 'Type', 'Spirit', 'Link to character', 'Portrait', 'Done'];
+function viewFamBuild() {
+  statusEl = null;
+  document.title = 'New familiar';
+  if (!FBLD) FBLD = { step: 0, name: '', form: '', typed: '', spirit: '', owner: '', portrait: '' };
+  var body = el('div', { class: 'home build', id: 'fam-builder' });
+  app.replaceChildren(el('div', { class: 'bar' }, [
+    el('button', { class: 'back', id: 'back-btn', text: '\u2039 Sheets', onclick: function () { FBLD = null; go('#/'); } }),
+    el('h1', { text: 'New familiar' }), gearBtn()]), body);
+  renderFamBuild(body);
+}
+function fbSteps() { return FSTEPS.filter(function (t) { return t !== 'Link to character' || famLinkOn(); }); }
+function renderFamBuild(body) {
+  var steps = fbSteps(), name = steps[FBLD.step] || 'Name';
+  var kids = [el('div', { class: 'bprog' }, [el('span', { id: 'fb-step', text: 'Step ' + (FBLD.step + 1) + ' of ' + steps.length + ': ' + name }),
+    el('div', { class: 'bbar' }, [el('i', { style: 'width:' + Math.round((FBLD.step + 1) / steps.length * 100) + '%' })])])];
+  var card = el('div', { class: 'pcard bcard' });
+  var form = famForm(FBLD.form);
+  if (name === 'Name') {
+    var inp = el('input', { type: 'text', id: 'fb-name', autocomplete: 'off', autocapitalize: 'words', placeholder: 'Familiar name' });
+    inp.value = FBLD.name; inp.addEventListener('input', function () { FBLD.name = inp.value; });
+    card.append(el('h2', { text: 'What is your familiar called?' }), el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Name' }), inp]));
+  } else if (name === 'Type') {
+    var box = famPreviewBox('fb-preview');
+    var combo = famTypeCombo(form ? form.n : FBLD.typed, function (f) { FBLD.form = f.k; FBLD.typed = ''; famShowPreview(box, f, FBLD.spirit); }, function (v) { FBLD.typed = v; FBLD.form = (famFormByName(v) || {}).k || ''; famShowPreview(box, famForm(FBLD.form), FBLD.spirit); }, false, 'fb-type');
+    card.append(el('h2', { text: 'Pick a type' }), el('p', { class: 'phint', text: 'Pick from the list to fill its stats, or type your own.' }), el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Type' }), combo]), box);
+    famShowPreview(box, form, FBLD.spirit);
+  } else if (name === 'Spirit') {
+    var box2 = famPreviewBox('fb-preview');
+    var sp = famSpiritSelect(FBLD.spirit, function (v) { FBLD.spirit = v; famShowPreview(box2, form, v); if (!form) box2.hidden = true; }, false, 'fb-spirit');
+    card.append(el('h2', { text: 'Celestial, fey or fiend?' }), el('p', { class: 'phint', text: 'Find Familiar spirits take the form of a beast. This sets the creature type, for example "Tiny fey (raven form)".' }),
+      el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Spirit' }), sp]), box2);
+    famShowPreview(box2, form, FBLD.spirit);
+  } else if (name === 'Link to character') {
+    var os = famOwnerSelect(FBLD.owner, 'fb-owner');
+    os.addEventListener('change', function () { FBLD.owner = os.value; });
+    card.append(el('h2', { text: 'Whose familiar is it?' }), el('p', { class: 'phint', text: 'Optional. You can link or unlink it later on the character sheet.' }), el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Link to character' }), os]));
+  } else if (name === 'Portrait') {
+    card.append(el('h2', { text: 'Add a portrait?' }), fbPortrait(FBLD, function () { renderFamBuild(body); }));
+  } else {
+    card.append(el('h2', { text: FBLD.name.trim() || 'New familiar' }));
+    var own = FBLD.owner ? loadOne(FBLD.owner) : null;
+    card.append(el('p', { class: 'cnote', text: 'Type: ' + (famTypeText(form, FBLD.spirit, FBLD.typed) || '\u2014') + (own ? '   \u00b7   Familiar of ' + sheetName(own) : '') }));
+    famPreviewLines(form, FBLD.spirit).slice(1).forEach(function (x) { card.append(el('p', { class: 'cnote', text: x })); });
+    if (FBLD.portrait) card.append(el('img', { class: 'fbdonepic', src: FBLD.portrait, alt: '' }));
+  }
+  kids.push(card);
+  var last = FBLD.step === steps.length - 1;
+  kids.push(el('div', { class: 'r2 bnav' }, [
+    el('button', { class: 'btn alt', id: 'fb-back', text: FBLD.step === 0 ? 'Cancel' : '\u2039 Back', onclick: function () { if (FBLD.step === 0) { FBLD = null; go('#/'); } else { FBLD.step--; renderFamBuild(body); window.scrollTo(0, 0); } } }),
+    last ? el('button', { class: 'btn', id: 'fb-create', text: 'Create familiar', onclick: function () {
+      var s = famCreate(FBLD); FBLD = null; if (s) go('#/sheet/' + s.id);
+    } }) : el('button', { class: 'btn', id: 'fb-next', text: 'Next \u203A', onclick: function () { FBLD.step++; renderFamBuild(body); window.scrollTo(0, 0); } })]));
+  body.replaceChildren.apply(body, kids);
+}
+function fbPortrait(W, rerender) {
+  var wrap = el('div', { class: 'portrait' });
+  var file = el('input', { type: 'file', accept: 'image/*', hidden: true, id: 'portrait-file' });
+  var thumb = el('div', { class: 'pthumb sq', id: 'portrait-thumb' });
+  if (W.portrait) thumb.append(el('img', { src: W.portrait, alt: 'Portrait' })); else thumb.append(el('span', { text: 'No portrait' }));
+  function take(p) { thumb.classList.add('busy'); p.then(function (u) { W.portrait = u; }, function () { toast('Could not read that photo.', 4000); }).then(rerender); }
+  file.addEventListener('change', function () { var f = file.files && file.files[0]; file.value = ''; if (f) take(compressPhoto(f)); });
+  var btns = [el('button', { type: 'button', class: 'btn small', id: 'portrait-choose', text: W.portrait ? 'Change photo' : 'Choose photo', onclick: function () { file.click(); } })];
+  if (ST.art) btns.push(el('button', { type: 'button', class: 'btn alt small', id: 'portrait-art', text: 'Create art from description', onclick: function () {
+    artDialog({ type: 'familiar', data: { name: W.name, type: (famForm(W.form) || {}).n || W.typed } }, function (f) { take(compressPhoto(f)); });
+  } }));
+  if (W.portrait) btns.push(el('button', { type: 'button', class: 'btn danger small', id: 'portrait-remove', text: 'Remove', onclick: function () { W.portrait = ''; rerender(); } }));
+  wrap.append(thumb, el('div', { class: 'pinfo' }, [el('div', { class: 'pbtns' }, btns), el('p', { class: 'phint', text: 'Optional. Pick a photo from your library or take one.' })]), file);
+  return wrap;
+}
+
 /* ---------- routing & boot ---------- */
 function route() {
   var h = location.hash, m = /^#\/sheet\/([A-Za-z0-9_-]+)$/.exec(h), im = /^#\/import\/([A-Za-z0-9_-]+)$/.exec(h);
   if (m) viewSheet(m[1]);
   else if (im) importShared(im[1]);
   else if (h === '#/build' && ST.build) viewBuild();
+  else if (h === '#/familiar' && ST.build) viewFamBuild();
   else { viewList(); if (h.indexOf('#/join/') === 0) tableHandleJoinLink(); }
 }
 

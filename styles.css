@@ -613,3 +613,17 @@ body.ldopen{overflow:hidden}
 .pmmoving{display:flex;align-items:center;gap:8px;padding:6px 10px;flex-wrap:wrap}
 .pmmovinglbl{font-weight:700}
 .pmmoving .seg{flex:1;min-width:0}
+
+/* v32: familiar type combo, spirit, quick familiar */
+.fampop{max-height:320px}
+.fampopgrp{padding:6px 10px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border-bottom:1px solid var(--line)}
+.famspirit,.famowner{width:100%;min-height:40px;border:1.5px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:inherit;padding:4px 6px}
+.fampreview{margin-top:8px;padding:6px 10px;border:1px dashed var(--line);border-radius:10px}
+.fampreview p{margin:3px 0}
+.qfnamerow{display:flex;align-items:flex-end;gap:8px}
+.qfnamerow .f{flex:1}
+.qfnamerow .btn{margin-bottom:2px;white-space:nowrap}
+.quickfam .f{display:block;margin-top:8px}
+.fbdonepic{max-width:140px;border-radius:10px;margin-top:8px}
+/* v32b: custom option in the blank-sheet type list */
+.famcustom{font-weight:600}
