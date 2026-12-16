@@ -1448,6 +1448,9 @@ function renderPlay(sheet, panel) {
   function rerender() { renderPlay(sheet, panel); }
   function card(title, kids, id) { return el('section', { class: 'pcard', id: id }, [el('h3', { text: title })].concat(kids)); }
   var kids = [];
+  // v37: quick "Map" button on the Play tab while this character is in a table session (Table map on)
+  kids.push(el('div', { class: 'playmaprow', id: 'play-map-row', 'data-id': sheet.id, hidden: !playMapWanted(sheet) }, [
+    el('button', { type: 'button', class: 'btn small', id: 'play-map-btn', text: 'Map', onclick: pmShowFromPlay })]));
   var max = num(d.hp_max), cur = hpCur(d), temp = num(d.hp_temp) || 0;
   var amt = el('input', { type: 'text', inputmode: 'numeric', id: 'hp-amt', 'aria-label': 'Amount', placeholder: 'Amount', enterkeyhint: 'done' });
   var note = el('div', { class: 'pnote', id: 'hp-note' });
@@ -4318,6 +4321,8 @@ function tablePaintIndicators() {
   document.querySelectorAll('.tableleave').forEach(function (b) { b.hidden = !(tableConn && b.getAttribute('data-id') === tableSheetId); });
   document.querySelectorAll('.tablemap').forEach(function (b) { b.hidden = !(ST.map && tableConn && b.getAttribute('data-id') === tableSheetId); });
   famTablePaint();
+  document.querySelectorAll('#play-map-row').forEach(function (r) { r.hidden = !playMapWanted(loadOne(r.getAttribute('data-id'))); });
+  if (!tableConn) pmFromPlay = '';
   if (pmOpen && !tableConn) pmClose();
   var ps = document.getElementById('pm-status'); if (ps) { ps.textContent = tableStatusText(); ps.className = 'tableind pmstat ' + (tableStatus === 'connected' ? 'ok' : 'wait'); }
 }
@@ -4584,7 +4589,26 @@ function pmClose() {
   var o = document.getElementById('pmap'); if (o) o.remove();
   document.body.classList.remove('pmapopen');
 }
+/* v37: Play <-> Map shortcuts, only while in a table session */
+var pmFromPlay = '';   // character whose Play tab opened the map ('' = opened elsewhere)
+function playMapWanted(sheet) {
+  return !!(ST.table && ST.map && ST.play && tableConn && sheet && sheet.type === 'character' && tableSheetId === sheet.id);
+}
+function pmShowFromPlay() {
+  var sid = tableSheetId;
+  pmShow();
+  pmFromPlay = sid || '';
+}
+function pmBackToPlay() {
+  var sid = pmFromPlay || tableSheetId;
+  pmFromPlay = '';
+  pmClose();
+  if (!sid || !loadOne(sid)) { route(); return; }
+  lastTab[sid] = 'play';
+  if (location.hash === '#/sheet/' + sid) route(); else location.hash = '#/sheet/' + sid;
+}
 function pmShow() {
+  pmFromPlay = '';
   if (!pmWanted()) return;
   pmLoad().then(function () {
     pmClose();
@@ -4594,11 +4618,13 @@ function pmShow() {
     pmCanvas.addEventListener('pointerdown', pmDown); pmCanvas.addEventListener('pointermove', pmMove);
     pmCanvas.addEventListener('pointerup', pmUp); pmCanvas.addEventListener('pointercancel', pmUp);
     var o = el('div', { class: 'pmap', id: 'pmap', role: 'dialog', 'aria-label': 'Table map' }, [
-      el('div', { class: 'bar pmbar' }, [el('button', { type: 'button', class: 'back', id: 'pm-close', text: '\u2039 Back', onclick: pmClose }), el('h1', { text: 'Table map' }), el('span', { class: 'pmtname', id: 'pm-table', hidden: true }),
+      el('div', { class: 'bar pmbar' }, [el('button', { type: 'button', class: 'back', id: 'pm-close', text: '\u2039 Back', onclick: pmClose }), pmFromPlay && ST.play ? el('button', { type: 'button', class: 'btn small pmbackplay', id: 'pm-back-play', text: 'Back to Play', onclick: pmBackToPlay }) : null, el('h1', { text: 'Table map' }), el('span', { class: 'pmtname', id: 'pm-table', hidden: true }),
         el('span', { class: 'tableind pmstat ' + (tableStatus === 'connected' ? 'ok' : 'wait'), id: 'pm-status', text: tableStatusText() })]),
       pmBox,
       el('p', { class: 'phint pmhint', id: 'pm-hint' })]);
     document.body.append(o); document.body.classList.add('pmapopen');
+    // v37: the floating dice button, same as on sheets, only when the Dice roller switch is on
+    if (ST.dice) o.append(el('button', { type: 'button', class: 'fab mapfab', id: 'pm-dice-fab', 'aria-label': 'Dice tray', text: '\uD83C\uDFB2', onclick: diceTray }));
     if (tableConn && tableStatus === 'connected') tableConn.send({ type: 'mapneed' });
     pmDraw();
   }, function () { toast('Could not load the map. Connect to the internet once.'); });

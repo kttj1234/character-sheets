@@ -657,3 +657,9 @@ mark.helphit{background:#ffe066;color:#1d1812;border-radius:3px;padding:0 1px}
 .helpnews{padding-left:18px}
 @keyframes helpflash{0%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 0 transparent}}
 .helpflash{animation:helpflash 1.6s ease-out}
+
+/* v37: Play <-> Map shortcuts */
+.playmaprow{display:flex;justify-content:flex-end;margin:0 0 8px}
+.pmbackplay{margin-right:6px;white-space:nowrap}
+.playmaprow[hidden]{display:none}
+.mapfab{z-index:70}
