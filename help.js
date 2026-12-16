@@ -236,7 +236,8 @@
 
   /* ---------- what's new ---------- */
   var WHATSNEW = [
-    [35, 'Help page: a “?” button in the header opens searchable help with an index, glossary and this list.'],
+    [36, 'Help page: a “?” button in the header opens searchable help with an index, glossary and this list.'],
+    [35, 'Fix: a linked familiar keeps its place on the map when its owner reconnects, for example after the DM page reloads.'],
     [34, 'Keep ghost tokens (off by default): disconnected players’ and familiars’ tokens stay as faded ghosts and are reclaimed when the same character rejoins; Clear all ghosts.'],
     [33, '“Players can move their own token” also lets a player move their linked familiar’s token; the Moving toggle picks which one.'],
     [32, 'New familiar chooser (Blank sheet / Step by step / Quick familiar); familiar Type and Spirit drop-downs; Custom… and Other animals on blank familiar sheets.'],
