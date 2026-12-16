@@ -236,6 +236,7 @@
 
   /* ---------- what's new ---------- */
   var WHATSNEW = [
+    [37, 'Quick Map button on the Play tab while in a table session, and Back to Play on the map; the floating dice button also shows on the player map.'],
     [36, 'Help page: a “?” button in the header opens searchable help with an index, glossary and this list.'],
     [35, 'Fix: a linked familiar keeps its place on the map when its owner reconnects, for example after the DM page reloads.'],
     [34, 'Keep ghost tokens (off by default): disconnected players’ and familiars’ tokens stay as faded ghosts and are reclaimed when the same character rejoins; Clear all ghosts.'],
