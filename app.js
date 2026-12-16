@@ -842,7 +842,7 @@ function viewList() {
     fileIn, restIn
   ]));
   home.append(el('p', { class: 'appver', id: 'app-version', text: 'Version ' + APP_VERSION }));
-  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), dmLinkRow() || '', gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
+  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), dmLinkRow() || '', helpBtn(), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
   if (ST.table) { tablePaintIndicators(); tableResume(); }
   window.scrollTo(0, 0);
 }
@@ -3248,6 +3248,8 @@ function ambSettingsBlock() {
   return kids;
 }
 
+// v35: Help button, always shown, next to the DM button
+function helpBtn() { return el('a', { class: 'hdr-pdf gear helpbtn', id: 'help-btn', href: 'help.html', 'aria-label': 'Help', title: 'Help', text: '?' }); }
 function gearBtn() { return el('button', { class: 'hdr-pdf gear', id: 'settings-btn', 'aria-label': 'Settings', text: '\u2699\uFE0E', onclick: openSettings }); }
 function fab() { return el('button', { class: 'fab', id: 'dice-fab', 'aria-label': 'Dice tray', text: '\uD83C\uDFB2', onclick: diceTray }); }
 

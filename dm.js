@@ -109,7 +109,7 @@
     box.replaceChildren.apply(box, ids.map(function (id) { return partyCard(id, session.peers[id]); }));
   }
   function render() {
-    var bar = el('div', { class: 'bar' }, [el('a', { class: 'back', href: 'index.html', text: '\u2039 Sheets' }), el('h1', { text: 'DM tools' })]);
+    var bar = el('div', { class: 'bar' }, [el('a', { class: 'back', href: 'index.html', text: '\u2039 Sheets' }), el('h1', { text: 'DM tools' }), el('a', { class: 'hdr-pdf gear helpbtn', id: 'help-btn', href: 'help.html', 'aria-label': 'Help', title: 'Help', text: '?' })]);
     var body = el('div', { class: 'home dmbody' });
     mapCanvas = null;
     if (session && MAP_ON) body.append(tabBar());
@@ -512,7 +512,7 @@
         el('div', { id: 'map-tools', class: 'maptools' })
       ]),
       el('div', { class: 'pcard' }, [
-        el('h2', { text: 'Tokens' }),
+        el('div', { class: 'helphd' }, [el('h2', { text: 'Tokens' }), el('a', { class: 'helpq', id: 'help-tokens', href: 'help.html#map-tokens', 'aria-label': 'Help: Map & tokens', title: 'Help', text: '?' })]),
         el('div', { class: 'maprow' }, [el('input', { type: 'text', id: 'map-monster-name', placeholder: 'NPC name', maxlength: '20', 'aria-label': 'NPC name', class: 'mapmonster' }),
           el('button', { type: 'button', class: 'btn small', id: 'map-add-monster', text: 'Add NPC', onclick: addMonster })]),
         el('div', { id: 'map-tokens', class: 'maptokens' }),
@@ -1044,7 +1044,7 @@
         el('span', { class: 'nowtxt', text: on ? (mixed ? 'Shown' : 'On screen') : 'Show' })]);
     }));
     return el('div', { class: 'nowdisp', id: 'now-disp' }, [
-      el('div', { class: 'nowlbl', id: 'now-lbl' }, [el('span', { text: 'Currently displaying' }),
+      el('div', { class: 'nowlbl', id: 'now-lbl' }, [el('span', { text: 'Currently displaying' }), el('a', { class: 'helpq', id: 'help-tables', href: 'help.html#dm-page', 'aria-label': 'Help: Tables and Currently displaying', title: 'Help', text: '?' }),
         mixed ? el('span', { class: 'nowmixed', id: 'now-mixed', text: ' \u00b7 displays differ' }) : null]),
       grid]);
   }

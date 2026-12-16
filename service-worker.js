@@ -30,6 +30,8 @@ const FILES = [
   'gate-config.js',
   'table.html',
   'tabledisplay.js',
+  'help.html',
+  'help.js',
 ];
 
 self.addEventListener('install', (e) => {

@@ -1,0 +1,418 @@
+'use strict';
+/* v35: Help page (help.html). Static help for the whole app: search with highlights and jump-to results,
+   an index of sections, a glossary and a "What's new" list. Always available, also offline (cached by the service worker). */
+(function () {
+  var app = document.getElementById('app');
+  function h(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === 'text') n.textContent = attrs[k];
+      else if (k === 'html') n.innerHTML = attrs[k];
+      else n.setAttribute(k, attrs[k]);
+    });
+    (kids || []).forEach(function (c) { if (c != null) n.append(c); });
+    return n;
+  }
+  // Content helpers: p(text) or p([text, ['b', bold], ...]); list of items; heading
+  function rich(parts) {
+    if (typeof parts === 'string') return [document.createTextNode(parts)];
+    return parts.map(function (x) { return typeof x === 'string' ? document.createTextNode(x) : h(x[0], { text: x[1] }); });
+  }
+  function p(parts, cls) { return h('p', cls ? { class: cls } : {}, rich(parts)); }
+  function ul(items) { return h('ul', {}, items.map(function (it) { return h('li', {}, rich(it)); })); }
+  function ol(items) { return h('ol', {}, items.map(function (it) { return h('li', {}, rich(it)); })); }
+  var b = function (t) { return ['b', t]; };
+
+  /* ---------- sections ---------- */
+  var SECTIONS = [];
+  function sec(id, title, kids) { SECTIONS.push({ id: id, title: title, kids: kids }); }
+
+  sec('getting-started', 'Getting started', [
+    p('Character Sheets keeps D&D character and familiar sheets on this device. Nothing is uploaded to a server: sheets, portraits and settings are saved in this browser, and changes save automatically as you type.'),
+    ol([
+      'Tap “+ New character” on the home screen and choose how to start (see New character).',
+      'Fill in the sheet. It saves by itself; the word “Saved” shows at the top of a sheet.',
+      'Use the ⚙ Settings button at the top right to turn features on or off.',
+      'Back up now and then with “Back up all” at the bottom of the home screen, because a phone or browser can clear website data.'
+    ].map(function (s) { return s; })),
+    p(['Add the app to your home screen to use it like an app. After it has loaded once, it also works offline. The version number is shown at the bottom of the home screen.'])
+  ]);
+
+  sec('character-sheets', 'Character sheets', [
+    p('Each sheet is a card on the home screen. Tap a card to open it. Each card also has Duplicate, Notes and Delete.'),
+    ul([
+      [b('Tabs.'), ' A character sheet has Main, Skills, Combat, Story and Spells tabs, plus a Play tab when Play mode is on. A familiar sheet has its own tabs.'],
+      [b('Portrait.'), ' Choose a photo on the Main tab, and move it up or down to set how it prints. With Character art on, “Create art from description” can make a picture instead.'],
+      [b('Background picker.'), ' On the character sheet, pick one of the 2014 backgrounds (or Custom…) and optionally apply its skills, tools, languages and feature.'],
+      [b('Spell drop-downs.'), ' On the Spells tab, pick spells from a searchable list of 2014 spells, or type your own names. An optional filter shows only your class’s spells.'],
+      [b('Share.'), ' Share sends a copy of one sheet to another device as a QR code or a file. The other device adds it as a new sheet.'],
+      [b('PDF.'), ' The PDF button at the top of a sheet, or “Print / PDF” at the bottom, makes a printable sheet (see Print & PDF).']
+    ]),
+    p('A locked sheet (padlock) shows a small lock on its card, and a locked sheet cannot be deleted until it is unlocked.')
+  ]);
+
+  sec('new-character', 'New character', [
+    p('“+ New character” opens a chooser. Which choices appear depends on the Character builder and Quick character switches:'),
+    ul([
+      [b('Blank sheet.'), ' An empty character sheet that you fill in yourself. If both switches are off, “+ New character” opens a blank sheet directly.'],
+      [b('Step by step.'), ' The character builder (needs the Character builder switch). Choose race, class, background, ability scores and more, one step at a time, from 2014 rules content or your own entries. On the ability score step you can use the standard array, roll scores with per-roll buttons, or type scores.'],
+      [b('Quick character.'), ' (Needs the Quick character switch.) Pick a level and get a complete, ready-to-play character in one tap.']
+    ])
+  ]);
+
+  sec('familiars', 'Familiars', [
+    p('“+ New familiar” opens its own chooser, like New character:'),
+    ul([
+      [b('Blank sheet.'), ' An empty familiar sheet.'],
+      [b('Step by step.'), ' Choose a type, spirit, owner and portrait, one step at a time.'],
+      [b('Quick familiar.'), ' Pick a type and spirit and get a ready-to-play familiar.']
+    ]),
+    ul([
+      [b('Type drop-down.'), ' Pick a familiar form from the 2014 rules to fill in its stats, or type your own. The groups include the Pact of the Chain forms and a “DM’s OK” group (homunculus, imp, quasit and pseudodragon). On a blank familiar sheet there are also “Custom…” (type anything; no stats are filled) and “Other animals”. The Type fills stats only while the familiar is being created; on an existing familiar it only changes the Type text.'],
+      [b('Spirit drop-down.'), ' No spirit type, Celestial, Fey or Fiend. It sets the creature type shown for the familiar.'],
+      [b('Linking.'), ' With the Familiar link switch on, a familiar can be linked to its character. The character shows a Familiar row, the familiar shows “Familiar of”, and the home screen card shows a tag. The sheets stay separate. Link or unlink from those rows, or choose the owner while creating the familiar. Deleting a character keeps its familiars; they are just unlinked.']
+    ])
+  ]);
+
+  sec('play-dice', 'Play mode & dice', [
+    ul([
+      [b('Play mode.'), ' Adds a Play tab to characters for things that change during a game: current and temporary HP, spell slots (tap a filled pip to use a slot, an empty one to get it back), hit dice and short rests, death saves, and long rest.'],
+      [b('Dice roller.'), ' Tap skills, saves, abilities, initiative and attacks to roll them. A dice tray button (🎲) opens the tray with other dice and recent rolls.'],
+      [b('Conditions & concentration.'), ' Mark conditions and the spell you are concentrating on. These still work on a locked sheet.'],
+      [b('Sounds and haptics.'), ' With Sounds on, rolls play dice sounds; with Haptics on, the device buzzes (not supported on every device).'],
+      [b('Auto-math.'), ' When on, the app calculates modifiers, proficiency, skills, saves, passive Perception, initiative and spell DC/attack. It never overwrites numbers you typed without asking.']
+    ])
+  ]);
+
+  sec('level-up', 'Level up', [
+    p('With the Level-up helper on, characters show an “⬆ Level up” button on the Main tab. It walks through HP, spell slots, new features, ability score improvements and new spells, and shows a preview before applying.'),
+    ul([
+      'Type the class and level on the Main tab first (for example “Wizard 2”).',
+      'It handles one class at a time; multiclass characters are not supported.',
+      'After a level up, a banner offers Undo.',
+      'A locked sheet asks you to unlock it first.'
+    ])
+  ]);
+
+  sec('lock-mode', 'Lock mode', [
+    p('With Lock mode on, each sheet has a padlock button at the top. A locked sheet keeps its stats read-only, so they are not changed by accident. Play, dice, conditions, notes, share and print still work. Tap the padlock and confirm to unlock. Locked sheets cannot be deleted from the home screen. Turning the Lock mode switch off hides the padlocks and leaves every sheet editable.')
+  ]);
+
+  sec('settings', 'Every Settings switch', [
+    p('Open Settings with the ⚙ button at the top right. Settings are saved on this device.'),
+    h('div', { class: 'helptablewrap' }, [h('table', { class: 'helptable', id: 'help-settings-table' }, [
+      h('thead', {}, [h('tr', {}, [h('th', { text: 'Switch' }), h('th', { text: 'Default' }), h('th', { text: 'What it does' })])]),
+      h('tbody', {}, [
+        ['Play mode', 'On', 'A Play tab on characters: HP, spell slots, hit dice, death saves, rests.'],
+        ['Dice roller', 'On', 'Tap skills, saves, abilities, initiative and attacks to roll. Adds the dice tray button.'],
+        ['Auto-math', 'Off', 'Calculates modifiers, proficiency, skills, saves, passive Perception, initiative and spell DC/attack. Never overwrites numbers you typed without asking.'],
+        ['Character builder', 'On', 'Offers “Step by step” in the New character and New familiar choosers.'],
+        ['Quick character', 'On', 'Offers “Quick character” (and “Quick familiar”) in the choosers: pick a level and get a ready-to-play character.'],
+        ['Level-up helper', 'On', 'A Level up button on characters: HP, slots, features, ability score improvements and new spells, with a preview and Undo.'],
+        ['Appearance', 'Match device', 'Light, Dark or Match device for the app screens. Printed PDFs always stay parchment.'],
+        ['Character art', 'On', 'A “Create art from description” button next to the portrait photo picker. Uploading your own photo always works.'],
+        ['Sounds', 'Off', 'Dice sounds on rolls, with a flourish for a natural 20 and a low sound for a natural 1; also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.'],
+        ['Familiar link', 'On', 'Link a familiar sheet to its character: a Familiar row on the character, a “Familiar of” line on the familiar, and a tag on the home screen.'],
+        ['Lock mode', 'On', 'A padlock button on each sheet. A locked sheet keeps its stats read-only; Play, dice, conditions, share and print still work.'],
+        ['Haptics', 'On', 'A buzz on rolls, stronger for a natural 20 or 1.'],
+        ['Table connect', 'Off', 'Adds “Join table” to each character: join the DM’s session with a code or QR. Only a short summary is shared (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'],
+        ['Table map', 'Off', 'Shows a “Map” button on a character that has joined the table. On the DM page it adds a Map tab.'],
+        ['Keep ghost tokens', 'Off', 'DM map: when a player disconnects or leaves, their token (and their familiar’s) stays as a faded ghost instead of being removed, and comes back when the same character rejoins.'],
+        ['DM tools', 'Off', 'Shows the DM button in the header of the home screen, which opens the DM page.'],
+        ['Ambient soundscapes', 'Off', 'Looping background scenes (tavern, forest, storm…) with a small player button on every screen.']
+      ].map(function (r) { return h('tr', {}, [h('td', {}, [b2(r[0])]), h('td', { text: r[1] }), h('td', { text: r[2] })]); }))
+    ])]),
+    p('Spell details, conditions, sharing, notes and backups are always available.')
+  ]);
+  function b2(t) { return h('b', { text: t }); }
+
+  sec('print-pdf', 'Print & PDF', [
+    p('Open a sheet and tap PDF at the top, or “Print / PDF” at the bottom. The app fills the 2014-style character sheet (or familiar sheet) with the sheet’s values, including the portrait, Story page and Spells page. When it is ready, use “Share / Print…” or “Open PDF” to print it or save it. PDFs always use the parchment look, whatever the Appearance setting.')
+  ]);
+
+  sec('export-backup', 'Export/Import vs Back up/Restore', [
+    ul([
+      [b('Export all / Import.'), ' At the bottom of the home screen. Export all saves the sheets to a file. Import adds sheets from a file without deleting anything, so it is handy for moving a few sheets between devices.'],
+      [b('Back up all / Restore…'), ' Back up all saves everything: all sheets, portraits, play state and settings. Restore… offers Merge (keeps your sheets and adds or updates the ones in the backup; the newer copy wins) or Replace everything (deletes every sheet on this device first and also restores the settings).']
+    ]),
+    p('Keep backup files somewhere safe, such as Files, iCloud or Google Drive. On iPhone, website data can be cleared if storage runs low.')
+  ]);
+
+  sec('notes', 'Notes', [
+    p('Each card on the home screen has a Notes button (📝). It opens that character’s or familiar’s notes, which save on this device. A dot on the button shows that the sheet has notes. Notes are never sent to the DM when you join a table.')
+  ]);
+
+  sec('passcode', 'Passcode gate', [
+    p('Every page of the app (home, DM page, table display and this Help page) asks for the table passcode the first time it is opened on a device. A correct passcode is remembered on that device, so it is not asked again unless the passcode changes. It is a light privacy gate, not encryption. If the page says the passcode settings could not be loaded, connect to the internet once.')
+  ]);
+
+  sec('tables-joining', 'Tables & joining', [
+    ul([
+      [b('For players.'), ' Turn on Settings › Table connect. Tap “Join table” on your character, then type the DM’s join code or scan the DM’s QR code. Scanning the QR with the phone camera opens the app with the code filled in. The status shows “Connected to the table”.'],
+      [b('What is shared.'), ' Only a short summary: name, portrait, HP, AC, conditions, spell slots and concentration.'],
+      [b('Bring familiar.'), ' If your character has a linked familiar, the Join table dialog offers “Bring … (familiar)”. After joining, a “Bring …” / “Remove …” button lets you add or take away the familiar during the session.'],
+      [b('Map.'), ' With Table map on, a joined character shows a “Map” button that opens the DM’s map for your table.'],
+      [b('Moving toggle.'), ' If the DM allows players to move their own token and you brought a familiar, the map shows “Moving:” with your character and your familiar. It picks which of the two tokens you move; each moves on its own.'],
+      [b('Leave table.'), ' “Leave table” disconnects you. With Keep ghost tokens on, your token stays on the DM map as a ghost.']
+    ])
+  ]);
+
+  sec('map-tokens', 'Map & tokens', [
+    ul([
+      [b('Map image.'), ' The DM can choose a map image. It is kept on the DM device only; players and the table display get a copy while connected.'],
+      [b('Grid and fog of war.'), ' Turn on the grid and set its columns. Fog of war hides parts of the map from players; use the brush or rectangle, and Reveal all / Hide all.'],
+      [b('NPCs.'), ' Type an “NPC name” and tap “Add NPC” to put an NPC or monster token on the map.'],
+      [b('Player tokens.'), ' Joined characters get a token automatically.'],
+      [b('Color dots.'), ' The color dot next to each NPC and player token in the Tokens list opens a picker with swatches, a custom color and the default. The color fills the token on the DM map, player maps and table displays. Player colors are kept per character across moves, reconnects and Reset all tables.'],
+      [b('Hide.'), ' Hide keeps a token off players’ screens, even outside fog.'],
+      [b('Players moving tokens.'), ' “Players can move their own token” lets players drag their own token, and also their linked familiar’s token, on the same table or another table. The two tokens still move independently.'],
+      [b('Familiars.'), ' A brought familiar gets its own token, which the DM can put on a different table from its owner. The DM can remove a familiar token from the table.'],
+      [b('Ghost tokens.'), ' With Keep ghost tokens on, a player who disconnects or leaves keeps a faded token with their name, on the same spot and table; their familiar leaves its own ghost too. The Tokens list marks it “(ghost)”. When the same character rejoins, it takes its ghost back with no duplicate. “Clear all ghosts” removes every ghost on every table. The DM’s Remove still deletes a player’s token as before. Ghosts are saved on the DM device, so they are still there next time.']
+    ])
+  ]);
+
+  sec('dm-page', 'DM page', [
+    p('Turn on Settings › DM tools and tap the DM button in the header. Tap “Start session” to get a join code and QR. Keep the DM page open during the game.'),
+    ul([
+      [b('Party.'), ' Shows each joined character live: HP, AC, conditions, spell slots and concentration. A linked familiar is shown under its owner. A player who is silent for about 25 seconds shows as Disconnected, and after about 2 minutes is removed.'],
+      [b('Four tables.'), ' With Table map on, there are four tables (Main, Table 2–4), each with its own map, grid, fog, tokens and settings. The table tabs show how many players are on each; the Table name field renames the selected table. Players start on Main, and the DM can move players and displays between tables. Each player and display gets only its own table.'],
+      [b('Currently displaying.'), ' The toggles above the four table tabs switch every table display to that table. If displays show different tables, the row says “displays differ”. The choice is saved on the DM device.'],
+      [b('Screens.'), ' Lists connected table displays, each with a “Shows” picker and Remove.'],
+      [b('Clear this table.'), ' Removes the NPC tokens and fog from the selected table only. Players stay where they are.'],
+      [b('Reset all tables.'), ' Removes every player and table display, all character and NPC tokens, and the fog. You can keep the map image, and reset with the same code or a new code. Players can rejoin with the code.'],
+      [b('Remove (kick).'), ' Removes a player from the session and the map. It is not a ban: the player can join again.'],
+      [b('End session.'), ' Closes the session and disconnects the players.']
+    ])
+  ]);
+
+  sec('table-display', 'Table display', [
+    p('The table display shows the map on a tablet or TV in the middle of the table. On that device, open the table.html address shown on the DM page’s Map tab and enter the join code. “Open table display here” shows the display full screen inside the DM tab instead. The display has a “Shows” picker to choose its table, and follows “Currently displaying”. Hidden tokens and tokens under fog are not shown. If a display cannot reach the DM for about 15 seconds, it says so instead of showing “Reconnecting…” forever.')
+  ]);
+
+  sec('troubleshooting', 'Troubleshooting', [
+    ul([
+      [b('“Reconnecting…”.'), ' The connection to the DM dropped and the app is trying again. Keep the page open and in front, and check Wi-Fi or mobile data. “No table with that code yet, retrying…” means the DM session is not open or the code is wrong.'],
+      [b('DM page on iPhone.'), ' iPhone pauses a browser tab that is in the background or when the screen locks, which can disconnect players. Keep the DM page open and visible during the game, and turn off auto-lock if needed. Players who drop can rejoin with the same code.'],
+      [b('Updates.'), ' The version is shown at the bottom of the home screen. The app checks for updates when it opens and reloads once when a new version takes over. If the number has not changed after a new version was published, reload the page (close and reopen the home-screen app) while online.'],
+      [b('Offline.'), ' The app, including this Help page, works offline after it has loaded once. Spell lists work offline once they have been loaded.'],
+      [b('Lost sheets.'), ' If sheets disappear, restore your latest backup (see Export/Import vs Back up/Restore).']
+    ])
+  ]);
+
+  /* ---------- glossary ---------- */
+  var GLOSSARY = [
+    ['Bring familiar', 'Adding your linked familiar to the DM’s table, either when you join or during the session.'],
+    ['Color dot', 'The small dot in the DM’s Tokens list that opens the color picker for a token.'],
+    ['Currently displaying', 'The row of toggles on the DM page that switches every table display to one table.'],
+    ['DM tools', 'The DM page: start a session, share the join code and QR, see the party live and run the map.'],
+    ['Fog of war', 'Parts of the map the DM hides from players until they are revealed.'],
+    ['Ghost token', 'A faded token left on the map where a disconnected or departed player (or their familiar) was, when Keep ghost tokens is on. It becomes normal again when the same character rejoins.'],
+    ['Join code', 'The short code the DM shares so players and table displays can connect to the session.'],
+    ['Lock / Lock mode', 'The padlock on a sheet. A locked sheet’s stats are read-only until it is unlocked.'],
+    ['Moving toggle', 'The “Moving:” choice on a player’s map that picks whether the player moves their own token or their familiar’s.'],
+    ['NPC token', 'A token the DM adds to the map for a non-player character or monster.'],
+    ['Passcode gate', 'The screen that asks for the table passcode before the app opens on a device.'],
+    ['Play mode', 'The Play tab for tracking HP, spell slots, hit dice, death saves and rests during a game.'],
+    ['Screens', 'The DM’s list of connected table displays.'],
+    ['Table (DM)', 'One of the four separate maps on the DM page (Main, Table 2–4), each with its own players, tokens and fog.'],
+    ['Table display', 'A page (table.html) that shows the map on a tablet or TV.'],
+    ['Token', 'A marker on the map for a character, familiar or NPC.'],
+    ['AC (Armor Class)', 'How hard a creature is to hit. An attack hits when its total is equal to or higher than the target’s AC.'],
+    ['Advantage / disadvantage', 'Roll the d20 twice and use the higher roll (advantage) or the lower roll (disadvantage).'],
+    ['Cantrip', 'A minor spell that can be cast as often as you like, without using a spell slot.'],
+    ['Concentration', 'Some spells last only while the caster keeps concentrating. A caster can concentrate on only one spell at a time, and taking damage may break it.'],
+    ['Death saving throw', 'A d20 roll made each turn by a character at 0 HP. Three successes stabilize the character; three failures mean the character dies.'],
+    ['Familiar', 'A spirit that takes an animal form to serve a spellcaster, usually summoned with the Find Familiar spell.'],
+    ['Hit Dice', 'Dice a character can spend during a short rest to regain HP.'],
+    ['HP (Hit Points)', 'How much damage a creature can take before dropping to 0.'],
+    ['Initiative', 'A roll at the start of combat that decides the order in which everyone acts.'],
+    ['Long rest', 'An extended rest, usually overnight, that restores HP and spent resources such as spell slots.'],
+    ['Proficiency bonus', 'A bonus added to rolls you are trained in. It grows as your character’s level goes up.'],
+    ['Saving throw', 'A d20 roll to resist or avoid an effect, such as a spell or a trap.'],
+    ['Short rest', 'A rest of at least an hour, during which characters can spend Hit Dice to heal.'],
+    ['Spell slot', 'A use of spellcasting power. Casting a leveled spell uses up one slot of that level or higher, until the slots are regained.'],
+    ['Ability modifier', 'The number from an ability score that is added to related rolls: (score − 10) ÷ 2, rounded down.']
+  ];
+
+  /* ---------- what's new ---------- */
+  var WHATSNEW = [
+    [35, 'Help page: a “?” button in the header opens searchable help with an index, glossary and this list.'],
+    [34, 'Keep ghost tokens (off by default): disconnected players’ and familiars’ tokens stay as faded ghosts and are reclaimed when the same character rejoins; Clear all ghosts.'],
+    [33, '“Players can move their own token” also lets a player move their linked familiar’s token; the Moving toggle picks which one.'],
+    [32, 'New familiar chooser (Blank sheet / Step by step / Quick familiar); familiar Type and Spirit drop-downs; Custom… and Other animals on blank familiar sheets.'],
+    [31, 'Familiar link between character and familiar sheets; Bring familiar; player Moving toggle; familiar can be on a different table.'],
+    [30, '“Add NPC”; color dots and color picker for NPC and player tokens.'],
+    [29, '“Currently displaying” toggles switch every table display to one table.'],
+    [28, '“Open table display here” shows the table display inside the DM tab.'],
+    [27, 'Four DM tables with their own maps, fog and tokens; per-table Clear this table; Reset all tables.'],
+    [26, 'DM tools link moved into the header as a DM button.'],
+    [25, 'DM Remove player, Reset table, automatic cleanup of disconnected players, Screens list.'],
+    [24, 'One passcode gate on every page.'],
+    [23, 'Optional table map: map image, tokens, grid, fog of war, player map view and table display.'],
+    [22, 'DM page with join code and QR, and Table connect for players.'],
+    [21, 'Notes button on each home-screen card.'],
+    [20, 'New character chooser (Blank sheet / Step by step / Quick character).'],
+    [19, 'Locked sheets can’t change spells through the spell drop-downs or Background picker; version footer.'],
+    [18, 'Spell drop-downs on the Spells tab.'],
+    [17, 'Background picker on the character sheet.'],
+    [16, 'All 13 backgrounds from the 2014 rules in the builder and Quick character.'],
+    [15, 'Quick character generator.'],
+    [14, 'Divider lines between abilities in the builder.'],
+    [13, 'Builder ability scores use per-roll buttons.'],
+    [12, 'Lock mode.'],
+    [11, 'Tabs renamed Story and Spells.'],
+    [10, 'Ambient soundscapes.'],
+    [9, 'Sounds and haptics; character art from description.'],
+    [8, 'Character builder, level-up helper, share by QR or file, dark mode, session notes.'],
+    [7, 'Play mode, dice roller, auto-math, spell details, conditions, full backup and restore.'],
+    [6, 'Parchment paper behind the sheet pages.'],
+    [5, 'Parchment paper and portrait improvements.'],
+    [4, 'Portraits.'],
+    [3, 'Story and Spells pages can be edited and printed.'],
+    [2, 'Print / PDF.'],
+    [1, 'First version of Character Sheets.']
+  ];
+
+  /* ---------- build page ---------- */
+  function backHref() {
+    try { var r = document.referrer; if (r && new URL(r).origin === location.origin && /dm\.html$/.test(new URL(r).pathname)) return 'dm.html'; } catch (e) { /* ignore */ }
+    return 'index.html';
+  }
+  var back = backHref();
+  var bar = h('div', { class: 'bar' }, [
+    h('a', { class: 'back', id: 'help-back', href: back, text: back === 'dm.html' ? '‹ DM tools' : '‹ Sheets' }),
+    h('h1', { text: 'Help' })]);
+
+  var search = h('input', { type: 'search', id: 'help-search', class: 'helpsearch', placeholder: 'Search help…', 'aria-label': 'Search help', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  var results = h('div', { class: 'helpresults', id: 'help-results', 'aria-live': 'polite' });
+  var searchBox = h('div', { class: 'helpsearchbox' }, [search, results]);
+
+  var body = h('div', { class: 'home helpbody' });
+  body.append(searchBox);
+
+  var index = h('nav', { class: 'pcard helpindex', id: 'help-index', 'aria-label': 'Help index' }, [h('h2', { text: 'Index' })]);
+  var idxList = h('ol', { class: 'helpidxlist' });
+  index.append(idxList);
+  body.append(index);
+
+  var content = h('div', { id: 'help-content' });
+  body.append(content);
+
+  function addIndex(id, title) {
+    idxList.append(h('li', {}, [h('a', { href: '#' + id, 'data-to': id, text: title })]));
+  }
+  SECTIONS.forEach(function (s) {
+    addIndex(s.id, s.title);
+    content.append(h('section', { class: 'pcard helpsec', id: s.id }, [h('h2', { text: s.title })].concat(s.kids)));
+  });
+  addIndex('glossary', 'Glossary');
+  var gl = h('section', { class: 'pcard helpsec', id: 'glossary' }, [h('h2', { text: 'Glossary' }), h('dl', { class: 'helpgloss', id: 'help-glossary' })]);
+  GLOSSARY.forEach(function (g) { gl.querySelector('dl').append(h('dt', { text: g[0] }), h('dd', { text: g[1] })); });
+  content.append(gl);
+  addIndex('whats-new', 'What’s new');
+  var wn = h('section', { class: 'pcard helpsec', id: 'whats-new' }, [h('h2', { text: 'What’s new' }),
+    h('ul', { class: 'helpnews' }, WHATSNEW.map(function (w) { return h('li', {}, [h('b', { text: 'Version ' + w[0] + ': ' }), w[1]]); }))]);
+  content.append(wn);
+  content.append(h('p', { class: 'appver', id: 'help-version', text: 'Version ' + (window.APP_VERSION || '') }));
+
+  app.replaceChildren(bar, body);
+
+  /* ---------- index links and hashes ---------- */
+  function jumpTo(node, flash) {
+    if (!node) return;
+    var top = node.getBoundingClientRect().top + window.scrollY;
+    var sb = document.querySelector('.helpsearchbox');
+    var off = 56 + (sb ? sb.offsetHeight : 0) + 8;
+    window.scrollTo(0, Math.max(0, top - off));
+    if (flash) { node.classList.remove('helpflash'); void node.offsetWidth; node.classList.add('helpflash'); }
+  }
+  index.addEventListener('click', function (e) {
+    var a = e.target.closest('a[data-to]'); if (!a) return;
+    e.preventDefault();
+    if (search.value) { search.value = ''; runSearch(); }
+    var id = a.getAttribute('data-to');
+    try { history.replaceState(null, '', '#' + id); } catch (x) { /* ignore */ }
+    jumpTo(document.getElementById(id), true);
+  });
+  function openHash() {
+    var id = decodeURIComponent((location.hash || '').slice(1));
+    if (id) jumpTo(document.getElementById(id), true);
+  }
+  window.addEventListener('hashchange', openHash);
+  setTimeout(openHash, 50);
+
+  /* ---------- search ---------- */
+  var BLOCKS = 'h2, p, li, dt, dd, tr';
+  function clearMarks() {
+    content.querySelectorAll('mark.helphit').forEach(function (m) { var t = document.createTextNode(m.textContent); m.replaceWith(t); });
+    content.normalize();
+  }
+  function markIn(root, q) {
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), nodes = [], n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    var ql = q.toLowerCase(), count = 0;
+    nodes.forEach(function (t) {
+      var s = t.nodeValue, low = s.toLowerCase(), i = low.indexOf(ql);
+      if (i < 0 || !s) return;
+      var frag = document.createDocumentFragment(), pos = 0;
+      while (i >= 0) {
+        frag.append(document.createTextNode(s.slice(pos, i)));
+        frag.append(h('mark', { class: 'helphit', text: s.slice(i, i + q.length) }));
+        count++;
+        pos = i + q.length;
+        i = low.indexOf(ql, pos);
+      }
+      frag.append(document.createTextNode(s.slice(pos)));
+      t.replaceWith(frag);
+    });
+    return count;
+  }
+  function snippet(block) {
+    var t = (block.tagName === 'TR' ? Array.prototype.map.call(block.children, function (c) { return c.innerText.trim(); }).join(' · ') : block.textContent).replace(/\s+/g, ' ').trim();
+    return t.length > 110 ? t.slice(0, 107) + '…' : t;
+  }
+  function runSearch() {
+    clearMarks();
+    results.replaceChildren();
+    content.querySelectorAll('.helpnomatch').forEach(function (x) { x.classList.remove('helpnomatch'); });
+    var q = search.value.trim();
+    if (!q) { results.hidden = true; return; }
+    results.hidden = false;
+    var hits = [];
+    content.querySelectorAll('.helpsec').forEach(function (s) {
+      var secHit = false;
+      var blocks = Array.prototype.slice.call(s.querySelectorAll(BLOCKS));
+      var pairHit = {};
+      blocks.forEach(function (bl) {
+        if (bl.querySelector(BLOCKS)) return;   // only leaf blocks
+        if (bl.textContent.toLowerCase().indexOf(q.toLowerCase()) >= 0) {
+          markIn(bl, q); secHit = true;
+          hits.push({ block: bl, sec: s });
+        } else bl.classList.add('helpnomatch');
+      });
+      // keep the section heading visible when something inside matches
+      var hd = s.querySelector('h2'); if (hd && secHit) hd.classList.remove('helpnomatch');
+      // glossary: keep each term with its definition
+      s.querySelectorAll('dt').forEach(function (dt) {
+        var dd = dt.nextElementSibling; if (!dd) return;
+        if (!dt.classList.contains('helpnomatch') || !dd.classList.contains('helpnomatch')) { dt.classList.remove('helpnomatch'); dd.classList.remove('helpnomatch'); }
+      });
+      if (!secHit) s.classList.add('helpnomatch');
+    });
+    if (!hits.length) { results.append(h('p', { class: 'phint', id: 'help-noresults', text: 'No results for “' + q + '”.' })); return; }
+    results.append(h('p', { class: 'phint', id: 'help-count', text: hits.length + (hits.length === 1 ? ' result' : ' results') }));
+    var list = h('ul', { class: 'helpresultlist', id: 'help-result-list' });
+    hits.forEach(function (x) {
+      var label = h('span', { class: 'helpres' });
+      label.append(h('small', { text: x.sec.querySelector('h2').textContent + ' › ' }), document.createTextNode(snippet(x.block)));
+      markIn(label, q);
+      list.append(h('li', {}, [(function (btn, blk) { btn.addEventListener('click', function () { jumpTo(blk, true); }); return btn; })(h('button', { type: 'button', class: 'helpresult' }, [label]), x.block)]));
+    });
+    results.append(list);
+  }
+  results.hidden = true;
+  search.addEventListener('input', runSearch);
+  search.addEventListener('search', runSearch);
+
+  if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('service-worker.js').catch(function () {}); });
+})();
