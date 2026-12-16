@@ -59,7 +59,7 @@
         onStatus: function (s) { hostStatus = s; paintStatus(); },
         onChange: function () { renderParty(); if (MAP_ON && M) { syncTokens(); renderTokenList(); renderTabCounts(); drawMap(); broadcastMap(); } },
         onMessage: function (id, d, p) { onMsg25(id, d, p); if (MAP_ON) onPeerMessage(id, d, p); if (d && d.type !== 'ping') refreshSoon(); },
-        onLeave: function (id, p) { var sid = sheetOf(p); if (sid) removeTokenFor(sid); if (MAP_ON) onPeerGone(id); refreshSoon(); }
+        onLeave: function (id, p) { var sid = sheetOf(p); if (sid) { if (ghostsOn()) ghostFor(sid); else removeTokenFor(sid); } if (MAP_ON) onPeerGone(id); refreshSoon(); }
       });
       render();
     }, function () { toast('Could not load the connection code. Connect to the internet once.'); });
@@ -194,6 +194,7 @@
       }
       if (t.peerId !== pid) { t.peerId = pid; changed = true; }
       if (!t.online) { t.online = true; changed = true; }
+      if (t.ghost) { delete t.ghost; changed = true; }   // v34: the same character reclaims its ghost (same spot, same table)
       if (t.name !== (s.name || 'Unnamed')) { t.name = s.name || 'Unnamed'; changed = true; }
       var por = typeof s.portrait === 'string' && /^data:image\//.test(s.portrait) ? s.portrait : '';
       if (t.portrait !== por) { t.portrait = por; changed = true; }
@@ -202,11 +203,16 @@
     // v31: a familiar the player stopped bringing (or the DM removed) leaves the map
     TBL.tables.forEach(function (TB) {
       var n = TB.tokens.length;
-      TB.tokens = TB.tokens.filter(function (t) { return !(t.kind === 'pc' && t.fam && !live[t.sheetId]); });
+      TB.tokens = TB.tokens.filter(function (t) {
+        if (!(t.kind === 'pc' && t.fam && !live[t.sheetId])) return true;
+        // v34: a familiar ghost stays until it is brought again (or the DM removes / clears it)
+        return !!(ghostsOn() && t.ghost);
+      });
       if (TB.tokens.length !== n) changed = true;
     });
     TBL.tables.forEach(function (TB) { TB.tokens.forEach(function (t) {
       if (t.kind === 'pc' && !live[t.sheetId] && t.online) { t.online = false; changed = true; }
+      if (t.kind === 'pc' && live[t.sheetId] && t.ghost) { delete t.ghost; changed = true; }   // v34 reclaim
     }); });
     if (changed) saveMap();
     return changed;
@@ -223,6 +229,7 @@
     }).map(function (t) {
       var o = { id: t.id, kind: t.kind, sheetId: t.sheetId || '', name: t.name, portrait: t.portrait || '', color: t.color || '', x: t.x, y: t.y };
       if (t.fam) { o.fam = true; o.ownerId = t.ownerId || ''; }
+      if (t.ghost && ghostsOn()) o.ghost = true;   // v34
       var pk = tokenPick(t); if (pk) o.pick = pk;   // v30
       return o;
     });
@@ -447,11 +454,13 @@
   function withPick(t) { var c = {}, pk = tokenPick(t); Object.keys(t).forEach(function (k) { c[k] = t[k]; }); if (pk) c.pick = pk; else delete c.pick; return c; }
   function renderTokenList() {
     var box = document.getElementById('map-tokens'); if (!box || !M) return;
+    var cg = document.getElementById('map-clear-ghosts');
+    if (cg) { var gn = ghostCount(); cg.disabled = !gn; cg.textContent = 'Clear all ghosts' + (gn ? ' (' + gn + ')' : ''); }
     if (!M.tokens.length) { box.replaceChildren(el('p', { class: 'phint', text: 'No tokens yet. Joined characters get a token automatically.' })); return; }
     box.replaceChildren.apply(box, M.tokens.map(function (t) {
       return el('div', { class: 'maptok' + (t.id === selectedTok ? ' sel' : ''), 'data-token': t.id }, [
         MAP_ON && TBL ? colorDot(t) : null,
-        el('span', { class: 'maptokname', text: t.name + (t.kind === 'pc' && !t.online ? ' (offline)' : '') }),
+        el('span', { class: 'maptokname' + (t.ghost && ghostsOn() ? ' maptokghost' : ''), text: t.name + (t.ghost && ghostsOn() ? ' (ghost)' : t.kind === 'pc' && !t.online ? ' (offline)' : '') }),
         el('button', { type: 'button', class: 'btn alt small', text: t.hidden ? 'Show' : 'Hide', 'aria-label': (t.hidden ? 'Show ' : 'Hide ') + t.name, onclick: function () { t.hidden = !t.hidden; saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }),
         t.kind === 'pc' ? tablePicker(t.sheetId, t.name, 'mappick') : null,
         t.kind === 'pc' && t.fam ? el('button', { type: 'button', class: 'btn alt small danger dmremove famremove', text: 'Remove', 'aria-label': 'Remove ' + t.name + ' from the table', onclick: function () { if (window.confirm('Remove ' + t.name + ' from the table? The player can bring it again.')) { removeFamiliar(t.sheetId); } } }) :
@@ -492,6 +501,8 @@
         el('div', { class: 'maprow' }, [el('input', { type: 'text', id: 'map-monster-name', placeholder: 'NPC name', maxlength: '20', 'aria-label': 'NPC name', class: 'mapmonster' }),
           el('button', { type: 'button', class: 'btn small', id: 'map-add-monster', text: 'Add NPC', onclick: addMonster })]),
         el('div', { id: 'map-tokens', class: 'maptokens' }),
+        ghostsOn() ? el('div', { class: 'maprow ghostrow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'map-clear-ghosts', text: 'Clear all ghosts' + (ghostCount() ? ' (' + ghostCount() + ')' : ''), disabled: !ghostCount(),
+          onclick: function () { if (window.confirm('Remove all ghost tokens from every table?')) { clearGhosts(); toast('Ghosts cleared'); } } })]) : null,
         el('p', { class: 'phint', text: 'Drag tokens on the map with "Move tokens" selected. "Hide" keeps a token off players\' screens even outside fog.' })]),
       el('div', { class: 'pcard' }, [
         el('h2', { text: 'Table display' }),
@@ -530,6 +541,30 @@
   }
   function touch(p) { if (p) { p.lastSeen = now(); if (p.linkDown && !p.summary) p.linkDown = false; } }
 
+  /* =====================================================================
+     v34: "Keep ghost tokens" (Settings, off by default). When on, a player who disconnects, leaves or
+     times out leaves their token (and their brought familiar's token) where it is, marked as a ghost.
+     The same character (same sheet id) reclaims it on rejoin. DM Remove / kick still deletes the token. */
+  function ghostsOn() { return settings().ghosts === true; }
+  function ghostFor(sid) {
+    if (!M || !sid || !ghostsOn()) return;
+    var changed = false;
+    TBL.tables.forEach(function (TB) { TB.tokens.forEach(function (t) {
+      if (t.kind === 'pc' && (t.sheetId === sid || (t.fam && t.ownerId === sid)) && !t.ghost) { t.ghost = true; t.online = false; delete t.goneAt; changed = true; }
+    }); });
+    if (changed) saveMap();
+  }
+  function clearGhosts() {
+    if (!TBL) return;
+    var ids = {};
+    TBL.tables.forEach(function (TB) { TB.tokens.forEach(function (t) { if (t.ghost && t.sheetId) ids[t.sheetId] = true; }); TB.tokens = TB.tokens.filter(function (t) { return !t.ghost; }); });
+    Object.keys(ids).forEach(function (sid) {
+      var still = TBL.tables.some(function (TB) { return TB.tokens.some(function (t) { return t.kind === 'pc' && t.sheetId === sid; }); });
+      if (!still) { delete TBL.where[sid]; delete TBL.spots[sid]; }
+    });
+    saveMap(); refreshAll();
+  }
+  function ghostCount() { var n = 0; if (TBL) TBL.tables.forEach(function (TB) { TB.tokens.forEach(function (t) { if (t.ghost) n++; }); }); return n; }
   function removeTokenFor(sid) {
     if (!M || !sid) return;
     var changed = false;
@@ -606,6 +641,7 @@
     var t = mine ? mine.t : null;
     if (!t) { t = newPcToken(TB, fid); changed = true; }
     if (!t.fam) { t.fam = true; changed = true; }
+    if (t.ghost) { delete t.ghost; changed = true; }   // v34: brought again -> reclaim the familiar ghost
     var oid = sheetOf(p); if (t.ownerId !== oid) { t.ownerId = oid; changed = true; }
     if (t.peerId !== pid) { t.peerId = pid; changed = true; }
     var on = !isDisconnected(p); if (!!t.online !== on || t.online === undefined) { t.online = on; changed = true; }
@@ -662,7 +698,7 @@
     if (d.type === 'leave') {
       // left on purpose: remove right away, token too
       var sid = sheetOf(p);
-      if (sid) removeTokenFor(sid);
+      if (sid) { if (ghostsOn()) ghostFor(sid); else removeTokenFor(sid); }
       setTimeout(refreshAll, 0);
       return;
     }
@@ -686,7 +722,7 @@
         var sid = sheetOf(p);
         try { p.close(); } catch (e) { /* ignore */ }
         delete session.peers[pid];
-        if (sid) removeTokenFor(sid);
+        if (sid) { if (ghostsOn()) ghostFor(sid); else removeTokenFor(sid); }
         changed = true;
       }
     });
@@ -696,12 +732,17 @@
       Object.keys(session.peers).forEach(function (pid) { var s = sheetOf(session.peers[pid]); if (s) live[s] = true; var fm = famOf(session.peers[pid]); if (fm) live[fm.id] = true; });
       TBL.tables.forEach(function (TB) {
         var before = TB.tokens.length;
+        var madeGhost = false;
         TB.tokens = TB.tokens.filter(function (t) {
           if (t.kind === 'pc' && t.fam && t.ownerId && live[t.ownerId]) { delete t.goneAt; return true; }
           if (t.kind !== 'pc' || live[t.sheetId]) { if (t.kind === 'pc') delete t.goneAt; return true; }
+          if (t.ghost) return ghostsOn();   // v34: ghosts stay (until reclaimed, removed by the DM or cleared)
           if (!t.goneAt) { t.goneAt = now(); return true; }
-          return now() - t.goneAt < REMOVE_MS;
+          if (now() - t.goneAt < REMOVE_MS) return true;
+          if (ghostsOn() && t.kind === 'pc') { t.ghost = true; t.online = false; delete t.goneAt; madeGhost = true; return true; }   // v34
+          return false;
         });
+        if (madeGhost) saveMap();
         if (TB.tokens.length !== before) { changed = true; saveMap(); }
       });
     }

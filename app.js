@@ -1102,7 +1102,7 @@ function normSettings(s) {
   s = s || {};
   return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
-    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false };
+    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true };   // v34: Keep ghost tokens, off by default
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -1655,6 +1655,7 @@ function openSettings() {
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
     sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'),
     sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'),
+    sw('set-ghosts', 'ghosts', 'Keep ghost tokens', 'DM map: when a player disconnects or leaves, their token (and their familiar\u2019s) stays on the map as a faded ghost instead of being removed. It comes back to normal when the same character rejoins. Off: tokens are removed as before.'),
     sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'),
     hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' }),
     

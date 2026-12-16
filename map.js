@@ -79,6 +79,7 @@
       var x = t.x * W, y = t.y * H, r = tsize / 2;
       ctx.save();
       if (view.dm && (t.hidden || covered)) ctx.globalAlpha = 0.45;
+      if (t.ghost) ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.4);   // v34: ghost token of a disconnected player
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.closePath();
       var pick = validColor(t.pick) ? t.pick : '';   // v30: color chosen by the DM
       ctx.fillStyle = pick || (t.kind === 'monster' ? (t.color || '#b3261e') : '#e9dcc0'); ctx.fill();
@@ -99,6 +100,7 @@
       if (label) {
         ctx.save();
         if (view.dm && (t.hidden || covered)) ctx.globalAlpha = 0.6;
+        if (t.ghost) ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.55);
         ctx.font = '600 ' + Math.max(10, Math.round(tsize * 0.3)) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
         var tw = ctx.measureText(label).width, ly = y + r + 2;
         ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - tw / 2 - 3, ly, tw + 6, Math.max(12, tsize * 0.36));
