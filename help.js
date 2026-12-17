@@ -118,6 +118,8 @@
         ['Haptics', 'On', 'A buzz on rolls, stronger for a natural 20 or 1.'],
         ['Table connect', 'Off', 'Adds “Join table” to each character: join the DM’s session with a code or QR. Only a short summary is shared (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'],
         ['Table map', 'Off', 'Shows a “Map” button on a character that has joined the table. On the DM page it adds a Map tab.'],
+        ['Drifting clouds', 'Off', 'DM map add-on: pale, see-through clouds drift slowly across the map with faint shadows. Choose how many, how visible, and where they show on the DM page\u2019s Map tab.'],
+        ['Birds', 'Off', 'DM map add-on: every so often a small flock or a lone raven glides across the map. Choose how often and where they show on the DM page\u2019s Map tab.'],
         ['Keep ghost tokens', 'Off', 'DM map: when a player disconnects or leaves, their token (and their familiar’s) stays as a faded ghost instead of being removed, and comes back when the same character rejoins.'],
         ['DM tools', 'Off', 'Shows the DM button in the header of the home screen, which opens the DM page.'],
         ['Ambient soundscapes', 'Off', 'Looping background scenes (tavern, forest, storm…) with a small player button on every screen.']
@@ -170,6 +172,8 @@
       [b('Hide.'), ' Hide keeps a token off players’ screens, even outside fog.'],
       [b('Players moving tokens.'), ' “Players can move their own token” lets players drag their own token, and also their linked familiar’s token, on the same table or another table. The two tokens still move independently.'],
       [b('Familiars.'), ' A brought familiar gets its own token, which the DM can put on a different table from its owner. The DM can remove a familiar token from the table.'],
+      [b('Drifting clouds.'), ' Turn on Settings \u203a Drifting clouds (off by default). Soft, see-through clouds drift slowly across the map, each with a faint shadow on the ground. They are pale, never hide tokens and are not the fog of war. On the DM page\u2019s Map tab, under \u201cMap add-ons\u201d, choose how many (Few, Some, Lots), how visible they are, and whether they show on the table display only or on players\u2019 maps too. They are only decoration and never block taps, drags or fog painting.'],
+      [b('Birds.'), ' Turn on Settings \u203a Birds (off by default). Every so often a small flock or a lone raven glides across the map with a small shadow beneath it, then nothing for a while. On the DM page\u2019s Map tab, under \u201cMap add-ons\u201d, choose how often (Rarely, Sometimes, Often) and whether they show on the table display only or on players\u2019 maps too. If your device asks for reduced motion, the clouds stay still and the birds do not fly.'],
       [b('Ghost tokens.'), ' With Keep ghost tokens on, a player who disconnects or leaves keeps a faded token with their name, on the same spot and table; their familiar leaves its own ghost too. The Tokens list marks it “(ghost)”. When the same character rejoins, it takes its ghost back with no duplicate. “Clear all ghosts” removes every ghost on every table. The DM’s Remove still deletes a player’s token as before. Ghosts are saved on the DM device, so they are still there next time.']
     ])
   ]);
@@ -240,6 +244,7 @@
 
   /* ---------- what's new ---------- */
   var WHATSNEW = [
+    [41, 'Map add-ons: Settings switches \u201cDrifting clouds\u201d and \u201cBirds\u201d (off by default). Pale, see-through clouds drift over the map with faint shadows, and now and then a flock or raven glides across. The DM picks how many clouds, how visible, how often birds fly, and whether each shows on the table display only or on players\u2019 maps too. Back up tables includes these settings.'],
     [40, 'DM page: “Back up tables” saves all four tables (maps, fog, tokens, ghosts, spots and display settings) to a dated file, optionally with this device’s character sheets; “Restore tables” replaces all tables or restores one table into a chosen slot.'],
     [39, 'Notes button switch in Settings (off by default): a floating \uD83D\uDCDD Notes button next to Ambient noise on character and familiar screens and the map, opening the same notes as the home-screen card in a pop-up.'],
     [38, 'Printable spell book PDF: when a sheet has spells, the PDF button asks for the character sheet or a spell book of just the cantrips and spells on that sheet, with details for each.'],

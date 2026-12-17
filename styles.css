@@ -679,3 +679,10 @@ mark.helphit{background:#ffe066;color:#1d1812;border-radius:3px;padding:0 1px}
 .dmrestoreone{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .dmrestoreone[hidden]{display:none}
 .dmrestorelbl{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px}
+
+/* v41: map add-on overlay (clouds, birds) - never intercepts taps or drags */
+canvas.fxoverlay{position:absolute;pointer-events:none;z-index:2;touch-action:none}
+.fxcard .fxh{font-size:16px;margin:10px 0 4px}
+.fxseg{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.fxseg input[type=range]{flex:1;min-width:120px}
+.fxval{min-width:38px;font-variant-numeric:tabular-nums}

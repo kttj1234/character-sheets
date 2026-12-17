@@ -63,6 +63,7 @@
     window.CSMap.fitCanvas(canvas, stage, state.w, state.h);
     canvas.setAttribute('data-map', JSON.stringify({ img: img.length, grid: !!state.grid, fogOn: !!state.fogOn, tokens: state.tokens }));
     window.CSMap.draw(canvas, { img: img, grid: state.grid, cols: state.cols, fog: state.fogOn ? state.fog : null, tokens: state.tokens, dm: false, redraw: draw });
+    if (window.CSFx) window.CSFx.attach(canvas, state.fx || null);   // v41
     paintName();
     paintStatus();
   }
@@ -156,7 +157,7 @@
   }
   function libs() {
     return loadScript('table.js').then(function () {
-      var jobs = [loadScript('map.js')];
+      var jobs = [loadScript('map.js').then(function () { return loadScript('fx.js').catch(function () { /* add-ons optional */ }); })];
       if (!window.CS_TABLE_MOCK && !window.Peer) jobs.push(loadScript('vendor/peerjs.min.js'));
       return Promise.all(jobs);
     });
