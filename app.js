@@ -1046,7 +1046,40 @@ function openModal(title, kids) {
     [el('div', { class: 'mbox' }, [el('h2', { text: title })].concat(kids))]);
   document.body.append(modalEl);
 }
+/* v38: PDF chooser. When the sheet has at least one cantrip or spell, PDF asks for the character sheet or the spell book. */
+function sheetHasSpells(sheet) {
+  var d = (sheet && sheet.data) || {};
+  var keys = ['cantrips'];
+  for (var n = 1; n <= 9; n++) keys.push('spells_' + n);
+  return keys.some(function (k) { return String(d[k] == null ? '' : d[k]).split(/\r?\n/).some(function (x) { return x.trim() !== ''; }); });
+}
 function printSheet(sheet) {
+  if (sheetHasSpells(sheet)) { choosePdf(sheet); return; }
+  makeSheetPdf(sheet);
+}
+function choosePdf(sheet) {
+  openModal('What do you want to print?', [
+    newChoice('pdf-sheet', '\uD83D\uDCC4', sheet.type === 'character' ? 'Character sheet' : 'Familiar sheet', 'The sheet as it prints today.', function () { makeSheetPdf(sheet); }),
+    newChoice('pdf-spellbook', '\uD83D\uDCD6', 'Spell book', 'The cantrips and spells on this sheet, with details for each.', function () { makeSpellBookPdf(sheet); }),
+    el('button', { class: 'btn alt', id: 'pdf-cancel', text: 'Cancel', onclick: closeModal })
+  ]);
+}
+function makeSpellBookPdf(sheet) {
+  openModal('Preparing spell book\u2026', [el('p', { class: 'mmsg', text: 'Writing the spells on this sheet. This takes a few seconds the first time.' })]);
+  var thisModal = modalEl;
+  loadScript('vendor/pdf-lib.min.js')
+    .then(function () { return loadScript('print.js'); })
+    .then(function () { return window.SheetPrint.buildSpellBook(sheet); })
+    .then(function (file) { if (modalEl !== thisModal) return; showReady(file); })
+    .catch(function (err) {
+      if (modalEl !== thisModal) return;
+      openModal('Could not make the PDF', [
+        el('p', { class: 'mmsg', text: String(err && err.message || err) }),
+        el('button', { class: 'btn', text: 'Close', onclick: closeModal })
+      ]);
+    });
+}
+function makeSheetPdf(sheet) {
   openModal('Preparing PDF…', [el('p', { class: 'mmsg', text: 'Filling in the sheet. This takes a few seconds the first time.' })]);
   var thisModal = modalEl;
   loadScript('vendor/pdf-lib.min.js')

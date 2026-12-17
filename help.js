@@ -127,7 +127,8 @@
   function b2(t) { return h('b', { text: t }); }
 
   sec('print-pdf', 'Print & PDF', [
-    p('Open a sheet and tap PDF at the top, or “Print / PDF” at the bottom. The app fills the 2014-style character sheet (or familiar sheet) with the sheet’s values, including the portrait, Story page and Spells page. When it is ready, use “Share / Print…” or “Open PDF” to print it or save it. PDFs always use the parchment look, whatever the Appearance setting.')
+    p('Open a sheet and tap PDF at the top, or “Print / PDF” at the bottom. The app fills the 2014-style character sheet (or familiar sheet) with the sheet’s values, including the portrait, Story page and Spells page. When it is ready, use “Share / Print…” or “Open PDF” to print it or save it. PDFs always use the parchment look, whatever the Appearance setting.'),
+  p([b('Spell book.'), ' If the sheet has at least one cantrip or spell, the PDF button first asks what to print: “Character sheet” (the same PDF as before) or “Spell book”. The spell book lists only the cantrips and spells written on that sheet: cantrips first, then spells by level, with prepared spells marked. Each spell shows its level and school, ritual and concentration, casting time, range, components, duration and description. Spells from the free SRD 5.1 have their full 2014 text; other spells show their basic details, any note you typed after the spell name on the sheet, and “See Player’s Handbook”. Sheets with no spells print as before, without the question.'])
   ]);
 
   sec('export-backup', 'Export/Import vs Back up/Restore', [
@@ -236,6 +237,7 @@
 
   /* ---------- what's new ---------- */
   var WHATSNEW = [
+    [38, 'Printable spell book PDF: when a sheet has spells, the PDF button asks for the character sheet or a spell book of just the cantrips and spells on that sheet, with details for each.'],
     [37, 'Quick Map button on the Play tab while in a table session, and Back to Play on the map; the floating dice button also shows on the player map.'],
     [36, 'Help page: a “?” button in the header opens searchable help with an index, glossary and this list.'],
     [35, 'Fix: a linked familiar keeps its place on the map when its owner reconnects, for example after the DM page reloads.'],

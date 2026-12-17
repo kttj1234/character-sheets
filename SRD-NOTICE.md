@@ -9,3 +9,5 @@ This work includes material taken from the System Reference Document 5.1 ("SRD 5
 ## QR code generator
 
 `vendor/qrcode.js` is qrcode-generator by Kazuhiko Arase, MIT License (see `vendor/qrcode.LICENSE`). QR codes are generated on the device; nothing is sent over the network.
+
+The spell book PDF (v38) prints the full 2014 spell descriptions only for spells in the SRD 5.1, and each spell book PDF carries the attribution above.

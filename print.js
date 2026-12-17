@@ -364,5 +364,223 @@ function build(sheet) {
   });
 }
 
-window.SheetPrint = { build: build };
+/* ===== v38: spell book PDF (a separate path; the character/familiar sheet output above is unchanged) ===== */
+var SB = { W: 612, H: 792, L: 54, R: 558, TOP: 738, BOT: 64 };
+var SB_INK = [0.16, 0.11, 0.07], SB_RED = [0.45, 0.12, 0.08], SB_MUTED = [0.36, 0.28, 0.2];
+var SB_ATTRIB = 'This work includes material taken from the System Reference Document 5.1 ("SRD 5.1") by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.';
+var SB_ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'];
+
+function sbKey(s) {
+  return String(s || '').toLowerCase().replace(/[\u2019\u2018\u0060]/g, "'").replace(/^[\s\-\u2013\u2014\u2022*\u00B7]+/, '').split(/\s*[:(\[]|\s[-\u2013\u2014]\s/)[0]
+    .replace(/[^a-z' \/]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function sbPhbKey(s) { return String(s || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim(); }
+/* The player's own note on a spell row: whatever follows the name ("- Fire Bolt: 1d10 fire", "Shield (reaction)"). */
+function sbNote(raw) {
+  var t = String(raw || '').replace(/^[\s\-\u2013\u2014\u2022*\u00B7]+/, '').trim();
+  var m = t.match(/^[^:(\[]*?(\s*[:(\[]|\s[-\u2013\u2014]\s)([\s\S]*)$/);
+  if (!m) return '';
+  var rest = m[2].trim();
+  if (m[1].indexOf('(') >= 0) rest = '(' + rest;
+  if (m[1].indexOf('[') >= 0) rest = '[' + rest;
+  return rest.replace(/^:\s*/, '');
+}
+function sbRows(d, k) { return d[k] == null || d[k] === '' ? [] : String(d[k]).split(/\r?\n/); }
+
+/* Collect exactly the cantrips and spells written on this sheet, in sheet order. */
+function spellBookEntries(sheet, srd, phb) {
+  var d = sheet.data || {}, out = [];
+  var srdMap = {}, phbMap = {};
+  (srd || []).forEach(function (s) { srdMap[sbKey(s.n)] = s; });
+  (phb || []).forEach(function (s) { phbMap[sbPhbKey(s.n)] = s; phbMap[sbKey(s.n)] = s; });
+  function add(level, k, prep) {
+    sbRows(d, k).forEach(function (raw, i) {
+      if (!String(raw).trim()) return;
+      var key = sbKey(raw);
+      var s = srdMap[key] || srdMap[key.replace(/^[a-z]+'s /, '')] || null;
+      var p = s ? null : (phbMap[key] || phbMap[sbPhbKey(String(raw).replace(/^[\s\-\u2013\u2014\u2022*\u00B7]+/, ''))] || null);
+      out.push({ level: level, raw: String(raw).trim(), note: sbNote(raw), srd: s, phb: p, prepared: prep && !!d[k + '_prep_' + (i + 1)], prepTracked: prep });
+    });
+  }
+  add(0, 'cantrips', false);
+  for (var n = 1; n <= 9; n++) add(n, 'spells_' + n, true);
+  return out;
+}
+function sbName(e) {
+  if (e.srd) return e.srd.n;
+  if (e.phb) return e.phb.n;
+  var t = e.raw.replace(/^[\s\-\u2013\u2014\u2022*\u00B7]+/, '').trim();
+  if (e.note) { var i = t.indexOf(e.note); if (i > 0) t = t.slice(0, i).replace(/[\s:\-\u2013\u2014]+$/, '').trim() || t; }
+  return t;
+}
+function sbComponents(c) {
+  c = String(c || '').trim();
+  var m = c.match(/^([VSM](?:\s*,?\s*[VSM])*)\s*(.*)$/);
+  if (!m) return c;
+  return m[1].replace(/[,\s]+/g, ', ') + (m[2] ? ' ' + m[2] : '');
+}
+
+function sbParchment(PDFLib, pdf) {
+  return fetchBytes('assets/sheet-2014.pdf').then(function (bytes) { return PDFLib.PDFDocument.load(bytes); }).then(function (tpl) {
+    try {
+      var xo = tpl.getPage(0).node.Resources().lookupMaybe(PDFLib.PDFName.of('XObject'), PDFLib.PDFDict);
+      var img = xo && xo.lookupMaybe(PDFLib.PDFName.of('ParchImg'), PDFLib.PDFRawStream);
+      if (img && img.contents) return pdf.embedJpg(img.contents);
+    } catch (e) { /* fall back to a plain cream page */ }
+    return null;
+  }).catch(function () { return null; });
+}
+
+function buildSpellBook(sheet) {
+  var PDFLib = window.PDFLib;
+  if (!PDFLib) return Promise.reject(new Error('pdf-lib is not loaded'));
+  var d = sheet.data || {};
+  var pdf;
+  return PDFLib.PDFDocument.create().then(function (p) { pdf = p; return Promise.all([
+    pdf.embedFont(PDFLib.StandardFonts.TimesRoman), pdf.embedFont(PDFLib.StandardFonts.TimesRomanBold), pdf.embedFont(PDFLib.StandardFonts.TimesRomanItalic),
+    pdf.embedFont(PDFLib.StandardFonts.TimesRomanBoldItalic), sbParchment(PDFLib, pdf),
+    fetch('assets/srd-spells.json').then(function (r) { if (!r.ok) throw new Error('Could not load the spell list'); return r.json(); }),
+    fetch('assets/phb-spells.json').then(function (r) { return r.ok ? r.json() : { spells: [] }; }).catch(function () { return { spells: [] }; })
+  ]); }).then(function (r) {
+    var F = { n: r[0], b: r[1], i: r[2], bi: r[3] }, parch = r[4];
+    var clean = makeClean(F.n);
+    var entries = spellBookEntries(sheet, r[5].spells, r[6].spells || []);
+    var pages = [], page = null, y = 0;
+    var col = function (c) { return PDFLib.rgb(c[0], c[1], c[2]); };
+    function newPage() {
+      page = pdf.addPage([SB.W, SB.H]); pages.push(page);
+      if (parch) page.drawImage(parch, { x: 0, y: 0, width: SB.W, height: SB.H });
+      else page.drawRectangle({ x: 0, y: 0, width: SB.W, height: SB.H, color: PDFLib.rgb(0.97, 0.93, 0.82) });
+      y = SB.TOP;
+    }
+    function text(s, x, yy, size, font, c) { page.drawText(clean(s, false), { x: x, y: yy, size: size, font: font, color: col(c || SB_INK) }); }
+    function lines(s, font, size, w) { var t = clean(s, true); return wrap(t, font, size, w) || [t]; }
+    function rule(yy, c, th) { page.drawLine({ start: { x: SB.L, y: yy }, end: { x: SB.R, y: yy }, thickness: th || 0.8, color: col(c || SB_RED) }); }
+
+    newPage();
+    /* header */
+    var nm = d.name || 'Character';
+    var title = 'Spell Book';
+    text(title, (SB.W - F.b.widthOfTextAtSize(title, 26)) / 2, y - 22, 26, F.b, SB_RED); y -= 34;
+    var nmc = clean(nm, false), ns = 20; while (ns > 11 && F.b.widthOfTextAtSize(nmc, ns) > SB.R - SB.L) ns -= 0.5;
+    text(nm, (SB.W - F.b.widthOfTextAtSize(nmc, ns)) / 2, y - 18, ns, F.b); y -= 30;
+    var cl = String(d.class_level || '').trim();
+    if (cl) { var clc = clean(cl, false); text(cl, (SB.W - F.i.widthOfTextAtSize(clc, 12)) / 2, y - 12, 12, F.i, SB_MUTED); y -= 22; }
+    y -= 4; rule(y, SB_RED, 1.2); y -= 6;
+    var stats = [['Spellcasting class', d.spell_class], ['Spellcasting ability', d.spell_ability], ['Spell save DC', d.spell_dc], ['Spell attack bonus', d.spell_attack]];
+    var cw = (SB.R - SB.L) / 4;
+    stats.forEach(function (st, i) {
+      var cx = SB.L + cw * i + cw / 2, lab = st[0].toUpperCase(), val = String(st[1] == null || st[1] === '' ? '\u2014' : st[1]);
+      if (val === '\u2014') val = '-';
+      text(lab, cx - F.b.widthOfTextAtSize(lab, 7.5) / 2, y - 12, 7.5, F.b, SB_MUTED);
+      var vc = clean(val, false), vs = 13; while (vs > 7 && F.b.widthOfTextAtSize(vc, vs) > cw - 8) vs -= 0.5;
+      text(val, cx - F.b.widthOfTextAtSize(vc, vs) / 2, y - 28, vs, F.b);
+    });
+    y -= 36; rule(y, SB_RED, 0.8); y -= 8;
+
+    var curLevel = -1;
+    function sectionHead(level, continued) {
+      var label = (level === 0 ? 'Cantrips' : SB_ORD[level] + '-level spells') + (continued ? ' (continued)' : '');
+      if (y - 30 < SB.BOT) newPage();
+      y -= 8;
+      text(label, SB.L, y - 15, 16, F.b, SB_RED);
+      y -= 21; rule(y, SB_RED, 0.6); y -= 6;
+    }
+    if (!entries.length) { y -= 20; text('No spells are written on this sheet.', SB.L, y, 12, F.i, SB_MUTED); }
+
+    entries.forEach(function (e) {
+      /* lay out the spell as a list of draw ops with heights */
+      var ops = [], W = SB.R - SB.L - 8;
+      var name = sbName(e);
+      var tags = [];
+      var s = e.srd, p = e.phb;
+      var school = s ? s.s : p ? p.s : '';
+      var lvl = e.level;
+      var meta1 = (lvl === 0 ? (school ? school + ' cantrip' : 'Cantrip') : SB_ORD[lvl] + '-level' + (school ? ' ' + school.toLowerCase() : ''));
+      if ((s && s.ri) || (p && p.r)) tags.push('Ritual');
+      if ((s && s.co) || (p && p.c)) tags.push('Concentration');
+      if (e.prepared) tags.push('Prepared');
+      ops.push({ h: 19, head: true, draw: function (yy) {
+        text(name, SB.L, yy - 14, 13.5, F.b);
+        var nx = SB.L + F.b.widthOfTextAtSize(clean(name, false), 13.5) + 10;
+        var mt = meta1 + (tags.length ? '   [' + tags.join(', ') + ']' : '');
+        if (nx + F.i.widthOfTextAtSize(clean(mt, false), 10) > SB.R) { /* long name: meta on its own line handled below */ }
+        else text(mt, nx, yy - 13.5, 10, F.i, SB_MUTED);
+      } });
+      var mtAll = meta1 + (tags.length ? '   [' + tags.join(', ') + ']' : '');
+      if (SB.L + F.b.widthOfTextAtSize(clean(name, false), 13.5) + 10 + F.i.widthOfTextAtSize(clean(mtAll, false), 10) > SB.R) {
+        ops[0].draw = function (yy) { text(name, SB.L, yy - 14, 13.5, F.b); };
+        ops.push({ h: 13, head: true, draw: function (yy) { text(mtAll, SB.L, yy - 10, 10, F.i, SB_MUTED); } });
+      }
+      function para(str, font, size, indent, c, gapBefore) {
+        var ls = lines(str, font, size, W - indent), lh = size * 1.28;
+        ls.forEach(function (ln, i) {
+          ops.push({ h: lh + (i === 0 ? (gapBefore || 0) : 0), draw: (function (ln, first, gb) { return function (yy) { text(ln, SB.L + 4 + indent, yy - (first ? gb || 0 : 0) - size, size, font, c); }; })(ln, i === 0, gapBefore) });
+        });
+      }
+      if (s) {
+        para('Casting Time: ' + s.t + '      Range: ' + s.r, F.n, 10, 0, SB_INK, 2);
+        para('Components: ' + sbComponents(s.c) + '      Duration: ' + (s.co && !/^concentration/i.test(s.d) ? 'Concentration, ' : '') + s.d, F.n, 10, 0, SB_INK, 0);
+        String(s.x || '').split(/\n\s*\n/).forEach(function (pp, i) { if (pp.trim()) para(pp.trim(), F.n, 10, 0, SB_INK, i === 0 ? 5 : 4); });
+        if (s.h && String(s.h).trim()) {
+          var hl = lines('At Higher Levels. ' + String(s.h).trim(), F.n, 10, W), lh = 12.8;
+          hl.forEach(function (ln, i) {
+            ops.push({ h: lh + (i === 0 ? 4 : 0), draw: (function (ln, i) { return function (yy) {
+              var yy2 = yy - (i === 0 ? 4 : 0) - 10;
+              if (i === 0) {
+                var pre = 'At Higher Levels. ';
+                text(pre, SB.L + 4, yy2, 10, F.bi);
+                text(ln.slice(pre.length), SB.L + 4 + F.bi.widthOfTextAtSize(pre, 10), yy2, 10, F.n);
+              } else text(ln, SB.L + 4, yy2, 10, F.n);
+            }; })(ln, i) });
+          });
+        }
+        if (e.note) para('Note: ' + e.note, F.i, 10, 0, SB_MUTED, 4);
+      } else {
+        if (p && p.cl && p.cl.length) para('Classes: ' + p.cl.join(', '), F.n, 10, 0, SB_INK, 2);
+        if (e.note) para('Note: ' + e.note, F.i, 10, 0, SB_INK, 4);
+        para('See Player\u2019s Handbook', F.bi, 10, 0, SB_RED, 4);
+      }
+      ops.push({ h: 12, draw: function () {} });
+
+      if (e.level !== curLevel) { curLevel = e.level; sectionHead(curLevel, false); }
+      var headH = 0, k = 0;
+      while (k < ops.length && ops[k].head) { headH += ops[k].h; k++; }
+      var bodyH = 0, bk = 0;
+      for (var q = k; q < ops.length - 1 && bk < 3; q++, bk++) bodyH += ops[q].h;
+      var total = ops.reduce(function (a, o) { return a + o.h; }, 0);
+      var avail = y - SB.BOT, pageH = SB.TOP - SB.BOT;
+      /* keep the whole spell together when it fits on one page; otherwise keep the header with the first body lines */
+      if (total <= pageH && total > avail) { newPage(); sectionHead(curLevel, true); }
+      else if (headH + bodyH > avail) { newPage(); sectionHead(curLevel, true); }
+      var started = false;
+      ops.forEach(function (o) {
+        if (y - o.h < SB.BOT) { newPage(); sectionHead(curLevel, true); text(name + ' (continued)', SB.L, y - 12, 11, F.bi, SB_MUTED); y -= 18; }
+        o.draw(y); y -= o.h;
+      });
+    });
+
+    /* attribution at the end */
+    var at = lines(SB_ATTRIB, F.n, 7.5, SB.R - SB.L), ah = at.length * 9.5 + 16;
+    if (y - ah < SB.BOT) newPage();
+    y -= 10; rule(y, SB_MUTED, 0.5); y -= 4;
+    at.forEach(function (ln) { text(ln, SB.L, y - 8, 7.5, F.n, SB_MUTED); y -= 9.5; });
+
+    /* page numbers and running footer */
+    var foot = clean((d.name || 'Character') + ' - Spell Book', false);
+    pages.forEach(function (pg, i) {
+      pg.drawText(foot, { x: SB.L, y: 40, size: 8, font: F.i, color: col(SB_MUTED) });
+      var pn = 'Page ' + (i + 1) + ' of ' + pages.length;
+      pg.drawText(pn, { x: SB.R - F.i.widthOfTextAtSize(pn, 8), y: 40, size: 8, font: F.i, color: col(SB_MUTED) });
+    });
+    pdf.setTitle((d.name || 'Character') + ' - spell book');
+    pdf.setCreator('Character Sheets app');
+    return pdf.save();
+  }).then(function (out) {
+    return new File([out], (safeName(d.name) || 'Character') + ' - spell book.pdf', { type: 'application/pdf' });
+  });
+}
+
+window.SheetPrint = { build: build, buildSpellBook: buildSpellBook, spellBookEntries: spellBookEntries };
+
 })();
