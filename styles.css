@@ -688,3 +688,21 @@ canvas.fxoverlay{position:absolute;pointer-events:none;z-index:2;touch-action:no
 .fxval{min-width:38px;font-variant-numeric:tabular-nums}
 
 .fxfor{font-weight:700;margin:2px 0 6px;font-size:16px}
+
+/* v43: Settings sections */
+.setsearchrow{display:flex;align-items:center;gap:6px;margin:4px 0 10px}
+.setsearch{flex:1;min-width:0;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+.setclear{min-width:40px}
+.setclear[hidden]{display:none}
+.setmenu{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
+.setsec{display:flex;align-items:center;gap:10px;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;cursor:pointer}
+.setsect{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.setsect small{color:var(--muted, #6b5d4d);font-size:13px}
+.setcount{white-space:nowrap;font-size:13px;padding:3px 8px;border-radius:999px;border:1px solid var(--line)}
+.setchev{font-size:22px;opacity:.6}
+.setbackrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 6px}
+.setsub{font-size:15px;margin:14px 0 2px;opacity:.85}
+.setfrom{font-size:12px;margin:10px 0 0;opacity:.7}
+.setbackup .row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.setsearch::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
+.themerow{flex-wrap:wrap}

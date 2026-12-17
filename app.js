@@ -1665,42 +1665,153 @@ function showSpell(name) {
 }
 
 /* ---------- settings ---------- */
-function openSettings() {
+/* v43: Settings is organized into sections. The cog opens a section menu; a section opens inside the same modal with a Back button. */
+var SETTINGS_VIEW = 'menu', SETTINGS_QUERY = '';
+var SETTINGS_SECTIONS = [
+  { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink'] },
+  { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button', keys: ['play', 'dice', 'lock', 'notesBtn'] },
+  { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
+  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds'] },
+  { id: 'backup', title: 'Backup & data', desc: 'Export all / Import, Back up all / Restore', keys: [] }
+];
+function openSettings() { SETTINGS_VIEW = 'menu'; SETTINGS_QUERY = ''; renderSettings(); }
+function settingsCount(sec) { var on = sec.keys.filter(function (k) { return !!ST[k]; }).length; return on + ' of ' + sec.keys.length + ' on'; }
+function renderSettings() {
   function sw(id, key, title, desc, after) {
     var c = el('input', { type: 'checkbox', class: 'switch', id: id, role: 'switch', 'aria-label': title });
     c.checked = !!ST[key];
-    c.addEventListener('change', function () { var s = Object.assign({}, ST); s[key] = c.checked; setSettings(s); route(); toast(title + (c.checked ? ' on' : ' off')); if (after && c.checked) after(); });
+    c.addEventListener('change', function () { var s = Object.assign({}, ST); s[key] = c.checked; setSettings(s); route(); toast(title + (c.checked ? ' on' : ' off')); if (after && c.checked) after(); if (modalEl && modalEl.classList.contains('settingsmodal')) renderSettings(); });
     return el('label', { class: 'swrow' }, [el('span', { class: 'swt' }, [el('b', { text: title }), el('small', { text: desc })]), c]);
   }
-  openModal('Settings', [
-    sw('set-play', 'play', 'Play mode', 'A Play tab on characters: HP, spell slots, hit dice, death saves, rests.'),
-    sw('set-dice', 'dice', 'Dice roller', 'Tap skills, saves, abilities, initiative and attacks to roll. Adds the dice tray button.'),
-    sw('set-auto', 'auto', 'Auto-math', 'Calculates modifiers, proficiency, skills, saves, passive Perception, initiative and spell DC/attack. Never overwrites numbers you typed without asking.'),
+  var SW = {
+    'set-play': function () { return sw('set-play', 'play', 'Play mode', 'A Play tab on characters: HP, spell slots, hit dice, death saves, rests.'); },
+    'set-dice': function () { return sw('set-dice', 'dice', 'Dice roller', 'Tap skills, saves, abilities, initiative and attacks to roll. Adds the dice tray button.'); },
+    'set-auto': function () { return sw('set-auto', 'auto', 'Auto-math', 'Calculates modifiers, proficiency, skills, saves, passive Perception, initiative and spell DC/attack. Never overwrites numbers you typed without asking.'); },
+    'set-build': function () { return sw('set-build', 'build', 'Character builder', 'A step-by-step "Build a character" button on the home screen (SRD races, classes and spells, or your own).'); },
+    'set-quick': function () { return sw('set-quick', 'quick', 'Quick character', 'A "Quick character" button on the home screen: pick a level and get a complete, ready-to-play SRD character in one tap.'); },
+    'set-level': function () { return sw('set-level', 'level', 'Level-up helper', 'A Level up button on characters: HP, slots, features, ASI and new spells, with a preview and Undo.'); },
+    'set-art': function () { return sw('set-art', 'art', 'Character art', 'A "Create art from description" button next to the portrait photo picker. Uploading your own photo always works.'); },
+    'set-sounds': function () { return sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }); },
+    'set-famlink': function () { return sw('set-famlink', 'famlink', 'Familiar link', 'Link a familiar sheet to its character: a Familiar row on the character, a "Familiar of" line on the familiar, and a tag on the home screen. The sheets stay separate.'); },
+    'set-lock': function () { return sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'); },
+    'set-notesbtn': function () { return sw('set-notesbtn', 'notesBtn', 'Notes button', 'A floating 📝 Notes button on character and familiar screens, next to the Ambient noise button. It opens the same notes as the Notes button on the home-screen card, in a pop-up over the current screen; closing it returns you to where you were.'); },
+    'set-haptics': function () { return sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }); },
+    'set-table': function () { return sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'); },
+    'set-map': function () { return sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'); },
+    'set-ghosts': function () { return sw('set-ghosts', 'ghosts', 'Keep ghost tokens', 'DM map: when a player disconnects or leaves, their token (and their familiar\u2019s) stays on the map as a faded ghost instead of being removed. It comes back to normal when the same character rejoins. Off: tokens are removed as before.'); },
+    'set-clouds': function () { return sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'); },
+    'set-birds': function () { return sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'); },
+    'set-dm': function () { return sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'); },
+  };
+  function backBtn() {
+    return el('button', { type: 'button', class: 'btn alt small setback', id: 'settings-back', text: '\u2039 Back', onclick: function () { SETTINGS_VIEW = 'menu'; SETTINGS_QUERY = ''; renderSettings(); } });
+  }
+  function themeRow() {
+    return el('div', { class: 'swrow themerow' }, [el('span', { class: 'swt' }, [el('b', { text: 'Appearance' }), el('small', { text: 'App screens only — printed PDFs always stay parchment.' })]),
+      el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match device']].map(function (t) {
+        return el('button', { type: 'button', class: 'segb' + (ST.theme === t[0] ? ' on' : ''), id: 'theme-' + t[0], role: 'radio', 'aria-checked': String(ST.theme === t[0]), text: t[1],
+          onclick: function () { setSettings(Object.assign({}, ST, { theme: t[0] })); applyTheme(); renderSettings(); } });
+      }))]);
+  }
+  function backupBlock() {
+    var fi = el('input', { type: 'file', accept: '.json,application/json', hidden: true, id: 'settings-import-file' });
+    fi.addEventListener('change', function () { if (fi.files && fi.files[0]) importFile(fi.files[0]); fi.value = ''; });
+    var ri = el('input', { type: 'file', accept: '.json,application/json', hidden: true, id: 'settings-restore-file' });
+    ri.addEventListener('change', function () { if (ri.files && ri.files[0]) restoreFile(ri.files[0]); ri.value = ''; });
+    return el('div', { class: 'setbackup', id: 'settings-backup' }, [
+      el('h3', { class: 'setsub', text: 'Back up all / Restore' }),
+      el('p', { class: 'phint', text: 'Back up everything (all sheets, portraits, play state and settings) to a file, or restore from a backup file.' }),
+      el('div', { class: 'row' }, [
+        el('button', { class: 'btn', id: 'settings-backup-btn', text: 'Back up all', onclick: backupAll }),
+        el('button', { class: 'btn alt', id: 'settings-restore-btn', text: 'Restore\u2026', onclick: function () { ri.click(); } })]),
+      el('h3', { class: 'setsub', text: 'Export all / Import' }),
+      el('p', { class: 'phint', text: 'Import adds sheets from a file without deleting anything.' }),
+      el('div', { class: 'row' }, [
+        el('button', { class: 'btn alt', id: 'settings-export-btn', text: 'Export all', onclick: exportAll }),
+        el('button', { class: 'btn alt', id: 'settings-import-btn', text: 'Import', onclick: function () { fi.click(); } })]),
+      fi, ri]);
+  }
+  function sectionBody(id) {
+    if (id === 'sheet') return [
     sw('set-build', 'build', 'Character builder', 'A step-by-step "Build a character" button on the home screen (SRD races, classes and spells, or your own).'),
     sw('set-quick', 'quick', 'Quick character', 'A "Quick character" button on the home screen: pick a level and get a complete, ready-to-play SRD character in one tap.'),
     sw('set-level', 'level', 'Level-up helper', 'A Level up button on characters: HP, slots, features, ASI and new spells, with a preview and Undo.'),
-    el('div', { class: 'swrow themerow' }, [el('span', { class: 'swt' }, [el('b', { text: 'Appearance' }), el('small', { text: 'App screens only — printed PDFs always stay parchment.' })]),
-      el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Appearance' }, [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match device']].map(function (t) {
-        return el('button', { type: 'button', class: 'segb' + (ST.theme === t[0] ? ' on' : ''), id: 'theme-' + t[0], role: 'radio', 'aria-checked': String(ST.theme === t[0]), text: t[1],
-          onclick: function () { setSettings(Object.assign({}, ST, { theme: t[0] })); applyTheme(); openSettings(); } });
-      }))]),
+    sw('set-auto', 'auto', 'Auto-math', 'Calculates modifiers, proficiency, skills, saves, passive Perception, initiative and spell DC/attack. Never overwrites numbers you typed without asking.'),
     sw('set-art', 'art', 'Character art', 'A "Create art from description" button next to the portrait photo picker. Uploading your own photo always works.'),
-    sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
     sw('set-famlink', 'famlink', 'Familiar link', 'Link a familiar sheet to its character: a Familiar row on the character, a "Familiar of" line on the familiar, and a tag on the home screen. The sheets stay separate.'),
+    ];
+    if (id === 'playing') return [
+    sw('set-play', 'play', 'Play mode', 'A Play tab on characters: HP, spell slots, hit dice, death saves, rests.'),
+    sw('set-dice', 'dice', 'Dice roller', 'Tap skills, saves, abilities, initiative and attacks to roll. Adds the dice tray button.'),
     sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'),
     sw('set-notesbtn', 'notesBtn', 'Notes button', 'A floating 📝 Notes button on character and familiar screens, next to the Ambient noise button. It opens the same notes as the Notes button on the home-screen card, in a pop-up over the current screen; closing it returns you to where you were.'),
+    ];
+    if (id === 'sound') return [
+    sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
+    ].concat(ambSettingsBlock(), [
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
+      hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' })]);
+    if (id === 'table') return [
     sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'),
     sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'),
+    sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'),
     sw('set-ghosts', 'ghosts', 'Keep ghost tokens', 'DM map: when a player disconnects or leaves, their token (and their familiar\u2019s) stays on the map as a faded ghost instead of being removed. It comes back to normal when the same character rejoins. Off: tokens are removed as before.'),
+      el('h3', { class: 'setsub', id: 'settings-addons-head', text: 'Map add-ons' }),
     sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'),
     sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'),
-    sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'),
-    hapticsSupported() ? null : el('p', { class: 'phint', id: 'haptics-note', text: 'This device doesn’t support haptics (iPhone needs iOS 18 or newer; some browsers and desktops have no vibration). The switch is saved but does nothing here.' }),
-    
-  ].slice(0).concat(ambSettingsBlock(), [
-    el('p', { class: 'mmsg', text: 'Spell details, conditions, sharing, notes (on the home screen) and backups are always available. Settings are saved on this device.' }),
-    el('button', { class: 'btn alt', id: 'settings-close', text: 'Done', onclick: closeModal })]));
+    ];
+    if (id === 'backup') return [backupBlock()];
+    return [];
+  }
+  var kids = [], title = 'Settings';
+  var q = SETTINGS_QUERY.trim().toLowerCase();
+  if (SETTINGS_VIEW === 'menu') {
+    var inp = el('input', { type: 'search', id: 'settings-search', class: 'setsearch', placeholder: 'Search settings\u2026', 'aria-label': 'Search settings', autocomplete: 'off' });
+    inp.value = SETTINGS_QUERY;
+    inp.addEventListener('input', function () {
+      SETTINGS_QUERY = inp.value;
+      var pos = inp.selectionStart;
+      renderSettings();
+      var n = document.getElementById('settings-search'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) { /* ignore */ } }
+    });
+    var clr = el('button', { type: 'button', class: 'btn alt small setclear', id: 'settings-search-clear', 'aria-label': 'Clear search', text: '\u00d7', hidden: !SETTINGS_QUERY,
+      onclick: function () { SETTINGS_QUERY = ''; renderSettings(); var n = document.getElementById('settings-search'); if (n) n.focus(); } });
+    kids.push(el('div', { class: 'setsearchrow' }, [inp, clr]));
+    if (q) {
+      var hits = [];
+      SETTINGS_SECTIONS.forEach(function (sec) {
+        if (sec.id === 'backup') {
+          if ('backup data export all import back up restore'.indexOf(q) >= 0 || sec.title.toLowerCase().indexOf(q) >= 0) hits.push(el('h3', { class: 'setsub', text: 'Backup & data' }), backupBlock());
+          return;
+        }
+        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds'] }[sec.id];
+        ids.forEach(function (sid) {
+          var row = sid === 'set-amb' ? ambSettingsBlock()[0] : SW[sid]();
+          var txt = (row.textContent || '').toLowerCase();
+          if (txt.indexOf(q) >= 0) hits.push(el('p', { class: 'setfrom', text: sec.title + (sid === 'set-clouds' || sid === 'set-birds' ? ' \u203a Map add-ons' : '') }), row);
+        });
+      });
+      if ('appearance theme light dark'.indexOf(q) >= 0) hits.push(themeRow());
+      kids.push(el('div', { class: 'setresults', id: 'settings-results' }, hits.length ? hits : [el('p', { class: 'mmsg', id: 'settings-noresults', text: 'No settings match \u201c' + SETTINGS_QUERY.trim() + '\u201d.' })]));
+    } else {
+      kids.push(el('div', { class: 'setmenu', id: 'settings-menu' }, SETTINGS_SECTIONS.map(function (sec) {
+        return el('button', { type: 'button', class: 'setsec', id: 'settings-sec-' + sec.id, onclick: function () { SETTINGS_VIEW = sec.id; renderSettings(); } }, [
+          el('span', { class: 'setsect' }, [el('b', { text: sec.title }), el('small', { text: sec.desc })]),
+          sec.keys.length ? el('span', { class: 'setcount', id: 'settings-count-' + sec.id, text: settingsCount(sec) }) : null,
+          el('span', { class: 'setchev', 'aria-hidden': 'true', text: '\u203a' })]);
+      })));
+      kids.push(themeRow());
+      kids.push(el('p', { class: 'mmsg', text: 'Spell details, conditions, sharing, notes (on the home screen) and backups are always available. Settings are saved on this device.' }));
+    }
+  } else {
+    var sec = SETTINGS_SECTIONS.filter(function (x) { return x.id === SETTINGS_VIEW; })[0] || SETTINGS_SECTIONS[0];
+    title = sec.title;
+    kids.push(el('div', { class: 'setbackrow' }, [backBtn(), sec.keys.length ? el('span', { class: 'setcount', id: 'settings-count-' + sec.id, text: settingsCount(sec) }) : null]));
+    kids = kids.concat(sectionBody(sec.id));
+  }
+  kids.push(el('button', { class: 'btn alt', id: 'settings-close', text: 'Done', onclick: closeModal }));
+  openModal(title, kids);
+  if (modalEl) modalEl.classList.add('settingsmodal');
 }
 
 /* ---------- full backup / restore ---------- */
@@ -3300,7 +3411,7 @@ function ambSettingsBlock() {
   c.addEventListener('change', function () {
     setSettings(Object.assign({}, ST, { amb: c.checked }));
     if (c.checked) { unlockAudio(); ambPlay(ST.ambScene); } else ambPause();
-    route(); openSettings();
+    route(); renderSettings();
   });
   var kids = [el('label', { class: 'swrow' }, [el('span', { class: 'swt' }, [el('b', { text: 'Ambient soundscapes' }), el('small', { text: 'Looping background scenes (tavern, forest, storm\u2026) with a small player button on every screen.' })]), c])];
   if (on) {

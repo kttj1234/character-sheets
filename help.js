@@ -100,6 +100,7 @@
 
   sec('settings', 'Every Settings switch', [
     p('Open Settings with the ⚙ button at the top right. Settings are saved on this device.'),
+    p('Settings is organized into sections. The menu lists Sheet & building, Playing, Sound & feel, Table & DM and Backup & data, and each switch section shows how many of its switches are on, such as “5 of 6 on”. Tap a section to see its switches; ‹ Back returns to the menu, and opening Settings again starts at the menu. Table & DM holds Table connect, Table map, DM tools and Keep ghost tokens, with Drifting clouds and Birds under a “Map add-ons” subheading. Backup & data has the same Export all / Import and Back up all / Restore buttons as the home screen, kept as separate buttons. Type in the “Search settings…” box to find a switch from any section and change it right there; clear the search to return to the menu.'),
     h('div', { class: 'helptablewrap' }, [h('table', { class: 'helptable', id: 'help-settings-table' }, [
       h('thead', {}, [h('tr', {}, [h('th', { text: 'Switch' }), h('th', { text: 'Default' }), h('th', { text: 'What it does' })])]),
       h('tbody', {}, [
@@ -244,6 +245,7 @@
 
   /* ---------- what's new ---------- */
   var WHATSNEW = [
+    [43, 'Settings is organized into sections: tapping the Settings cog shows a menu of Sheet & building, Playing, Sound & feel, Table & DM (with Map add-ons: Drifting clouds and Birds) and Backup & data (Export all / Import and Back up all / Restore, the same as on the home screen). Each switch section shows how many of its switches are on. \u2039 Back returns to the menu. A search box at the top finds switches from any section so you can change them right there.'],
     [42, 'Map add-ons are now set per table: the \u201cMap add-ons\u201d card on the DM page\u2019s Map tab is labelled for the selected table (for example \u201cAdd-ons for Main\u201d) and has \u201cClouds on this table\u201d and \u201cBirds on this table\u201d with their own options. The Settings switches stay as master switches. Players and the table display see the add-ons of the table they are on or showing. Add-on settings from v41 are copied to all four tables, and Back up tables / Restore tables carry each table\u2019s add-ons, including \u201cRestore one table\u201d.'],
     [41, 'Map add-ons: Settings switches \u201cDrifting clouds\u201d and \u201cBirds\u201d (off by default). Pale, see-through clouds drift over the map with faint shadows, and now and then a flock or raven glides across. The DM picks how many clouds, how visible, how often birds fly, and whether each shows on the table display only or on players\u2019 maps too. Back up tables includes these settings.'],
     [40, 'DM page: “Back up tables” saves all four tables (maps, fog, tokens, ghosts, spots and display settings) to a dated file, optionally with this device’s character sheets; “Restore tables” replaces all tables or restores one table into a chosen slot.'],
