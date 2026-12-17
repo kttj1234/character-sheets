@@ -183,6 +183,7 @@
       [b('Screens.'), ' Lists connected table displays, each with a “Shows” picker and Remove.'],
       [b('Clear this table.'), ' Removes the NPC tokens and fog from the selected table only. Players stay where they are.'],
       [b('Reset all tables.'), ' Removes every player and table display, all character and NPC tokens, and the fog. You can keep the map image, and reset with the same code or a new code. Players can rejoin with the code.'],
+      [b('Back up tables / Restore tables.'), ' At the bottom of the DM page. “Back up tables” saves all four tables to a file named dm-tables-backup-date.json: names, map pictures, grid, fog, every token (players, familiars, NPCs, ghosts, colors and positions), last spots, “Currently displaying” and the move setting. Tick “Also include this device’s character sheets” to add the same sheets as Back up all. The join code and passcode are never included. “Restore tables” reads such a file and offers “Replace all tables” (asks first) or “Restore one table” into a chosen slot. Sheets in the file are merged like Restore (the newer copy wins). A file that is not a DM tables backup is refused and nothing changes.'],
       [b('Remove (kick).'), ' Removes a player from the session and the map. It is not a ban: the player can join again.'],
       [b('End session.'), ' Closes the session and disconnects the players.']
     ])
@@ -239,6 +240,7 @@
 
   /* ---------- what's new ---------- */
   var WHATSNEW = [
+    [40, 'DM page: “Back up tables” saves all four tables (maps, fog, tokens, ghosts, spots and display settings) to a dated file, optionally with this device’s character sheets; “Restore tables” replaces all tables or restores one table into a chosen slot.'],
     [39, 'Notes button switch in Settings (off by default): a floating \uD83D\uDCDD Notes button next to Ambient noise on character and familiar screens and the map, opening the same notes as the home-screen card in a pop-up.'],
     [38, 'Printable spell book PDF: when a sheet has spells, the PDF button asks for the character sheet or a spell book of just the cantrips and spells on that sheet, with details for each.'],
     [37, 'Quick Map button on the Play tab while in a table session, and Back to Play on the map; the floating dice button also shows on the player map.'],

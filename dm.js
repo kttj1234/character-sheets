@@ -139,6 +139,7 @@
         body.append(screensCard());
       }
     }
+    body.append(backupCard());
     body.append(el('p', { class: 'appver', text: 'Version ' + (window.APP_VERSION || '') }));
     app.replaceChildren(bar, body);
     paintStatus();
@@ -1135,4 +1136,271 @@
   var soonT = null;
   function refreshSoon() { clearTimeout(soonT); soonT = setTimeout(refreshAll, 30); }
   if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('service-worker.js').catch(function () {}); });
+  /* =====================================================================
+     v40: Back up tables / Restore tables (DM page only).
+     The backup holds the DM bundle saved in IndexedDB cs-map (all tables, tokens, ghosts, spots,
+     "Currently displaying", allowMove) and optionally this device's character sheets.
+     It never holds the session join code or the passcode/gate state. */
+  var DM_BACKUP_FORMAT = 'cs-dm-tables-backup';
+  function dmStamp() { var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+  function dmSheets() {
+    var out = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i);
+        if (key && key.indexOf('cs1:') === 0) { try { var s = JSON.parse(localStorage.getItem(key)); if (s && s.id && (s.type === 'character' || s.type === 'familiar') && s.data) out.push(s); } catch (e) { /* skip */ } }
+      }
+    } catch (e) { /* ignore */ }
+    return out;
+  }
+  function dmShareOrDownload(json, name) {
+    var file = null;
+    try { file = new File([json], name, { type: 'application/json' }); } catch (e) { file = null; }
+    var can = false;
+    try { can = !!(file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })); } catch (e) { can = false; }
+    function dl() {
+      var a = document.createElement('a'), url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      toast('Backup saved: ' + name, 4000);
+    }
+    if (can) { navigator.share({ files: [file], title: 'DM tables backup' }).then(function () { toast('Backup shared'); }).catch(function (e) { if (e && e.name !== 'AbortError') dl(); }); return; }
+    dl();
+  }
+  function dmLib() { return window.CSMap ? Promise.resolve() : loadMapLib(); }
+  function backupDialog() {
+    closeDmDlg('dm-backup-dlg');
+    var chk = el('input', { type: 'checkbox', id: 'dm-backup-sheets', class: 'mapchk' });
+    var dlg = el('div', { class: 'dmoverlay', id: 'dm-backup-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Back up tables' }, [
+      el('div', { class: 'dmoverlaybox pcard' }, [
+        el('h2', { text: 'Back up tables' }),
+        el('p', { class: 'mmsg', text: 'Saves all four tables: names, map pictures, grid, fog, every token (players, familiars, NPCs, ghosts, colors and positions), last spots, "Currently displaying" and the move setting. The join code and passcode are not included.' }),
+        el('label', { class: 'mapcheck', for: 'dm-backup-sheets' }, [chk, el('span', { text: 'Also include this device\u2019s character sheets' })]),
+        el('button', { class: 'btn', id: 'dm-backup-go', text: 'Back up', onclick: function () { var withSheets = chk.checked; closeDmDlg('dm-backup-dlg'); doTableBackup(withSheets); } }),
+        el('button', { class: 'btn alt', id: 'dm-backup-cancel', text: 'Cancel', onclick: function () { closeDmDlg('dm-backup-dlg'); } })])]);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) closeDmDlg('dm-backup-dlg'); });
+    document.body.append(dlg);
+  }
+  function closeDmDlg(id) { var d = document.getElementById(id); if (d) d.remove(); }
+  function doTableBackup(withSheets) {
+    dmLib().then(function () {
+      clearTimeout(saveT);
+      if (TBL) rememberSpots();
+      return TBL ? window.CSMap.save(MKEY, bundle()).then(function () { return bundle(); }) : window.CSMap.load(MKEY).then(function (m) { return bundleOf(loadBundle(m)); });
+    }).then(function (b) {
+      var copy = JSON.parse(JSON.stringify(b));
+      (copy.tables || []).forEach(function (T) { (T.tokens || []).forEach(function (t) { delete t.peerId; }); });
+      var payload = { format: DM_BACKUP_FORMAT, version: 1, app: 'sheets-v' + (window.APP_VERSION || ''), exported: new Date().toISOString(), bundle: copy };
+      if (withSheets) {
+        var st = settings(), rolls = [];
+        try { rolls = JSON.parse(localStorage.getItem('cs-rolls') || '[]'); } catch (e) { rolls = []; }
+        payload.sheetsBackup = { format: 'character-sheets', version: 1, kind: 'backup', app: payload.app, exported: payload.exported, settings: st, rolls: rolls, sheets: dmSheets() };
+      }
+      dmShareOrDownload(JSON.stringify(payload), 'dm-tables-backup-' + dmStamp() + '.json');
+    }).catch(function () { toast('Could not make the backup.', 4000); });
+  }
+  function bundleOf(b) {
+    var o = { v: 2, sel: b.sel, tables: b.tables, where: b.where, spots: b.spots, screens: b.screens, show: b.show == null ? 0 : b.show, pcolors: b.pcolors || {} };
+    var main = b.tables[0];
+    ['img', 'imgId', 'w', 'h', 'grid', 'cols', 'allowMove', 'tokens', 'fogOn', 'fog'].forEach(function (k) { o[k] = main[k]; });
+    return o;
+  }
+
+  /* ---- validation / sanitizing ---- */
+  function cleanStr(s, max) {
+    s = String(s == null ? '' : s);
+    s = s.replace(/<\s*\/?\s*[a-z!][^>]*>/gi, '').replace(/javascript\s*:/gi, '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+    return s.slice(0, max || 200);
+  }
+  function cleanId(s) { return typeof s === 'string' && /^[A-Za-z0-9_:.\-]{1,80}$/.test(s) ? s : ''; }
+  function num(v, d, lo, hi) { v = Number(v); if (!isFinite(v)) return d; return Math.max(lo, Math.min(hi, v)); }
+  function cleanImg(s) { return typeof s === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/.test(s) && s.length < 12000000 ? s : ''; }
+  function cleanToken(t) {
+    if (!t || typeof t !== 'object' || (t.kind !== 'pc' && t.kind !== 'monster')) return null;
+    var o = { id: cleanId(t.id) || ('t-' + uid()), kind: t.kind, x: num(t.x, 0.5, 0, 1), y: num(t.y, 0.5, 0, 1) };
+    if (t.kind === 'pc') {
+      o.sheetId = cleanId(t.sheetId); if (!o.sheetId) return null;
+      o.name = cleanStr(t.name, 80); o.portrait = cleanImg(t.portrait); o.color = '';
+      if (t.fam) { o.fam = true; o.ownerId = cleanId(t.ownerId); }
+    } else {
+      o.name = cleanStr(t.name, 40);
+      o.color = typeof t.color === 'string' && /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#b3261e';
+    }
+    if (window.CSMap.validColor(t.pick)) o.pick = t.pick;
+    if (t.hidden === true) o.hidden = true;
+    if (t.ghost === true) { o.ghost = true; o.online = false; }
+    return o;
+  }
+  function cleanTable(s, i) {
+    var d = defaultMap();
+    if (!s || typeof s !== 'object') s = {};
+    d.img = cleanImg(s.img); d.imgId = d.img ? (cleanId(s.imgId) || uid()) : '';
+    d.w = num(s.w, 4, 1, 20000); d.h = num(s.h, 3, 1, 20000);
+    d.grid = s.grid === true; d.cols = Math.round(num(s.cols, 20, 2, 200)); d.allowMove = s.allowMove === true;
+    d.fogOn = s.fogOn === true;
+    var f = s.fog, cols = 48, rows = window.CSMap.fogRows(48, d.h / d.w * 48);
+    if (f && typeof f === 'object' && f.cols >= 4 && f.cols <= 96 && f.rows >= 4 && f.rows <= 96 && Array.isArray(f.cells) && f.cells.length === Math.round(f.cols) * Math.round(f.rows)) {
+      cols = Math.round(f.cols); rows = Math.round(f.rows);
+      d.fog = { cols: cols, rows: rows, cells: f.cells.map(function (c) { return c ? 1 : 0; }) };
+    } else d.fog = { cols: cols, rows: rows, cells: window.CSMap.newFog(cols, rows, 0) };
+    d.tokens = (Array.isArray(s.tokens) ? s.tokens.slice(0, 300) : []).map(cleanToken).filter(Boolean);
+    d.name = typeof s.name === 'string' && cleanStr(s.name, 24).trim() ? cleanStr(s.name, 24).trim() : DEFAULT_NAMES[i];
+    return d;
+  }
+  function idx4(v) { v = Number(v); return v >= 0 && v < 4 && v === Math.floor(v) ? v : null; }
+  function cleanBundle(m) {
+    if (!m || typeof m !== 'object' || !Array.isArray(m.tables) || !m.tables.length) return null;
+    if (!m.tables.some(function (t) { return t && typeof t === 'object'; })) return null;
+    var b = { v: 2, sel: idx4(m.sel) || 0, tables: [], where: {}, spots: {}, screens: {}, pcolors: {} };
+    for (var i = 0; i < 4; i++) b.tables.push(cleanTable(m.tables[i], i));
+    if (m.where && typeof m.where === 'object') Object.keys(m.where).slice(0, 500).forEach(function (k) { var id = cleanId(k), v = idx4(m.where[k]); if (id && v !== null) b.where[id] = v; });
+    if (m.spots && typeof m.spots === 'object') Object.keys(m.spots).slice(0, 500).forEach(function (k) {
+      var id = cleanId(k), sp = m.spots[k]; if (!id || !sp || typeof sp !== 'object') return;
+      var o = {};
+      Object.keys(sp).forEach(function (ti) { var v = idx4(ti), p = sp[ti]; if (v !== null && p && typeof p === 'object' && isFinite(Number(p.x)) && isFinite(Number(p.y))) o[v] = { x: num(p.x, 0.5, 0, 1), y: num(p.y, 0.5, 0, 1) }; });
+      if (Object.keys(o).length) b.spots[id] = o;
+    });
+    if (m.screens && typeof m.screens === 'object') Object.keys(m.screens).slice(0, 100).forEach(function (k) { var v = idx4(m.screens[k]); if (/^[vp]:[A-Za-z0-9_:.\-]{1,80}$/.test(k) && v !== null) b.screens[k] = v; });
+    if (m.pcolors && typeof m.pcolors === 'object') Object.keys(m.pcolors).slice(0, 500).forEach(function (k) { var id = cleanId(k); if (id && window.CSMap.validColor(m.pcolors[k])) b.pcolors[id] = m.pcolors[k]; });
+    b.show = idx4(m.show) || 0;
+    return b;
+  }
+  function cleanSheetDm(raw) {
+    if (!raw || (raw.type !== 'character' && raw.type !== 'familiar') || !raw.data || typeof raw.data !== 'object' || Array.isArray(raw.data)) return null;
+    var now = Date.now(), data = {};
+    Object.keys(raw.data).forEach(function (k) {
+      if (!/^[A-Za-z0-9_]{1,64}$/.test(k) || k === '__proto__') return;
+      var v = raw.data[k];
+      if (typeof v === 'boolean') data[k] = v;
+      else if (k === 'portrait') { if (typeof v === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,/.test(v) && v.length < 4000000) data[k] = v; }
+      else if (typeof v === 'string') data[k] = v;
+      else if (typeof v === 'number' && isFinite(v)) data[k] = String(v);
+    });
+    var o = { id: typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : uid(), type: raw.type, data: data, created: Number(raw.created) || now, updated: Number(raw.updated) || now };
+    if (raw.locked === true) o.locked = true;
+    if (raw.type === 'familiar' && typeof raw.owner === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.owner)) o.owner = raw.owner;
+    return o;
+  }
+  function dmLoadOne(id) { try { var s = JSON.parse(localStorage.getItem('cs1:' + id) || 'null'); return s && s.id ? s : null; } catch (e) { return null; } }
+  /* same merge as the app's Restore > Merge: newer copy wins; id clashes of another type get a new id, familiar owners follow */
+  function mergeSheetsDm(good) {
+    var added = 0, updated = 0, skipped = 0, remap = {};
+    good.forEach(function (inc) {
+      var cur = dmLoadOne(inc.id);
+      if (cur && cur.type === inc.type) { if (inc.updated > (cur.updated || 0)) { localStorage.setItem('cs1:' + inc.id, JSON.stringify(inc)); updated++; } else skipped++; }
+      else { if (cur) { var old = inc.id; inc.id = uid(); remap[old] = inc.id; } localStorage.setItem('cs1:' + inc.id, JSON.stringify(inc)); added++; }
+    });
+    if (Object.keys(remap).length) dmSheets().forEach(function (s) { if (s.type === 'familiar' && s.owner && remap[s.owner]) { s.owner = remap[s.owner]; localStorage.setItem('cs1:' + s.id, JSON.stringify(s)); } });
+    return { added: added, updated: updated, skipped: skipped };
+  }
+
+  function restoreTablesFile(file) {
+    var r = new FileReader();
+    r.onerror = function () { toast('Could not read that file. Nothing was changed.', 4500); };
+    r.onload = function () {
+      dmLib().then(function () {
+        var parsed;
+        try { parsed = JSON.parse(String(r.result)); } catch (e) { toast('That file is not a DM tables backup (not valid JSON). Nothing was changed.', 5000); return; }
+        if (!parsed || typeof parsed !== 'object' || parsed.format !== DM_BACKUP_FORMAT) { toast('That file is not a DM tables backup. Nothing was changed.', 5000); return; }
+        var b = cleanBundle(parsed.bundle);
+        if (!b) { toast('That backup has no valid tables. Nothing was changed.', 5000); return; }
+        var sheets = [];
+        var sb = parsed.sheetsBackup;
+        if (sb && Array.isArray(sb.sheets)) sheets = sb.sheets.map(cleanSheetDm).filter(Boolean);
+        restoreDialog(b, sheets, parsed.exported);
+      }).catch(function () { toast('Could not open the map storage. Nothing was changed.', 5000); });
+    };
+    r.readAsText(file);
+  }
+  function restoreDialog(b, sheets, exported) {
+    closeDmDlg('dm-restore-dlg');
+    var when = exported && !isNaN(Date.parse(exported)) ? new Date(exported).toLocaleString() : 'an unknown date';
+    var src = el('select', { id: 'dm-restore-src', class: 'dmtpick', 'aria-label': 'Table in the backup' }, [0, 1, 2, 3].map(function (i) { return el('option', { value: String(i), text: b.tables[i].name }); }));
+    var dst = el('select', { id: 'dm-restore-dst', class: 'dmtpick', 'aria-label': 'Table slot to put it in' }, [0, 1, 2, 3].map(function (i) { return el('option', { value: String(i), text: TBL ? tableName(i) : DEFAULT_NAMES[i] }); }));
+    var oneBox = el('div', { class: 'dmrestoreone', id: 'dm-restore-one', hidden: true }, [
+      el('label', { class: 'dmrestorelbl' }, [el('span', { text: 'Table in the backup' }), src]),
+      el('label', { class: 'dmrestorelbl' }, [el('span', { text: 'Put it in' }), dst]),
+      el('button', { class: 'btn', id: 'dm-restore-one-go', text: 'Restore this table', onclick: function () { applyRestore(b, sheets, 'one', Number(src.value), Number(dst.value)); } })]);
+    var dlg = el('div', { class: 'dmoverlay', id: 'dm-restore-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Restore tables' }, [
+      el('div', { class: 'dmoverlaybox pcard' }, [
+        el('h2', { text: 'Restore tables' }),
+        el('p', { class: 'mmsg', id: 'dm-restore-info', text: 'Backup from ' + when + '. Tables: ' + b.tables.map(function (t) { return t.name; }).join(', ') + '.' + (sheets.length ? ' It also has ' + sheets.length + ' character sheet' + (sheets.length > 1 ? 's' : '') + ', which will be merged (the newer copy wins).' : '') }),
+        el('button', { class: 'btn danger', id: 'dm-restore-all', text: 'Replace all tables', onclick: function () {
+          if (window.confirm('Replace all four tables on this device with the backup?')) applyRestore(b, sheets, 'all');
+        } }),
+        el('button', { class: 'btn', id: 'dm-restore-one-btn', text: 'Restore one table', onclick: function () { oneBox.hidden = !oneBox.hidden; } }),
+        oneBox,
+        el('button', { class: 'btn alt', id: 'dm-restore-cancel', text: 'Cancel', onclick: function () { closeDmDlg('dm-restore-dlg'); } })])]);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) closeDmDlg('dm-restore-dlg'); });
+    document.body.append(dlg);
+  }
+  function applyRestore(b, sheets, mode, src, dst) {
+    var before = TBL ? JSON.parse(JSON.stringify(bundle())) : null;
+    var sheetsBefore = null;
+    try {
+      if (mode === 'all') {
+        TBL = loadBundle(JSON.parse(JSON.stringify(b)));
+      } else {
+        if (!TBL) TBL = loadBundle(null);
+        src = idx4(src) || 0; dst = idx4(dst) || 0;
+        var copy = JSON.parse(JSON.stringify(b.tables[src]));
+        TBL.tables[dst] = copy;
+        // players / familiars whose token is on the restored table now belong to the destination slot
+        var ids = {};
+        copy.tokens.forEach(function (t) { if (t.kind === 'pc' && t.sheetId) ids[t.sheetId] = true; });
+        Object.keys(ids).forEach(function (sid) {
+          TBL.tables.forEach(function (T, i) { if (i !== dst) T.tokens = T.tokens.filter(function (t) { return !(t.kind === 'pc' && t.sheetId === sid); }); });
+          if (dst === 0) delete TBL.where[sid]; else TBL.where[sid] = dst;
+          var sp = b.spots[sid] && b.spots[sid][src];
+          if (sp) { if (!TBL.spots[sid]) TBL.spots[sid] = {}; TBL.spots[sid][dst] = { x: sp.x, y: sp.y }; }
+          if (b.pcolors[sid]) { if (!TBL.pcolors) TBL.pcolors = {}; TBL.pcolors[sid] = b.pcolors[sid]; }
+        });
+      }
+      TBL.sel = idx4(TBL.sel) || 0;
+      M = TBL.tables[TBL.sel];
+      var sheetMsg = '';
+      if (sheets.length) {
+        sheetsBefore = {};
+        for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.indexOf('cs1:') === 0) sheetsBefore[k] = localStorage.getItem(k); }
+        var r = mergeSheetsDm(JSON.parse(JSON.stringify(sheets)));
+        sheetMsg = ' Sheets merged: ' + r.added + ' added, ' + r.updated + ' updated' + (r.skipped ? ', ' + r.skipped + ' already up to date' : '') + '.';
+      }
+      clearTimeout(saveT);
+      window.CSMap.save(MKEY, bundle());
+    } catch (e) {
+      if (before) { TBL = loadBundle(before); M = TBL.tables[TBL.sel]; }
+      if (sheetsBefore) {
+        try {
+          var keys = []; for (var j = 0; j < localStorage.length; j++) { var kk = localStorage.key(j); if (kk && kk.indexOf('cs1:') === 0) keys.push(kk); }
+          keys.forEach(function (x) { localStorage.removeItem(x); });
+          Object.keys(sheetsBefore).forEach(function (x) { localStorage.setItem(x, sheetsBefore[x]); });
+        } catch (e2) { /* ignore */ }
+      }
+      closeDmDlg('dm-restore-dlg');
+      toast('Restore failed. Your tables were left as they were.', 5000);
+      render(); return;
+    }
+    closeDmDlg('dm-restore-dlg');
+    mapTool = 'move';
+    render();
+    if (session && MAP_ON) {
+      syncTokens();
+      Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; session.peers[pid].mapImgF = null; });
+      refreshAll();
+      broadcastMap();
+      drawLocalDisplay();
+    }
+    toast((mode === 'all' ? 'All tables restored.' : 'Table restored into ' + tableName(dst) + '.') + sheetMsg, 5000);
+  }
+  function backupCard() {
+    var inp = el('input', { type: 'file', accept: 'application/json,.json', id: 'dm-restore-file', hidden: true });
+    inp.addEventListener('change', function () { var f = inp.files && inp.files[0]; inp.value = ''; if (f) restoreTablesFile(f); });
+    return el('div', { class: 'pcard dmbackup', id: 'dm-backup-card' }, [
+      el('h2', { text: 'Table backup' }),
+      el('p', { class: 'mmsg', text: 'Save all four tables (maps, fog, tokens and settings) to a file, or restore them from a backup.' }),
+      el('div', { class: 'dmbtnrow' }, [
+        el('button', { class: 'btn alt', id: 'dm-backup-tables', text: 'Back up tables', onclick: backupDialog }),
+        el('button', { class: 'btn alt', id: 'dm-restore-tables', text: 'Restore tables', onclick: function () { inp.click(); } })]),
+      inp]);
+  }
 })();

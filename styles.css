@@ -673,3 +673,9 @@ mark.helphit{background:#ffe066;color:#1d1812;border-radius:3px;padding:0 1px}
 .notespop .nedbar{padding:10px 14px}
 .notespop .nedtitle h2{font-size:20px;margin:0}
 #notes-pop-text{flex:1;width:100%;border:0;outline:none;resize:none;background:var(--bg);color:var(--ink);font:inherit;font-size:17px;line-height:1.5;padding:14px 16px}
+
+/* v40: DM table backup */
+.dmbackup h2{font-size:20px}
+.dmrestoreone{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--line);border-radius:12px}
+.dmrestoreone[hidden]{display:none}
+.dmrestorelbl{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px}
