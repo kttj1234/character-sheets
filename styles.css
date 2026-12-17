@@ -686,3 +686,5 @@ canvas.fxoverlay{position:absolute;pointer-events:none;z-index:2;touch-action:no
 .fxseg{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
 .fxseg input[type=range]{flex:1;min-width:120px}
 .fxval{min-width:38px;font-variant-numeric:tabular-nums}
+
+.fxfor{font-weight:700;margin:2px 0 6px;font-size:16px}

@@ -257,7 +257,7 @@
     return { type: 'mapstate', on: true, imgId: MM.img ? MM.imgId : '', w: MM.w, h: MM.h, grid: !!MM.grid, cols: MM.cols,
       allowMove: !!MM.allowMove && !!sheet, me: sheet, fogOn: !!MM.fogOn,
       fog: MM.fogOn ? fogCopy(MM) : null, tokens: publicTokens(sheet, MM), table: ti, tableName: tableName(ti),
-      fx: fxOf() ? window.CSFx.forClient(fxOf(), isViewer(p)) : null };   // v41
+      fx: fxTable(MM, isViewer(p)) };   // v41/v42: this table's add-ons, if the master switch allows
   }
   function sendMapTo(pid) {
     if (!session || !MAP_ON || !M) return;
@@ -334,17 +334,34 @@
     fxUpdate();
   }
   /* v41: overlay add-ons. The DM's own map previews whatever is on; displays and players get what their setting allows. */
-  function fxFor(kind) {
-    if (!window.CSFx || !TBL || !TBL.fx) return null;
-    fxOf();
-    if (kind === 'dm') return TBL.fx;
-    return window.CSFx.forClient(TBL.fx, kind === 'display');
+  /* v42: add-ons are per table. Master switches (Settings) gate everything. */
+  function fxMasters() { var st = settings(); return { clouds: st.clouds === true, birds: st.birds === true }; }
+  function fxTableRaw(TB) {
+    if (!window.CSFx) return null;
+    if (!TB.fx) TB.fx = window.CSFx.clean(null);
+    return TB.fx;
+  }
+  function fxGated(TB) {
+    var F = fxTableRaw(TB); if (!F) return null;
+    var m = fxMasters(), o = JSON.parse(JSON.stringify(F));
+    o.clouds.on = !!F.clouds.on && m.clouds; o.birds.on = !!F.birds.on && m.birds;
+    return o;
+  }
+  function fxTable(TB, isDisplay) {
+    var o = fxGated(TB);
+    return o ? window.CSFx.forClient(o, isDisplay) : null;
+  }
+  function fxFor(kind, TB) {
+    if (!window.CSFx || !TBL) return null;
+    TB = TB || M;
+    if (!TB) return null;
+    if (kind === 'dm') return fxGated(TB);
+    return fxTable(TB, kind === 'display');
   }
   function fxUpdate() {
     if (!window.CSFx) return;
-    fxOf();
-    if (mapCanvas) window.CSFx.attach(mapCanvas, dmTab === 'map' ? fxFor('dm') : null);
-    if (ldCanvas) window.CSFx.attach(ldCanvas, ldIdx == null ? null : fxFor('display'));
+    if (mapCanvas) window.CSFx.attach(mapCanvas, dmTab === 'map' ? fxFor('dm', M) : null);
+    if (ldCanvas) window.CSFx.attach(ldCanvas, ldIdx == null ? null : fxFor('display', TBL.tables[ldIdx]));
   }
   function fxChanged() { saveMap(); fxUpdate(); broadcastMap(); drawLocalDisplay(); }
   function aspect() { return (M.h || 3) / (M.w || 4); }
@@ -514,27 +531,36 @@
       }))]);
   }
   function fxCard() {
-    if (!window.CSFx || !TBL) return null;
-    var F = fxOf(); if (!F || !(F.clouds.on || F.birds.on)) return null;
-    var kids = [el('h2', { text: 'Map add-ons' }),
-      el('p', { class: 'phint', text: 'Visual only: clouds and birds never block taps, drags or fog painting, and never hide tokens. Turn them on or off in Settings.' })];
+    if (!window.CSFx || !TBL || !M) return null;
+    var ms = fxMasters();
+    if (!(ms.clouds || ms.birds)) return null;
+    var F = fxTableRaw(M), sel = okIdx(TBL.sel);
+    var kids = [el('h2', { id: 'fx-card-title' }, [el('span', { text: 'Map add-ons' })]),
+      el('p', { class: 'fxfor', id: 'fx-card-for', text: 'Add-ons for ' + tableName(sel) }),
+      el('p', { class: 'phint', text: 'Each table has its own add-ons. Visual only: clouds and birds never block taps, drags or fog painting, and never hide tokens. The Settings switches \u201cDrifting clouds\u201d and \u201cBirds\u201d turn each add-on on or off for every table.' })];
     function redo() { fxChanged(); renderMapTab(); }
     var WHERE = [['display', 'Table display only'], ['players', 'Players\u2019 maps too']];
-    if (F.clouds.on) {
+    if (ms.clouds) {
       kids.push(el('h3', { class: 'fxh', text: 'Drifting clouds' }));
-      kids.push(segPick('fx-clouds-count', 'How many', [['few', 'Few'], ['some', 'Some'], ['lots', 'Lots']], F.clouds.count, function (v) { F.clouds.count = v; redo(); }));
-      var rg = el('input', { type: 'range', id: 'fx-clouds-opacity', min: '10', max: '70', step: '5', value: String(Math.round(F.clouds.opacity * 100)), 'aria-label': 'Cloud see-through' });
-      var rv = el('span', { class: 'fxval', id: 'fx-clouds-opacity-val', text: Math.round(F.clouds.opacity * 100) + '%' });
-      rg.addEventListener('input', function () { F.clouds.opacity = Number(rg.value) / 100; rv.textContent = rg.value + '%'; fxChanged(); });
-      kids.push(el('label', { class: 'fxseg', for: 'fx-clouds-opacity' }, [el('span', { class: 'maplbl', text: 'How visible' }), rg, rv]));
-      kids.push(segPick('fx-clouds-where', 'Show on', WHERE, F.clouds.where, function (v) { F.clouds.where = v; redo(); }));
+      kids.push(chk('fx-clouds-on', 'Clouds on this table', F.clouds.on, function (v) { F.clouds.on = v; redo(); }));
+      if (F.clouds.on) {
+        kids.push(segPick('fx-clouds-count', 'How many', [['few', 'Few'], ['some', 'Some'], ['lots', 'Lots']], F.clouds.count, function (v) { F.clouds.count = v; redo(); }));
+        var rg = el('input', { type: 'range', id: 'fx-clouds-opacity', min: '10', max: '70', step: '5', value: String(Math.round(F.clouds.opacity * 100)), 'aria-label': 'Cloud see-through' });
+        var rv = el('span', { class: 'fxval', id: 'fx-clouds-opacity-val', text: Math.round(F.clouds.opacity * 100) + '%' });
+        rg.addEventListener('input', function () { F.clouds.opacity = Number(rg.value) / 100; rv.textContent = rg.value + '%'; fxChanged(); });
+        kids.push(el('label', { class: 'fxseg', for: 'fx-clouds-opacity' }, [el('span', { class: 'maplbl', text: 'How visible' }), rg, rv]));
+        kids.push(segPick('fx-clouds-where', 'Show on', WHERE, F.clouds.where, function (v) { F.clouds.where = v; redo(); }));
+      }
     }
-    if (F.birds.on) {
+    if (ms.birds) {
       kids.push(el('h3', { class: 'fxh', text: 'Birds' }));
-      kids.push(segPick('fx-birds-freq', 'How often', [['rarely', 'Rarely'], ['sometimes', 'Sometimes'], ['often', 'Often']], F.birds.freq, function (v) { F.birds.freq = v; redo(); }));
-      kids.push(segPick('fx-birds-where', 'Show on', WHERE, F.birds.where, function (v) { F.birds.where = v; redo(); }));
+      kids.push(chk('fx-birds-on', 'Birds on this table', F.birds.on, function (v) { F.birds.on = v; redo(); }));
+      if (F.birds.on) {
+        kids.push(segPick('fx-birds-freq', 'How often', [['rarely', 'Rarely'], ['sometimes', 'Sometimes'], ['often', 'Often']], F.birds.freq, function (v) { F.birds.freq = v; redo(); }));
+        kids.push(segPick('fx-birds-where', 'Show on', WHERE, F.birds.where, function (v) { F.birds.where = v; redo(); }));
+      }
     }
-    return el('div', { class: 'pcard fxcard', id: 'fx-card' }, kids);
+    return el('div', { class: 'pcard fxcard', id: 'fx-card', 'data-table': String(sel) }, kids);
   }
   function renderMapTab() {
     var box = document.getElementById('dm-map'); if (!box || !M) return;
@@ -943,16 +969,24 @@
     if (multi) {
       if (m.show >= 0 && m.show < 4) b.show = m.show;   // v29: table the displays show by default
     }
-    if (m && m.fx && window.CSFx) b.fx = window.CSFx.clean(m.fx);   // v41: clouds / birds add-ons
+    if (window.CSFx) {
+      // v42: add-ons per table. v41 saved one global fx: copy it to every table that has none of its own.
+      var legacy = m && m.fx && typeof m.fx === 'object' ? window.CSFx.clean(m.fx) : null;
+      for (var j = 0; j < 4; j++) {
+        var tj = multi ? src[j] : (j === 0 ? m : null);
+        if (tj && tj.fx && typeof tj.fx === 'object') b.tables[j].fx = window.CSFx.clean(tj.fx);
+        else if (legacy) b.tables[j].fx = JSON.parse(JSON.stringify(legacy));
+        else b.tables[j].fx = window.CSFx.clean(null);
+      }
+      if (legacy) b.legacyFx = legacy;   // v41 file: its on flags were the master switches
+      if (!legacy && !b.tables.some(function (T, j) { var tj = multi ? src[j] : (j === 0 ? m : null); return tj && tj.fx && typeof tj.fx === 'object'; })) {
+        // saved before v42 and never saved add-on settings: a master switch that is on meant the add-on showed on every table
+        var mst = fxMasters();
+        if (m && mst.clouds) b.tables.forEach(function (T) { T.fx.clouds.on = true; });
+        if (m && mst.birds) b.tables.forEach(function (T) { T.fx.birds.on = true; });
+      }
+    }
     return b;
-  }
-  /* v41: the on/off switches live in Settings (cs-settings clouds / birds, off by default); the other add-on settings live in the DM bundle. */
-  function fxOf() {
-    if (!window.CSFx || !TBL) return null;
-    if (!TBL.fx) TBL.fx = window.CSFx.clean(null);
-    var st = settings();
-    TBL.fx.clouds.on = st.clouds === true; TBL.fx.birds.on = st.birds === true;
-    return TBL.fx;
   }
   function fxStoreSettings(F) {
     try { var st = settings(); st.clouds = !!(F && F.clouds && F.clouds.on); st.birds = !!(F && F.birds && F.birds.on); localStorage.setItem('cs-settings', JSON.stringify(st)); } catch (e) { /* ignore */ }
@@ -960,7 +994,6 @@
   function bundle() {
     // tables[0] (Main) is also mirrored at the top level
     var o = { v: 2, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens, show: showDefault(), pcolors: TBL.pcolors || {} };
-    if (window.CSFx && TBL) { fxOf(); o.fx = TBL.fx; }   // v41
     var main = TBL.tables[0];
     ['img', 'imgId', 'w', 'h', 'grid', 'cols', 'allowMove', 'tokens', 'fogOn', 'fog'].forEach(function (k) { o[k] = main[k]; });
     return o;
@@ -1181,7 +1214,7 @@
     var toks = publicTokens('', MM);
     ldCanvas.setAttribute('data-map', JSON.stringify({ img: (MM.img || '').length, imgId: MM.imgId, grid: !!MM.grid, fogOn: !!MM.fogOn, tokens: toks }));
     window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay });
-    if (window.CSFx) window.CSFx.attach(ldCanvas, fxFor('display'));
+    if (window.CSFx) window.CSFx.attach(ldCanvas, fxFor('display', MM));
     var n = document.getElementById('ld-table'); if (n) n.textContent = tableName(ldIdx);
   }
   window.addEventListener('resize', function () { drawLocalDisplay(); });
@@ -1192,7 +1225,9 @@
   var prev = savedCode();
   if (MAP_ON) loadMapLib().then(function () {
     return window.CSMap.load(MKEY);
-  }).then(function (m) { TBL = loadBundle(m); M = TBL.tables[TBL.sel]; if (prev) startSession(prev); render(); }, function () { M = null; MAP_ON = false; if (prev) startSession(prev); });
+  }).then(function (m) { TBL = loadBundle(m); M = TBL.tables[TBL.sel];
+    if (m && window.CSFx && !(m.v === 2 && Array.isArray(m.tables) && m.tables.length && m.tables.every(function (t) { return t && t.fx; }))) window.CSMap.save(MKEY, bundle());   // v42: persist migrated per-table add-ons
+    if (prev) startSession(prev); render(); }, function () { M = null; MAP_ON = false; if (prev) startSession(prev); });
   else if (prev) startSession(prev);   // page reloaded during a session: host the same code again
   window.addEventListener('online', function () { /* PeerJS reconnect handled in table.js */ });
   startGhostTimer();
@@ -1326,7 +1361,17 @@
     if (m.screens && typeof m.screens === 'object') Object.keys(m.screens).slice(0, 100).forEach(function (k) { var v = idx4(m.screens[k]); if (/^[vp]:[A-Za-z0-9_:.\-]{1,80}$/.test(k) && v !== null) b.screens[k] = v; });
     if (m.pcolors && typeof m.pcolors === 'object') Object.keys(m.pcolors).slice(0, 500).forEach(function (k) { var id = cleanId(k); if (id && window.CSMap.validColor(m.pcolors[k])) b.pcolors[id] = m.pcolors[k]; });
     b.show = idx4(m.show) || 0;
-    if (m.fx && typeof m.fx === 'object' && window.CSFx) b.fx = window.CSFx.clean(m.fx);   // v41
+    if (window.CSFx) {
+      var legacy = m.fx && typeof m.fx === 'object' ? window.CSFx.clean(m.fx) : null;
+      var anyOwn = m.tables.some(function (t) { return t && typeof t === 'object' && t.fx && typeof t.fx === 'object'; });
+      for (var j = 0; j < 4; j++) {
+        var tj = m.tables[j];
+        if (tj && typeof tj === 'object' && tj.fx && typeof tj.fx === 'object') b.tables[j].fx = window.CSFx.clean(tj.fx);
+        else if (legacy && !anyOwn) b.tables[j].fx = JSON.parse(JSON.stringify(legacy));
+        else b.tables[j].fx = window.CSFx.clean(null);
+      }
+      if (legacy && !anyOwn) b.legacyFx = legacy;
+    }
     return b;
   }
   function cleanSheetDm(raw) {
@@ -1404,7 +1449,7 @@
     try {
       if (mode === 'all') {
         TBL = loadBundle(JSON.parse(JSON.stringify(b)));
-        if (window.CSFx) fxStoreSettings(TBL.fx);   // v41: restored add-on switches
+        if (window.CSFx && b.legacyFx) fxStoreSettings(b.legacyFx);   // v41 backup: restored add-on master switches
       } else {
         if (!TBL) TBL = loadBundle(null);
         src = idx4(src) || 0; dst = idx4(dst) || 0;
