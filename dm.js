@@ -210,6 +210,7 @@
       if (t.name !== (s.name || 'Unnamed')) { t.name = s.name || 'Unnamed'; changed = true; }
       var por = typeof s.portrait === 'string' && /^data:image\//.test(s.portrait) ? s.portrait : '';
       if (t.portrait !== por) { t.portrait = por; changed = true; }
+      if (syncMiniFromSummary(t, s, false)) changed = true;   // v46: class, Male / Female and mini choice from the sheet
       if (syncFamToken(p, pid, fm)) changed = true;
     });
     // v31: a familiar the player stopped bringing (or the DM removed) leaves the map
@@ -248,8 +249,7 @@
       if (t.ghost && ghostsOn()) o.ghost = true;   // v34
       var pk = tokenPick(t); if (pk) o.pick = pk;   // v30
       if (t.size) o.size = window.CSMap.normSize(t.size);   // v44
-      if (t.miniArt && /^data:image\//.test(t.miniArt)) o.miniArt = t.miniArt;
-      if (t.artMode === 'portrait' || t.artMode === 'mini') o.artMode = t.artMode;
+      miniFields(t, o);   // v46: which bundled 3D mini the token shows
       return o;
     });
   }
@@ -461,68 +461,95 @@
     return el('div', { class: 'maprow mapmonsterrow', id: 'map-monster-add' }, [inp, dl, sz,
       el('button', { type: 'button', class: 'btn small', id: 'map-add-named-monster', text: 'Add monster', onclick: addNamedMonster })]);
   }
-  /* painted-mini art via Pollinations, same service and options as Character art */
-  var MINI_ART_HOST = 'https://image.pollinations.ai/prompt/';
-  function miniArtPrompt(t) {
-    var nm = String(t.name || '').replace(/\s+\d+$/, '').trim() || 'fantasy creature';
-    if (t.kind === 'pc') return 'painted tabletop miniature figurine of ' + nm + ', fantasy adventurer hero, full body, standing on a round base, plain white background, studio photo of a painted mini, no text';
-    return 'painted tabletop miniature figurine of a ' + nm + ', Dungeons and Dragons style monster miniature, full body, standing on a round base, plain white background, studio photo of a painted mini, no text';
+  /* =====================================================================
+     v46: bundled sculpted 3D minis (minis/*.webp) replace v44's painted standee art.
+     Characters show their 2014 class mini (Male / Female); monsters their 2014 Monster Manual mini;
+     familiars their Find Familiar form. The DM can override per token; players choose on their sheet. */
+  function miniFields(t, o) {
+    if (typeof t.cls === 'string' && window.CSMap.MINI_CLASSES.indexOf(t.cls) >= 0) o.cls = t.cls;
+    if (t.sex === 'm' || t.sex === 'f') o.sex = t.sex;
+    if (typeof t.mini === 'string' && window.CSMap.MINI_META[t.mini.indexOf('fam-') === 0 || t.kind === 'monster' ? t.mini : t.mini + '-m']) o.mini = t.mini;
+    if (typeof t.ftype === 'string' && t.ftype) o.ftype = t.ftype.slice(0, 40);
+    return o;
   }
-  function shrinkArt(blob) {
-    return new Promise(function (res, rej) {
-      var url = URL.createObjectURL(blob), im = new Image();
-      im.onload = function () {
-        var side = 192, c = document.createElement('canvas'); c.width = side; c.height = side;
-        var x = c.getContext('2d');
-        var sc = Math.max(side / im.naturalWidth, side / im.naturalHeight), w = im.naturalWidth * sc, h = im.naturalHeight * sc;
-        x.drawImage(im, (side - w) / 2, (side - h) / 2, w, h);
-        URL.revokeObjectURL(url);
-        try { res(c.toDataURL('image/jpeg', 0.82)); } catch (e) { rej(e); }
-      };
-      im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('decode')); };
-      im.src = url;
-    });
+  function syncMiniFromSummary(t, s, fam) {
+    var changed = false;
+    if (fam) {
+      var ft = typeof s.ftype === 'string' ? s.ftype.slice(0, 40) : '';
+      if ((t.ftype || '') !== ft) { if (ft) t.ftype = ft; else delete t.ftype; changed = true; }
+    } else {
+      var ck = window.CSMap.classKey(s.cls);
+      if ((t.cls || '') !== ck) { if (ck) t.cls = ck; else delete t.cls; changed = true; }
+      var sx = s.sex === 'f' ? 'f' : 'm';
+      if (t.sexSeen !== sx) { t.sexSeen = sx; t.sex = sx; changed = true; }   // the latest change wins (sheet or DM)
+    }
+    var mn = typeof s.mini === 'string' ? s.mini : '';
+    if (mn && !(fam ? /^fam-/.test(mn) && window.CSMap.MINI_META[mn] : window.CSMap.MINI_META[mn + '-m'])) mn = '';
+    if ((t.miniSeen || '') !== mn) { t.miniSeen = mn; if (mn) t.mini = mn; else delete t.mini; changed = true; }
+    return changed;
   }
-  var miniBusy = {};
-  function makeMiniArt(t) {
-    if (miniBusy[t.id]) return;
-    if (navigator.onLine === false) { toast('You\u2019re offline. Mini art needs an internet connection; the standee shows a silhouette until then.', 4500); return; }
-    miniBusy[t.id] = true; renderTokenList();
-    var url = MINI_ART_HOST + encodeURIComponent(miniArtPrompt(t).slice(0, 700)) + '?width=512&height=512&seed=' + Math.floor(Math.random() * 999999) + '&nologo=true&safe=true';
-    var ctl = typeof AbortController === 'function' ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 60000);
-    fetch(url, ctl ? { signal: ctl.signal, mode: 'cors', referrerPolicy: 'no-referrer' } : { mode: 'cors' }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.blob();
-    }).then(shrinkArt).then(function (d) {
-      clearTimeout(to);
-      if (/^data:image\//.test(d)) { t.miniArt = d; t.artMode = 'mini'; saveMap(); drawMap(); broadcastMap(); }
-      delete miniBusy[t.id]; renderTokenList();
-    }, function () {
-      clearTimeout(to); delete miniBusy[t.id]; renderTokenList();
-      toast('Could not get mini art right now. The standee keeps its silhouette or portrait.', 4500);
+  function miniChanged() { saveMap(); drawMap(); broadcastMap(); renderTokenList(); }
+  function miniOpts(t) {   // [key, label, image key] for this token's Mini menu
+    var C = window.CSMap;
+    if (t.kind === 'monster') return MONSTERS_2014.map(function (m) { var k = m[0].toLowerCase().replace(/\s+/g, '-'); return [k, m[0], k]; }).concat([['monster', 'Generic monster', 'monster']]);
+    if (t.fam) return C.MINI_FAMILIARS.map(function (f) { return ['fam-' + f[0], f[1], 'fam-' + f[0]]; });
+    var sx = t.sex === 'f' ? '-f' : '-m';
+    return C.MINI_CLASSES.map(function (c) { return [c, C.capName(c), c + sx]; }).concat([['adventurer', 'Adventurer', 'adventurer' + sx]]);
+  }
+  function miniLabel(t) {
+    var key = window.CSMap.miniKey(t), o = miniOpts(t).filter(function (x) { return x[2] === key; })[0];
+    return (o ? o[1] : key) + (t.mini ? '' : ' (auto)');
+  }
+  function closeMiniPop() { var p = document.getElementById('tok-mini-pop'); if (p) p.remove(); }
+  function openMiniPop(t, anchor) {
+    var was = document.getElementById('tok-mini-pop'), same = was && was.getAttribute('data-token') === t.id;
+    closeMiniPop(); closeColorPop();
+    if (same) return;
+    var cur = typeof t.mini === 'string' ? t.mini : '';
+    function choose(v) { closeMiniPop(); if (v) t.mini = v; else delete t.mini; miniChanged(); }
+    var auto = window.CSMap.miniKey({ kind: t.kind, fam: t.fam, name: t.name, cls: t.cls, ftype: t.ftype, sex: t.sex });
+    var items = [['', 'Auto', auto]].concat(miniOpts(t)).map(function (o) {
+      return el('button', { type: 'button', class: 'minipick' + (cur === o[0] ? ' on' : ''), 'data-mini': o[0], title: o[1], 'aria-label': o[1] + (o[0] ? '' : ' (from ' + (t.kind === 'monster' ? 'the name' : t.fam ? 'the familiar\u2019s Type' : 'the class') + ')'),
+        onclick: function () { choose(o[0]); } }, [el('img', { src: window.CSMap.miniSrc(o[2]), alt: '', loading: 'lazy', draggable: 'false' }), el('span', { text: o[1] })]);
     });
+    var pop = el('div', { class: 'tokpop minipop', id: 'tok-mini-pop', role: 'dialog', 'aria-label': 'Mini of ' + t.name, 'data-token': t.id }, [
+      el('div', { class: 'tokpophd' }, [el('span', { text: 'Mini of ' + t.name }),
+        el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close mini picker', text: '\u00d7', onclick: closeMiniPop })]),
+      el('div', { class: 'minipicks' }, items)]);
+    document.body.append(pop);
+    var a = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    var left = Math.max(6, Math.min(window.innerWidth - pw - 6, a.left));
+    var top = a.bottom + 6 + ph > window.innerHeight && a.top - ph - 6 > 0 ? a.top - ph - 6 : a.bottom + 6;
+    pop.style.left = Math.round(left + window.scrollX) + 'px'; pop.style.top = Math.round(top + window.scrollY) + 'px';
+  }
+  document.addEventListener('click', function (e) {
+    var p = document.getElementById('tok-mini-pop');
+    if (p && !p.contains(e.target) && !(e.target.closest && e.target.closest('.tokmini'))) closeMiniPop();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMiniPop(); });
+  function miniPickFor(t) {
+    // a button (not a <select>) so the row's text stays just the token's own name and controls
+    return el('button', { type: 'button', class: 'btn alt small tokmini', 'data-token': t.id, 'data-mini-key': window.CSMap.miniKey(t), 'aria-haspopup': 'dialog',
+      'aria-label': 'Mini of ' + t.name + ': ' + miniLabel(t), title: 'Mini: ' + miniLabel(t), text: 'Mini \u25be',
+      onclick: function (e) { e.stopPropagation(); openMiniPop(t, e.currentTarget); } });
+  }
+  function sexSeg(t) {
+    var cur = t.sex === 'f' ? 'f' : 'm';
+    return el('div', { class: 'seg tokseg toksex', role: 'radiogroup', 'aria-label': 'Mini of ' + t.name + ': male or female', 'data-token': t.id }, [['m', 'Male'], ['f', 'Female']].map(function (o) {
+      return el('button', { type: 'button', class: 'segb' + (cur === o[0] ? ' on' : ''), role: 'radio', 'aria-checked': String(cur === o[0]), 'data-sex': o[0], 'data-token': t.id, text: o[1],
+        onclick: function () { if (t.sex === o[0]) return; t.sex = o[0]; miniChanged(); } });
+    }));
   }
   function miniControls(t) {
     if (!minisMaster()) return null;
     var sizeSel = el('select', { class: 'mapsizesel toksize', 'aria-label': 'Size of ' + t.name, 'data-token': t.id }, window.CSMap.SIZES.map(function (z) {
       return el('option', { value: z, text: z + (window.CSMap.footprint(z) > 1 ? ' (' + window.CSMap.footprint(z) + '\u00d7' + window.CSMap.footprint(z) + ')' : '') });
     }));
-    sizeSel.value = window.CSMap.normSize(t.size);
+    sizeSel.value = t.size ? window.CSMap.normSize(t.size) : (t.fam ? 'Tiny' : 'Medium');
     sizeSel.addEventListener('change', function () { t.size = window.CSMap.normSize(sizeSel.value); saveMap(); drawMap(); broadcastMap(); renderTokenList(); });
     var kids = [sizeSel];
-    var hasPor = t.kind === 'pc' && t.portrait && /^data:image\//.test(t.portrait);
-    if (hasPor && t.miniArt) {
-      var mode = el('select', { class: 'mapsizesel tokartmode', 'aria-label': 'Standee picture of ' + t.name, 'data-token': t.id }, [
-        el('option', { value: 'portrait', text: 'Portrait' }), el('option', { value: 'mini', text: 'Mini art' })]);
-      mode.value = t.artMode === 'mini' ? 'mini' : 'portrait';
-      mode.addEventListener('change', function () { t.artMode = mode.value; saveMap(); drawMap(); broadcastMap(); });
-      kids.push(mode);
-    }
-    kids.push(el('button', { type: 'button', class: 'btn alt small tokart', 'data-token': t.id, disabled: !!miniBusy[t.id],
-      text: miniBusy[t.id] ? 'Painting\u2026' : t.miniArt ? 'New mini art' : 'Mini art', 'aria-label': 'Make painted mini art for ' + t.name,
-      onclick: function () { makeMiniArt(t); } }));
-    if (t.miniArt) kids.push(el('button', { type: 'button', class: 'btn alt small tokartclear', 'data-token': t.id, text: 'Clear art', 'aria-label': 'Clear mini art of ' + t.name,
-      onclick: function () { delete t.miniArt; delete t.artMode; saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }));
+    if (t.kind === 'pc' && !t.fam) kids.push(sexSeg(t));
+    kids.push(miniPickFor(t));
     return kids;
   }
 
@@ -839,7 +866,8 @@
     if (!f || typeof f !== 'object' || typeof f.id !== 'string' || !f.id) return null;
     return { id: String(f.id).slice(0, 64), name: String(f.name || 'Familiar').slice(0, 60), hp: f.hp != null ? String(f.hp).slice(0, 12) : '',
       hpMax: f.hpMax != null ? String(f.hpMax).slice(0, 12) : '', ac: f.ac != null ? String(f.ac).slice(0, 12) : '',
-      portrait: typeof f.portrait === 'string' && /^data:image\//.test(f.portrait) ? f.portrait : '' };
+      portrait: typeof f.portrait === 'string' && /^data:image\//.test(f.portrait) ? f.portrait : '',
+      ftype: typeof f.ftype === 'string' ? f.ftype.slice(0, 40) : '', mini: typeof f.mini === 'string' && /^fam-[a-z-]{1,20}$/.test(f.mini) ? f.mini : '' };
   }
   function noteFamiliar(p, s) {
     if (!p) return;
@@ -880,6 +908,7 @@
     var on = !isDisconnected(p); if (!!t.online !== on || t.online === undefined) { t.online = on; changed = true; }
     if (t.name !== fm.name) { t.name = fm.name; changed = true; }
     if ((t.portrait || '') !== fm.portrait) { t.portrait = fm.portrait; changed = true; }
+    if (syncMiniFromSummary(t, fm, true)) changed = true;   // v46
     return changed;
   }
   function ownerPeerOfFam(fid) {
@@ -1453,6 +1482,9 @@
     }
     if (window.CSMap.validColor(t.pick)) o.pick = t.pick;
     if (t.size) o.size = window.CSMap.normSize(t.size);   // v44
+    miniFields(t, o);   // v46
+    if (t.sexSeen === 'm' || t.sexSeen === 'f') o.sexSeen = t.sexSeen;
+    if (typeof t.miniSeen === 'string' && /^[a-z-]{0,30}$/.test(t.miniSeen)) o.miniSeen = t.miniSeen;
     if (typeof t.miniArt === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(t.miniArt) && t.miniArt.length < 200000) o.miniArt = t.miniArt;
     if (t.artMode === 'portrait' || t.artMode === 'mini') o.artMode = t.artMode;
     if (t.monster === true) o.monster = true;

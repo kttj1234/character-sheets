@@ -742,6 +742,7 @@ function renderItem(sheet, it) {
     case 'coins': return coins(sheet);
     case 'slots': return slots(sheet, it.n);
     case 'portrait': return portraitControl(sheet);
+    case 'mini': return miniControl(sheet);
     case 'famspirit': return famSheetSpiritRow(sheet);
     case 'spellrows': return spellRows(sheet, it);
     case 'conditions': return conditionsBlock(sheet);
@@ -881,6 +882,11 @@ function viewSheet(id) {
   REG = {};
   var condBlk = { title: 'Conditions & concentration', open: false, items: [{ t: 'conditions', w: 'full' }] };
   var tabs = type.tabs.map(function (t) { return Object.assign({}, t, { blocks: t.blocks.slice() }); });
+  if (ST.minis) {   // v46: "Table mini" card right under the portrait (Settings > Mini-style tokens)
+    var t0 = tabs.filter(function (t) { return t.id === type.tabs[0].id; })[0];
+    var pi = t0.blocks.map(function (b) { return b.title; }).indexOf('Portrait');
+    t0.blocks.splice(pi + 1, 0, { title: 'Table mini', open: true, items: [{ t: 'mini', w: 'full' }] });
+  }
   var playOn = ST.play && sheet.type === 'character';
   if (playOn) tabs.unshift({ id: 'play', title: 'Play', blocks: [], play: true });
   else if (sheet.type === 'character') tabs.filter(function (t) { return t.id === 'combat'; })[0].blocks.splice(2, 0, condBlk);
@@ -1701,7 +1707,7 @@ function renderSettings() {
     'set-ghosts': function () { return sw('set-ghosts', 'ghosts', 'Keep ghost tokens', 'DM map: when a player disconnects or leaves, their token (and their familiar\u2019s) stays on the map as a faded ghost instead of being removed. It comes back to normal when the same character rejoins. Off: tokens are removed as before.'); },
     'set-clouds': function () { return sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'); },
     'set-birds': function () { return sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'); },
-    'set-minis': function () { return sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up like tabletop miniatures on round bases with shadows and colored base rings, using portraits or painted mini art. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73). Off: plain colored circle tokens.'); },
+    'set-minis': function () { return sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up as sculpted 3D tabletop minis on round stands in the token color, with shadows. Characters show their 2014 class mini (Male or Female, chosen on the sheet), monsters their 2014 Monster Manual mini. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73, Gargantuan 4\u00d74). Off: plain colored circle tokens.'); },
     'set-dm': function () { return sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'); },
   };
   function backBtn() {
@@ -1760,7 +1766,7 @@ function renderSettings() {
       el('h3', { class: 'setsub', id: 'settings-addons-head', text: 'Map add-ons' }),
     sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'),
     sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'),
-    sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up like tabletop miniatures on round bases with shadows and colored base rings, using portraits or painted mini art. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73). Off: plain colored circle tokens.'),
+    sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up as sculpted 3D tabletop minis on round stands in the token color, with shadows. Characters show their 2014 class mini (Male or Female, chosen on the sheet), monsters their 2014 Monster Manual mini. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73, Gargantuan 4\u00d74). Off: plain colored circle tokens.'),
     ];
     if (id === 'backup') return [backupBlock()];
     return [];
@@ -4410,12 +4416,88 @@ function tableSummary(s) {
   });
   out.conc = String(d.conc_spell || '').trim();
   if (typeof d.portrait === 'string' && /^data:image\//.test(d.portrait)) out.portrait = d.portrait;
+  miniSummary(s, out);   // v46: which 3D mini stands for this sheet on the DM map
   var fam = broughtFamiliar(s);
   if (fam) {
     var fs = tableSummaryRaw(fam);
-    out.familiar = { id: fam.id, name: fs.name, hp: fs.hp, hpMax: fs.hpMax, ac: fs.ac, portrait: fs.portrait || '' };
+    out.familiar = { id: fam.id, name: fs.name, hp: fs.hp, hpMax: fs.hpMax, ac: fs.ac, portrait: fs.portrait || '', ftype: fs.ftype || '', mini: fs.mini || '' };
   }
   return out;
+}
+/* =====================================================================
+   v46: the sheet's table mini. With Settings > Mini-style tokens on, the DM map shows each character as a
+   sculpted 3D mini of its 2014 class (Male or Female) and each familiar as its Find Familiar form.
+   Saved on the sheet (mini_sex, mini_class, mini_fam) and sent in the table summary. Locked sheets can't change it. */
+var MINI_CLASS_KEYS = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
+var MINI_FAM_FORMS = [['bat', 'Bat'], ['cat', 'Cat'], ['crab', 'Crab'], ['frog', 'Frog (toad)'], ['hawk', 'Hawk'], ['lizard', 'Lizard'], ['octopus', 'Octopus'], ['owl', 'Owl'],
+  ['quipper', 'Quipper (fish)'], ['rat', 'Rat'], ['raven', 'Raven'], ['sea-horse', 'Sea horse'], ['snake', 'Poisonous snake'], ['spider', 'Spider'], ['weasel', 'Weasel']];
+function miniCap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+function miniClassOf(txt) {
+  var s = String(txt || '').toLowerCase(), best = '', at = 1e9;
+  MINI_CLASS_KEYS.forEach(function (c) { var m = new RegExp('\\b' + c + '\\b').exec(s); if (m && m.index < at) { at = m.index; best = c; } });
+  return best;
+}
+function miniFamOf(txt) {
+  var s = String(txt || '').toLowerCase();
+  var alias = [['sea horse', 'sea-horse'], ['seahorse', 'sea-horse'], ['quipper', 'quipper'], ['fish', 'quipper'], ['toad', 'frog'], ['crow', 'raven'], ['snake', 'snake'], ['serpent', 'snake']];
+  for (var i = 0; i < alias.length; i++) if (s.indexOf(alias[i][0]) >= 0) return alias[i][1];
+  for (var j = 0; j < MINI_FAM_FORMS.length; j++) if (new RegExp('\\b' + MINI_FAM_FORMS[j][0] + 's?\\b').test(s)) return MINI_FAM_FORMS[j][0];
+  return '';
+}
+function miniOkClass(v) { return MINI_CLASS_KEYS.indexOf(v) >= 0 || v === 'adventurer'; }
+function miniOkFam(v) { return MINI_FAM_FORMS.some(function (f) { return 'fam-' + f[0] === v; }); }
+function miniSheetKey(sheet) {
+  var d = sheet.data || {};
+  if (sheet.type === 'familiar') return miniOkFam(d.mini_fam) ? d.mini_fam : 'fam-' + (miniFamOf(d.type) || miniFamOf(d.name) || 'owl');
+  return (miniOkClass(d.mini_class) ? d.mini_class : (miniClassOf(d.class_level) || 'adventurer')) + '-' + (d.mini_sex === 'f' ? 'f' : 'm');
+}
+function miniSummary(s, out) {
+  var d = s.data || {};
+  if (s.type === 'familiar') {
+    out.ftype = String(d.type || '').slice(0, 40);
+    if (miniOkFam(d.mini_fam)) out.mini = d.mini_fam;
+  } else {
+    out.cls = miniClassOf(d.class_level);
+    out.sex = d.mini_sex === 'f' ? 'f' : 'm';
+    if (miniOkClass(d.mini_class)) out.mini = d.mini_class;
+  }
+  return out;
+}
+function miniControl(sheet) {
+  var d = sheet.data, wrap = el('div', { class: 'minictl', id: 'mini-ctl' });
+  function render() {
+    var locked = isLocked(sheet), key = miniSheetKey(sheet);
+    var pv = el('div', { class: 'minipv', 'aria-hidden': 'true' }, [el('span', { class: 'minipvstand' }),
+      el('img', { class: 'minipvimg', id: 'mini-preview', src: 'minis/' + key + '.webp', alt: '', 'data-key': key, draggable: 'false' })]);
+    var kids = [];
+    if (sheet.type === 'familiar') {
+      var fk = miniFamOf(d.type) || miniFamOf(d.name);
+      var fsel = el('select', { id: 'mini-fam', class: 'minisel', 'aria-label': 'Familiar mini', disabled: locked },
+        [el('option', { value: '', text: 'Auto: ' + (fk ? MINI_FAM_FORMS.filter(function (f) { return f[0] === fk; })[0][1] : 'Owl') + ' (from Type)' })].concat(
+        MINI_FAM_FORMS.map(function (f) { return el('option', { value: 'fam-' + f[0], text: f[1] }); })));
+      fsel.value = miniOkFam(d.mini_fam) ? d.mini_fam : '';
+      fsel.addEventListener('change', function () { if (isLocked(sheet)) { render(); return; } if (fsel.value) d.mini_fam = fsel.value; else delete d.mini_fam; touch(sheet); render(); });
+      kids.push(el('label', { class: 'minifld' }, [el('span', { class: 'lbl', text: 'Mini' }), fsel]));
+    } else {
+      var sx = d.mini_sex === 'f' ? 'f' : 'm';
+      kids.push(el('div', { class: 'minifld' }, [el('span', { class: 'lbl', text: 'Mini figure' }),
+        el('div', { class: 'seg minisex', role: 'radiogroup', 'aria-label': 'Mini: male or female' }, [['m', 'Male'], ['f', 'Female']].map(function (o) {
+          return el('button', { type: 'button', class: 'segb' + (sx === o[0] ? ' on' : ''), id: 'mini-sex-' + o[0], role: 'radio', 'aria-checked': String(sx === o[0]), text: o[1], disabled: locked,
+            onclick: function () { if (isLocked(sheet) || sx === o[0]) return; d.mini_sex = o[0]; touch(sheet); render(); } });
+        }))]));
+      var ck = miniClassOf(d.class_level);
+      var csel = el('select', { id: 'mini-class', class: 'minisel', 'aria-label': 'Class mini', disabled: locked },
+        [el('option', { value: '', text: 'Auto: ' + (ck ? miniCap(ck) : 'Adventurer') + ' (from class)' })].concat(
+        MINI_CLASS_KEYS.concat(['adventurer']).map(function (c) { return el('option', { value: c, text: miniCap(c) }); })));
+      csel.value = miniOkClass(d.mini_class) ? d.mini_class : '';
+      csel.addEventListener('change', function () { if (isLocked(sheet)) { render(); return; } if (csel.value) d.mini_class = csel.value; else delete d.mini_class; touch(sheet); render(); });
+      kids.push(el('label', { class: 'minifld' }, [el('span', { class: 'lbl', text: 'Class mini' }), csel]));
+    }
+    kids.push(el('p', { class: 'phint', text: locked ? 'This sheet is locked. Unlock it to change its mini.' : 'How this ' + (sheet.type === 'familiar' ? 'familiar' : 'character') + ' stands on the DM\u2019s battle map when Mini-style tokens are on. The DM picks the stand color and size.' }));
+    wrap.replaceChildren(pv, el('div', { class: 'miniopts' }, kids));
+  }
+  render();
+  return wrap;
 }
 function tableSummaryRaw(s) {   // summary without the familiar part
   var keep = tableFamSent; tableFamSent = false;

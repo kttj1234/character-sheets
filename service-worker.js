@@ -2,6 +2,9 @@
 // Bump CACHE_VERSION whenever any app file changes so installed copies refresh.
 importScripts('version.js');
 const CACHE_VERSION = 'sheets-v' + APP_VERSION;
+// v46: the bundled 3D minis (minis/*.webp) are cached on first use in their own cache, kept across versions,
+// so installing an update stays fast and minis already seen work offline.
+const MINI_CACHE = 'sheets-minis-1';
 const FILES = [
   './',
   'index.html',
@@ -42,7 +45,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== 'sheets-ambience').map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== 'sheets-ambience' && k !== MINI_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -54,6 +57,17 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   // Ambient sound files are cached separately (sheets-ambience) only after they are played.
   if (url.pathname.indexOf('/assets/sound/') !== -1) return;
+  if (url.pathname.indexOf('/minis/') !== -1 && /\.webp$/.test(url.pathname)) {
+    e.respondWith(
+      caches.open(MINI_CACHE).then((cache) =>
+        cache.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
+          if (res && res.ok) cache.put(req, res.clone());
+          return res;
+        }))
+      )
+    );
+    return;
+  }
   // Cache first (fast + offline); refresh the cache in the background.
   e.respondWith(
     caches.open(CACHE_VERSION).then((cache) =>

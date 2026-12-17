@@ -70,14 +70,6 @@
     var n = parseInt(c.slice(1), 16);
     return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
   }
-  function miniImage(t, redraw) {
-    var src = '';
-    var por = t.portrait && /^data:image\//.test(t.portrait);
-    if (t.miniArt && /^data:image\//.test(t.miniArt) && t.artMode !== 'portrait' && !(por && t.artMode !== 'mini')) src = t.miniArt;   // players with a portrait keep it unless mini art is chosen
-    else if (t.portrait && /^data:image\//.test(t.portrait)) src = t.portrait;
-    else if (t.miniArt && /^data:image\//.test(t.miniArt)) src = t.miniArt;
-    return src ? getImg(src, redraw) : null;
-  }
   function silhouette(ctx, x, top, w, h, fill) {
     // upright miniature silhouette: head, shoulders, arms, torso, legs
     ctx.save(); ctx.fillStyle = fill; ctx.strokeStyle = fill; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -102,70 +94,169 @@
     ctx.closePath(); ctx.fill();
     ctx.restore();
   }
-  function drawMini(ctx, t, view, W, H, cols, tsize) {
-    var cell = W / cols, n = footprint(t.size);
+  /* v46: bundled sculpted 3D minis. minis/<key>.webp are transparent cut-outs (no base, no frame) that stand
+     on a colored round stand drawn here in the token's color. Characters: one mini per 2014 PHB class, male and
+     female; monsters: one per 2014 Monster Manual name in the Add monster list (generic "monster" otherwise);
+     familiars: the 2014 Find Familiar forms. META: key -> [width, height, feet x as a fraction of the width]. */
+  var MINI_CLASSES = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
+  var MINI_FAMILIARS = [['bat', 'Bat'], ['cat', 'Cat'], ['crab', 'Crab'], ['frog', 'Frog (toad)'], ['hawk', 'Hawk'], ['lizard', 'Lizard'], ['octopus', 'Octopus'], ['owl', 'Owl'],
+    ['quipper', 'Quipper (fish)'], ['rat', 'Rat'], ['raven', 'Raven'], ['sea-horse', 'Sea horse'], ['snake', 'Poisonous snake'], ['spider', 'Spider'], ['weasel', 'Weasel']];
+  var MINI_META = {'adult-red-dragon': [448, 361, 0.448], 'adult-white-dragon': [448, 393, 0.425], 'adventurer-f': [262, 448, 0.403], 'adventurer-m': [303, 448, 0.416], 'ancient-red-dragon': [448, 409, 0.506], 'ancient-white-dragon': [448, 431, 0.503], 'bandit': [230, 448, 0.543], 'barbarian-f': [331, 448, 0.503], 'barbarian-m': [336, 448, 0.484], 'bard-f': [218, 448, 0.429], 'bard-m': [258, 448, 0.32], 'brown-bear': [357, 448, 0.612], 'bugbear': [322, 448, 0.567], 'cleric-f': [309, 448, 0.532], 'cleric-m': [374, 448, 0.509], 'cultist': [254, 448, 0.537], 'dire-wolf': [425, 448, 0.462], 'druid-f': [256, 448, 0.518], 'druid-m': [287, 448, 0.538], 'fam-bat': [448, 320, 0.493], 'fam-cat': [324, 448, 0.563], 'fam-crab': [446, 448, 0.54], 'fam-frog': [322, 448, 0.536], 'fam-hawk': [414, 448, 0.581], 'fam-lizard': [422, 448, 0.351], 'fam-octopus': [432, 448, 0.469], 'fam-owl': [335, 448, 0.536], 'fam-quipper': [448, 396, 0.48], 'fam-rat': [367, 448, 0.678], 'fam-raven': [380, 448, 0.357], 'fam-sea-horse': [214, 448, 0.479], 'fam-snake': [428, 448, 0.516], 'fam-spider': [448, 385, 0.619], 'fam-weasel': [342, 448, 0.576], 'fighter-f': [306, 448, 0.5], 'fighter-m': [397, 448, 0.531], 'fire-giant': [275, 448, 0.485], 'frost-giant': [365, 448, 0.51], 'ghoul': [376, 448, 0.557], 'giant-rat': [448, 323, 0.431], 'gnoll': [309, 448, 0.552], 'goblin': [419, 448, 0.504], 'griffon': [448, 399, 0.421], 'guard': [225, 448, 0.442], 'hill-giant': [311, 448, 0.51], 'hobgoblin': [325, 448, 0.385], 'kobold': [293, 448, 0.422], 'kraken': [361, 448, 0.413], 'lizardfolk': [387, 448, 0.53], 'mammoth': [448, 417, 0.653], 'minotaur': [318, 448, 0.612], 'monk-f': [364, 448, 0.467], 'monk-m': [238, 448, 0.426], 'monster': [263, 448, 0.494], 'ogre': [322, 448, 0.533], 'orc': [337, 448, 0.547], 'owlbear': [342, 448, 0.589], 'paladin-f': [284, 448, 0.562], 'paladin-m': [270, 448, 0.526], 'polar-bear': [342, 448, 0.614], 'ranger-f': [237, 448, 0.371], 'ranger-m': [247, 448, 0.433], 'remorhaz': [448, 428, 0.55], 'rogue-f': [290, 448, 0.434], 'rogue-m': [330, 448, 0.476], 'skeleton': [322, 448, 0.404], 'sorcerer-f': [259, 448, 0.535], 'sorcerer-m': [310, 448, 0.532], 'sprite': [324, 448, 0.34], 'troll': [241, 448, 0.436], 'warlock-f': [249, 448, 0.514], 'warlock-m': [263, 448, 0.513], 'wizard-f': [269, 448, 0.554], 'wizard-m': [278, 448, 0.549], 'wolf': [448, 409, 0.477], 'worg': [448, 442, 0.454], 'wyvern': [448, 401, 0.567], 'yeti': [355, 448, 0.517], 'young-white-dragon': [448, 363, 0.425], 'zombie': [259, 448, 0.537]};
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function classKey(s) {   // first 2014 class named in "Class & level" (e.g. "Wizard 5 (Evocation)"), or ''
+    s = String(s || '').toLowerCase(); var best = '', at = 1e9;
+    MINI_CLASSES.forEach(function (c) { var m = new RegExp('\\b' + c + '\\b').exec(s); if (m && m.index < at) { at = m.index; best = c; } });
+    return best;
+  }
+  function isMonsterKey(k) { return !!MINI_META[k] && !/-(m|f)$/.test(k) && k.indexOf('fam-') !== 0; }
+  function monsterKey(name) {
+    var n = String(name || '').toLowerCase().replace(/\s+\d+$/, '').trim().replace(/[^a-z ]/g, '').replace(/\s+/g, '-');
+    if (isMonsterKey(n) && n !== 'monster') return n;
+    var best = '', bl = 0;   // e.g. "Goblin Boss" -> goblin, "Big Red Dragon" -> no exact match -> longest name found inside
+    Object.keys(MINI_META).forEach(function (k) {
+      if (!isMonsterKey(k) || k === 'monster') return;
+      if (new RegExp('(^|-)' + k + '($|-)').test(n) && k.length > bl) { best = k; bl = k.length; }
+    });
+    return best;
+  }
+  function famKey(s) {
+    s = String(s || '').toLowerCase();
+    var alias = [['sea horse', 'sea-horse'], ['seahorse', 'sea-horse'], ['quipper', 'quipper'], ['fish', 'quipper'], ['toad', 'frog'], ['crow', 'raven'], ['snake', 'snake'], ['serpent', 'snake']];
+    for (var i = 0; i < alias.length; i++) if (s.indexOf(alias[i][0]) >= 0) return alias[i][1];
+    for (var j = 0; j < MINI_FAMILIARS.length; j++) if (new RegExp('\\b' + MINI_FAMILIARS[j][0] + 's?\\b').test(s)) return MINI_FAMILIARS[j][0];
+    return '';
+  }
+  function miniKey(t) {
+    if (!t) return 'monster';
+    if (t.kind === 'monster') return (typeof t.mini === 'string' && MINI_META[t.mini] ? t.mini : monsterKey(t.name)) || 'monster';
+    if (t.fam) return typeof t.mini === 'string' && /^fam-/.test(t.mini) && MINI_META[t.mini] ? t.mini : 'fam-' + (famKey(t.ftype) || famKey(t.name) || 'owl');
+    var c = typeof t.mini === 'string' && (MINI_CLASSES.indexOf(t.mini) >= 0 || t.mini === 'adventurer') ? t.mini : (classKey(t.cls) || 'adventurer');
+    return c + '-' + (t.sex === 'f' ? 'f' : 'm');
+  }
+  function miniFallback(key) { return /^fam-/.test(key) ? 'fam-owl' : /-f$/.test(key) ? 'adventurer-f' : /-m$/.test(key) ? 'adventurer-m' : 'monster'; }
+  function miniSrc(key) { return 'minis/' + key + '.webp'; }
+  var miniImgs = {};
+  function miniImg(key, redraw) {
+    var e = miniImgs[key];
+    if (!e) {
+      e = miniImgs[key] = { img: new Image(), ok: false, bad: false, cbs: [] };
+      var done = function () { var c = e.cbs; e.cbs = []; c.forEach(function (f) { try { f(); } catch (x) { /* ignore */ } }); };
+      e.img.onload = function () { e.ok = e.img.naturalWidth > 0; e.bad = !e.ok; done(); };
+      e.img.onerror = function () { e.bad = true; done(); };
+      e.img.decoding = 'async';
+      e.img.src = miniSrc(key);
+    }
+    if (!e.ok && !e.bad && redraw && e.cbs.indexOf(redraw) < 0) e.cbs.push(redraw);
+    return e;
+  }
+  function miniFor(t, redraw) {   // {key, img} once loaded (falls back to a generic mini), else null
+    var key = miniKey(t), e = miniImg(key, redraw);
+    if (e.ok) return { key: key, e: e };
+    if (e.bad) { var fb = miniFallback(key), f = miniImg(fb, redraw); if (f.ok) return { key: fb, e: f }; }
+    return null;
+  }
+  function shadowMask(e) {   // tiny dark silhouette of the figure; drawn enlarged it reads as a soft cast shadow
+    if (e.sh) return e.sh;
+    var w = 36, h = Math.max(4, Math.round(w * e.img.naturalHeight / e.img.naturalWidth));
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var x = c.getContext('2d'); x.drawImage(e.img, 0, 0, w, h); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#1e140a'; x.fillRect(0, 0, w, h);
+    e.sh = c; return c;
+  }
+  function rgbOf(c) { if (!validColor(c)) c = '#b3261e'; var n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+  function shade(c, f) { var r = rgbOf(c); return 'rgb(' + r.map(function (v) { return Math.max(0, Math.min(255, Math.round(v * f))); }).join(',') + ')'; }
+  function tint(c, t) { var r = rgbOf(c); return 'rgb(' + r.map(function (v) { return Math.round(v + (255 - v) * t); }).join(',') + ')'; }
+  function sizeOf(t) { return t.size ? normSize(t.size) : (t.fam ? 'Tiny' : 'Medium'); }
+  function figCells(t) {   // figure height in grid squares
+    var s = sizeOf(t), n = FOOT[s];
+    if (n > 1) return 1 + n;
+    return 1.9 * (s === 'Tiny' ? 0.58 : s === 'Small' ? 0.78 : 1);
+  }
+  function standColor(t) { var pick = validColor(t.pick) ? t.pick : ''; return pick || (t.kind === 'monster' ? (validColor(t.color) ? t.color : '#b3261e') : '#2f6b2f'); }
+  function drawStand(ctx, x, y, rx, ry, wall, col, cell) {
+    // soft contact shadow where the stand meets the map
+    ctx.save(); ctx.translate(x + cell * 0.03, y + wall + ry * 0.12); ctx.scale(1, (ry * 1.05) / (rx * 1.08));
+    var sg = ctx.createRadialGradient(0, 0, 0, 0, 0, rx * 1.12);
+    sg.addColorStop(0, 'rgba(24,15,6,.55)'); sg.addColorStop(0.72, 'rgba(24,15,6,.38)'); sg.addColorStop(1, 'rgba(24,15,6,0)');
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(0, 0, rx * 1.12, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    // side wall of the round stand (a short colored cylinder), lit from the upper left
+    function sidePath() { ctx.beginPath(); ctx.moveTo(x - rx, y); ctx.lineTo(x - rx, y + wall); ctx.ellipse(x, y + wall, rx, ry, 0, Math.PI, 0, true); ctx.lineTo(x + rx, y); ctx.closePath(); }
+    var g = ctx.createLinearGradient(x - rx, 0, x + rx, 0);
+    g.addColorStop(0, shade(col, 0.55)); g.addColorStop(0.28, tint(col, 0.1)); g.addColorStop(0.62, shade(col, 0.66)); g.addColorStop(1, shade(col, 0.34));
+    sidePath(); ctx.fillStyle = g; ctx.fill();
+    var vg = ctx.createLinearGradient(0, y, 0, y + wall + ry);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.3)');
+    sidePath(); ctx.fillStyle = vg; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, y + wall, rx, ry, 0, 0.09, Math.PI - 0.09); ctx.lineWidth = Math.max(1, rx * 0.02); ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.stroke();
+    // top face: dark outer rim, lighter bevel, then the token color (back a little darker than the front)
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = shade(col, 0.45); ctx.fill();
+    var b1 = rx * 0.045, b2 = rx * 0.13;
+    ctx.beginPath(); ctx.ellipse(x, y, rx - b1, ry - b1 * 0.55, 0, 0, Math.PI * 2); ctx.fillStyle = tint(col, 0.18); ctx.fill();
+    var tg = ctx.createLinearGradient(0, y - ry, 0, y + ry);
+    tg.addColorStop(0, shade(col, 0.84)); tg.addColorStop(1, tint(col, 0.1));
+    ctx.beginPath(); ctx.ellipse(x, y, rx - b2, ry - b2 * 0.55, 0, 0, Math.PI * 2); ctx.fillStyle = tg; ctx.fill();
+    // glossy highlights on the bevel
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.ellipse(x, y, rx - b1 * 1.6, ry - b1 * 0.9, 0, 190 * Math.PI / 180, 290 * Math.PI / 180); ctx.lineWidth = Math.max(1.2, rx * 0.035); ctx.strokeStyle = 'rgba(255,255,255,.62)'; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(x, y, rx - b1 * 1.6, ry - b1 * 0.9, 0, 15 * Math.PI / 180, 70 * Math.PI / 180); ctx.lineWidth = Math.max(1, rx * 0.025); ctx.strokeStyle = 'rgba(255,255,255,.24)'; ctx.stroke();
+  }
+  function pill(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+    else { ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  }
+  function drawMini(ctx, t, view, W, H, cols, tsize, drawn) {
+    var cell = W / cols, n = footprint(sizeOf(t));
     var x = t.x * W, y = t.y * H;
-    var pick = validColor(t.pick) ? t.pick : '';
-    var col = pick || (t.kind === 'monster' ? (t.color || '#b3261e') : '#2f6b2f');
-    var rx = cell * n * 0.44, ry = rx * 0.5;          // base top ellipse
-    var ring = Math.max(2.5, cell * 0.075 * Math.min(n, 2.2));
-    var wall = Math.max(2, ry * 0.5);                  // base thickness
+    var col = standColor(t);
+    var rx = cell * n * 0.45, ry = rx * 0.55, wall = Math.max(3, rx * 0.3);
+    var dim = view.dm && (t.hidden || isFogged(view.fog, t.x, t.y));
     ctx.save();
-    if (view.dm && (t.hidden || isFogged(view.fog, t.x, t.y))) ctx.globalAlpha = 0.45;
+    if (dim) ctx.globalAlpha = 0.45;
     if (t.ghost) ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.4);
-    // soft drop shadow on the map, offset down-right
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = Math.max(3, cell * 0.18);
-    ctx.fillStyle = 'rgba(0,0,0,.38)';
-    ctx.beginPath(); ctx.ellipse(x + cell * 0.08, y + wall + ry * 0.25, rx * 1.08, ry * 1.05, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-    // 3D-ish base: side wall (darker), then the top face with a colored ring
-    ctx.fillStyle = '#2c241c';
-    ctx.beginPath(); ctx.moveTo(x - rx, y); ctx.lineTo(x - rx, y + wall); ctx.ellipse(x, y + wall, rx, ry, 0, Math.PI, 0, true); ctx.lineTo(x + rx, y); ctx.closePath(); ctx.fill();
-    ctx.save(); ctx.clip();
-    ctx.globalAlpha *= 0.55; ctx.fillStyle = col; ctx.fillRect(x - rx, y, rx * 2, wall + ry + 1); ctx.restore();
-    // top face
-    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.closePath();
-    ctx.fillStyle = '#3a3026'; ctx.fill();
-    ctx.lineWidth = ring; ctx.strokeStyle = col; ctx.stroke();
-    // inner colored disc (soft) with the initials, so the token color reads at a glance
-    ctx.beginPath(); ctx.ellipse(x, y, Math.max(1, rx - ring * 1.05), Math.max(1, ry - ring * 0.6), 0, 0, Math.PI * 2); ctx.closePath();
-    ctx.fillStyle = rgba(col, 0.85); ctx.fill();
-    if (t.mine) { ctx.beginPath(); ctx.ellipse(x, y, rx + ring * 0.8, ry + ring * 0.8, 0, 0, Math.PI * 2); ctx.lineWidth = Math.max(2, ring * 0.7); ctx.strokeStyle = '#ffd24a'; ctx.stroke(); }
+    var mi = miniFor(t, view.redraw);
+    var fh = cell * figCells(t), fbot = y + ry * 0.1;
+    var iw = 0, ih = 0, ax = 0.5;
+    if (mi) {
+      var m = MINI_META[mi.key], nw = mi.e.img.naturalWidth, nh = mi.e.img.naturalHeight;
+      ax = m ? m[2] : 0.5;
+      var sc = Math.min(fh / nh, cell * n * (n === 1 ? 1.55 : 1.4) / nw);
+      iw = nw * sc; ih = nh * sc;
+      // cast shadow of the figure on the map, leaning back to the right (light from the front left)
+      var sh = shadowMask(mi.e), shh = ih * 0.36;
+      ctx.save(); ctx.globalAlpha *= 0.34; ctx.imageSmoothingEnabled = true;
+      ctx.setTransform(ctx.getTransform().multiply(new DOMMatrix([1, 0, -0.62, 1, x + cell * 0.05, y + wall + ry * 0.55])));
+      ctx.drawImage(sh, -ax * iw, -shh, iw, shh);
+      ctx.restore();
+    }
+    drawStand(ctx, x, y, rx, ry, wall, col, cell);
+    if (t.mine) { ctx.beginPath(); ctx.ellipse(x, y + wall * 0.5, rx + cell * 0.06, ry + cell * 0.05 + wall * 0.5, 0, 0, Math.PI * 2); ctx.lineWidth = Math.max(2, cell * 0.06); ctx.strokeStyle = '#ffd24a'; ctx.stroke(); }
+    if (mi) {
+      // little contact shadow under the feet, then the figure standing on the stand
+      ctx.save(); ctx.translate(x + cell * 0.01, fbot); ctx.scale(1, 0.28);
+      var fr = Math.min(rx * 0.8, Math.max(cell * 0.18, iw * 0.32)), cg = ctx.createRadialGradient(0, 0, 0, 0, 0, fr);
+      cg.addColorStop(0, 'rgba(8,5,2,.5)'); cg.addColorStop(1, 'rgba(8,5,2,0)');
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(0, 0, fr, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      ctx.imageSmoothingEnabled = true; if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(mi.e.img, x - ax * iw, fbot - ih, iw, ih);
+    } else {
+      // still loading: a plain silhouette in the token color (no frame)
+      silhouette(ctx, x, fbot - fh * 0.8, fh * 0.5, fh * 0.8, shade(col, 0.8));
+    }
     if (view.dm && t.hidden) { ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(2, cell * 0.06); ctx.beginPath(); ctx.moveTo(x - rx * .6, y + ry * .6); ctx.lineTo(x + rx * .6, y - ry * .6); ctx.stroke(); }
     ctx.restore();
-    // standee figure, standing up from the middle of the base
-    var fh = cell * (1.05 + 0.5 * (n - 1)), fw = fh * 0.72;
-    var fbot = y + ry * 0.1, ftop = fbot - fh;
-    var img = miniImage(t, view.redraw);
-    ctx.save();
-    if (img) {
-      // painted mini art / portrait as an upright standee cut-out with a thin light edge
-      var sc = Math.min(fw * 1.25 / img.width, fh / img.height), iw = img.width * sc, ih = img.height * sc;
-      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = Math.max(2, cell * 0.08); ctx.shadowOffsetX = cell * 0.03; ctx.shadowOffsetY = cell * 0.03;
-      ctx.fillStyle = '#f6ecd4'; ctx.fillRect(x - iw / 2 - 1.5, fbot - ih - 1.5, iw + 3, ih + 3);
-      ctx.restore();
-      ctx.drawImage(img, x - iw / 2, fbot - ih, iw, ih);
-    } else {
-      // fallback: cut-out silhouette in the token color with a light edge (loading, offline or no art yet)
-      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = Math.max(2, cell * 0.08); ctx.shadowOffsetX = cell * 0.03; ctx.shadowOffsetY = cell * 0.03;
-      silhouette(ctx, x, ftop, fw, fh, '#f6ecd4');
-      ctx.restore();
-      silhouette(ctx, x, ftop + fh * 0.03, fw * 0.9, fh * 0.97, col);
-      ctx.fillStyle = inkFor(col); ctx.font = 'bold ' + Math.round(fw * 0.3) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(t.name || '?').slice(0, 2), x, ftop + fh * 0.46);
-    }
-    ctx.restore();
-    ctx.restore();
+    if (drawn) drawn.push({ id: t.id, key: mi ? mi.key : miniKey(t), loaded: !!mi, size: sizeOf(t), n: n, color: col, x: Math.round(x), y: Math.round(y),
+      rx: Math.round(rx), ry: Math.round(ry), wall: Math.round(wall), figW: Math.round(iw), figH: Math.round(ih), fx: Math.round(x - ax * iw), fy: Math.round(fbot - ih), cell: Math.round(cell * 10) / 10 });
     var label = String(t.name || '');
     if (label) {
       ctx.save();
-      if (view.dm && (t.hidden || isFogged(view.fog, t.x, t.y))) ctx.globalAlpha = 0.6;
+      if (dim) ctx.globalAlpha = 0.6;
       if (t.ghost) ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.55);
-      ctx.font = '600 ' + Math.max(10, Math.round(tsize * 0.3)) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-      var tw = ctx.measureText(label).width, ly = y + ry + wall + 3;
-      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - tw / 2 - 3, ly, tw + 6, Math.max(12, tsize * 0.36));
-      ctx.fillStyle = '#fff'; ctx.fillText(label, x, ly + 1);
+      var fs = Math.max(10, Math.round(tsize * 0.28));
+      ctx.font = '700 ' + fs + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var tw = ctx.measureText(label).width, ph = Math.round(fs * 1.45), pad = fs * 0.42, ly = y + ry + wall + Math.max(2, cell * 0.05);
+      pill(ctx, x - tw / 2 - pad, ly, tw + pad * 2, ph, ph * 0.3); ctx.fillStyle = 'rgba(14,10,6,.72)'; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fillText(label, x, ly + ph / 2 + 0.5);
       ctx.restore();
     }
   }
@@ -192,10 +283,11 @@
     canvas.setAttribute('data-minis', view.minis ? '1' : '0');
     var tokList = (view.tokens || []).slice();
     if (view.minis) tokList.sort(function (a, b) { return a.y - b.y; });   // v44: nearer standees drawn on top
+    var drawn = view.minis ? [] : null;   // v46: which mini each token shows (for checks and tests)
     tokList.forEach(function (t) {
       var covered = isFogged(fog, t.x, t.y);
       if (!view.dm && (t.hidden || covered)) return;
-      if (view.minis) { drawMini(ctx, t, view, W, H, cols, tsize); return; }   // v44
+      if (view.minis) { drawMini(ctx, t, view, W, H, cols, tsize, drawn); return; }   // v44 / v46
       var x = t.x * W, y = t.y * H, r = tsize / 2;
       ctx.save();
       if (view.dm && (t.hidden || covered)) ctx.globalAlpha = 0.45;
@@ -228,6 +320,7 @@
         ctx.restore();
       }
     });
+    if (drawn) canvas.setAttribute('data-minis-drawn', JSON.stringify(drawn)); else canvas.removeAttribute('data-minis-drawn');
     if (fog && fog.cells) {
       var fw = W / fog.cols, fh = H / fog.rows;
       ctx.save();
@@ -268,10 +361,10 @@
       var dy = (t.y - y) / (aspect || 1), d = Math.hypot(t.x - x, dy);
       var rr = rad;
       if (minis) {   // v44: grab a standee on its base (sized by footprint) or on the figure above it
-        var n = footprint(t.size), cell = 1 / Math.max(2, cols || 20);
+        var n = footprint(sizeOf(t)), cell = 1 / Math.max(2, cols || 20);
         rr = Math.max(rad, 0.5 * n * cell);
         if (Math.abs(dy) > rr * 0.55) d = 1e9;
-        if (dy > 0 && Math.abs(t.x - x) <= 0.42 * n * cell && dy <= n * cell * 1.25) d = Math.min(d, rr * 0.5);
+        if (dy > 0 && Math.abs(t.x - x) <= 0.42 * n * cell && dy <= cell * Math.max(n * 1.25, figCells(t))) d = Math.min(d, rr * 0.5);   // v46: the taller 3D figure
       }
       if (d < rr && d < bd) { best = t; bd = d; }
     });
@@ -343,5 +436,7 @@
   window.CSMap = { FOG_COLS: FOG_COLS, COLORS: COLORS, validColor: validColor, inkFor: inkFor, fogRows: fogRows, newFog: newFog, isFogged: isFogged, fogBrush: fogBrush, fogRect: fogRect,
     fogFill: fogFill, fogCount: fogCount, draw: draw, fitCanvas: fitCanvas, pos: pos, tokenAt: tokenAt, compressMap: compressMap,
     save: storeSave, load: storeLoad, sendImage: sendImage, ImageRx: ImageRx, getImg: getImg,
-    SIZES: SIZES, normSize: normSize, footprint: footprint };
+    SIZES: SIZES, normSize: normSize, footprint: footprint,
+    MINI_CLASSES: MINI_CLASSES, MINI_FAMILIARS: MINI_FAMILIARS, MINI_META: MINI_META, classKey: classKey, monsterKey: monsterKey, famKey: famKey,
+    miniKey: miniKey, miniSrc: miniSrc, capName: cap };
 })();
