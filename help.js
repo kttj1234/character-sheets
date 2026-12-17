@@ -114,6 +114,7 @@
         ['Sounds', 'Off', 'Dice sounds on rolls, with a flourish for a natural 20 and a low sound for a natural 1; also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.'],
         ['Familiar link', 'On', 'Link a familiar sheet to its character: a Familiar row on the character, a “Familiar of” line on the familiar, and a tag on the home screen.'],
         ['Lock mode', 'On', 'A padlock button on each sheet. A locked sheet keeps its stats read-only; Play, dice, conditions, share and print still work.'],
+        ['Notes button', 'Off', 'A floating \uD83D\uDCDD Notes button on character and familiar screens (and the table map), next to Ambient noise. It opens the same notes as the card\u2019s Notes button on the home screen in a pop-up; closing it returns you to where you were.'],
         ['Haptics', 'On', 'A buzz on rolls, stronger for a natural 20 or 1.'],
         ['Table connect', 'Off', 'Adds “Join table” to each character: join the DM’s session with a code or QR. Only a short summary is shared (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'],
         ['Table map', 'Off', 'Shows a “Map” button on a character that has joined the table. On the DM page it adds a Map tab.'],
@@ -140,6 +141,7 @@
   ]);
 
   sec('notes', 'Notes', [
+    p([b('Floating Notes button.'), ' Turn on Settings \u2699\uFE0E \u203A Notes button to show a floating \uD83D\uDCDD button on every character and familiar screen (all sheet tabs, Play, Spells and the table map), next to the Ambient noise button. It opens the same notes as that card\u2019s Notes button on the home screen, in a pop-up over the current screen. Done (or tapping outside) closes it and leaves you exactly where you were. Notes can still be edited when the sheet is locked.']),
     p('Each card on the home screen has a Notes button (📝). It opens that character’s or familiar’s notes, which save on this device. A dot on the button shows that the sheet has notes. Notes are never sent to the DM when you join a table.')
   ]);
 
@@ -237,6 +239,7 @@
 
   /* ---------- what's new ---------- */
   var WHATSNEW = [
+    [39, 'Notes button switch in Settings (off by default): a floating \uD83D\uDCDD Notes button next to Ambient noise on character and familiar screens and the map, opening the same notes as the home-screen card in a pop-up.'],
     [38, 'Printable spell book PDF: when a sheet has spells, the PDF button asks for the character sheet or a spell book of just the cantrips and spells on that sheet, with details for each.'],
     [37, 'Quick Map button on the Play tab while in a table session, and Back to Play on the map; the floating dice button also shows on the player map.'],
     [36, 'Help page: a “?” button in the header opens searchable help with an index, glossary and this list.'],

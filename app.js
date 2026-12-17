@@ -928,7 +928,7 @@ function viewSheet(id) {
       ? 'Makes a PDF of this sheet on the official 2014 character sheet. Print it, save it, or share it.'
       : 'Makes a PDF of this familiar sheet. Print it, save it, or share it.' })
   ]));
-  app.replaceChildren(bar, tabsEl, body, ST.dice ? fab() : '', ambDock() || '');
+  app.replaceChildren(bar, tabsEl, body, ST.dice ? fab() : '', ambDock() || '', notesFab(sheet) || '');
   if (isLocked(sheet)) {
     body.classList.add('sheetlocked');
     panels.forEach(function (p) { if (p !== playPanel && p !== notesPanel) applySheetLock(p); });
@@ -1133,7 +1133,7 @@ function getSettings() {
 var SCENE_IDS = ['tavern', 'forest', 'dungeon', 'storm', 'campfire', 'ocean', 'market', 'battle'];
 function normSettings(s) {
   s = s || {};
-  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
+  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, notesBtn: s.notesBtn === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true };   // v34: Keep ghost tokens, off by default
 }
@@ -1688,6 +1688,7 @@ function openSettings() {
     sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
     sw('set-famlink', 'famlink', 'Familiar link', 'Link a familiar sheet to its character: a Familiar row on the character, a "Familiar of" line on the familiar, and a tag on the home screen. The sheets stay separate.'),
     sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'),
+    sw('set-notesbtn', 'notesBtn', 'Notes button', 'A floating 📝 Notes button on character and familiar screens, next to the Ambient noise button. It opens the same notes as the Notes button on the home-screen card, in a pop-up over the current screen; closing it returns you to where you were.'),
     sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }),
     sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'),
     sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'),
@@ -3215,6 +3216,35 @@ window.addEventListener('focus', ambResumeIfNeeded);
 /* ---------- UI ---------- */
 var ambBtnEl = null;
 function ambIcon() { return AMB.loading ? '\u2026' : AMB.playing ? '\uD83C\uDFB5' : '\uD83C\uDFB6'; }
+/* v39: floating Notes button (Settings > Notes button, off by default). Opens the same per-character notes as the home-card Notes button. */
+function notesFab(sheet, onMap) {
+  if (!ST.notesBtn || !sheet) return null;
+  var cls = 'ambbtn notesfab' + (ST.amb && !onMap ? ' nextamb' : '') + (onMap ? ' mapnotes' : '');
+  return el('button', { type: 'button', class: cls, id: onMap ? 'map-notes-fab' : 'notes-fab', 'aria-label': 'Notes for ' + sheetName(sheet), title: 'Notes',
+    text: '\uD83D\uDCDD', onclick: function () { openNotesPopup(sheet.id); } });
+}
+var notesPopEl = null;
+function closeNotesPopup() { if (notesPopEl) { notesPopEl.remove(); notesPopEl = null; } }
+function openNotesPopup(id) {
+  closeNotesPopup();
+  var cur = loadOne(id); if (!cur) return;
+  if (migrateNotes(cur)) save(cur);
+  var ta = el('textarea', { id: 'notes-pop-text', 'aria-label': 'Notes for ' + sheetName(cur), placeholder: 'Notes for ' + sheetName(cur) + '\u2026' });
+  ta.value = charNotes(cur);
+  var st = el('span', { class: 'nedst', id: 'notes-pop-status', text: 'Saved automatically' });
+  var timer = null;
+  function persist() { clearTimeout(timer); timer = null; st.textContent = saveCharNotes(cur.id, ta.value) ? 'Saved \u2713' : 'NOT SAVED \u2013 storage full?'; }
+  ta.addEventListener('input', function () { st.textContent = 'Saving\u2026'; clearTimeout(timer); timer = setTimeout(persist, 300); });
+  var done = el('button', { type: 'button', class: 'btn', id: 'notes-pop-done', text: 'Done', onclick: function () { persist(); closeNotesPopup(); } });
+  var pop = el('div', { class: 'modal notespop', id: 'notes-popup', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Notes: ' + sheetName(cur),
+    onclick: function (e) { if (e.target === pop) { persist(); closeNotesPopup(); } } }, [
+    el('div', { class: 'mbox' }, [
+      el('div', { class: 'nedbar' }, [el('div', { class: 'nedtitle' }, [el('h2', { text: 'Notes' }), el('small', { text: sheetName(cur) })]), done]),
+      ta, el('div', { class: 'nedfoot' }, [st])])]);
+  notesPopEl = pop;
+  document.body.append(pop);
+  setTimeout(function () { try { ta.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
+}
 function ambDock() {
   if (!ST.amb) return null;
   ambBtnEl = el('button', { class: 'ambbtn', id: 'amb-btn', 'aria-label': 'Soundscapes', title: 'Soundscapes', onclick: ambPanel });
@@ -4658,6 +4688,8 @@ function pmShow() {
     document.body.append(o); document.body.classList.add('pmapopen');
     // v37: the floating dice button, same as on sheets, only when the Dice roller switch is on
     if (ST.dice) o.append(el('button', { type: 'button', class: 'fab mapfab', id: 'pm-dice-fab', 'aria-label': 'Dice tray', text: '\uD83C\uDFB2', onclick: diceTray }));
+    // v39: the floating Notes button on the player map too
+    var nfb = notesFab(loadOne(tableSheetId), true); if (nfb) o.append(nfb);
     if (tableConn && tableStatus === 'connected') tableConn.send({ type: 'mapneed' });
     pmDraw();
   }, function () { toast('Could not load the map. Connect to the internet once.'); });

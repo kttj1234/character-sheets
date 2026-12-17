@@ -663,3 +663,13 @@ mark.helphit{background:#ffe066;color:#1d1812;border-radius:3px;padding:0 1px}
 .pmbackplay{margin-right:6px;white-space:nowrap}
 .playmaprow[hidden]{display:none}
 .mapfab{z-index:70}
+
+/* v39: floating Notes button (Settings > Notes button) and its pop-up */
+.notesfab.nextamb{left:calc(70px + env(safe-area-inset-left))}
+.notesfab.mapnotes{z-index:70}
+.notesfab.hasnotes{border-color:var(--accent);color:var(--accent);opacity:1}
+.modal.notespop{z-index:130;align-items:center}
+.notespop .mbox{padding:0;gap:0;max-width:520px;height:min(72vh,620px);overflow:hidden}
+.notespop .nedbar{padding:10px 14px}
+.notespop .nedtitle h2{font-size:20px;margin:0}
+#notes-pop-text{flex:1;width:100%;border:0;outline:none;resize:none;background:var(--bg);color:var(--ink);font:inherit;font-size:17px;line-height:1.5;padding:14px 16px}
