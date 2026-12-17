@@ -711,3 +711,7 @@ canvas.fxoverlay{position:absolute;pointer-events:none;z-index:2;touch-action:no
 .mapmonsterrow { flex-wrap: wrap; }
 .mapsizesel { font: inherit; font-size: .9rem; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line, #b9a77f); background: var(--card, #fff8ea); color: inherit; max-width: 11em; }
 .toksize, .tokartmode, .tokart, .tokartclear { flex: 0 0 auto; }
+
+/* v45: compact home-header Table display button so the title and all buttons fit on one row on phones */
+a.tdhdr{font-size:14px;letter-spacing:.2px;padding:0 7px;min-width:44px}
+@media (max-width:400px){.bar:has(#table-display-btn){gap:6px;padding-left:10px;padding-right:10px}.bar:has(#table-display-btn) h1{font-size:20px}}

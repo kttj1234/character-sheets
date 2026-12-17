@@ -842,7 +842,7 @@ function viewList() {
     fileIn, restIn
   ]));
   home.append(el('p', { class: 'appver', id: 'app-version', text: 'Version ' + APP_VERSION }));
-  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), dmLinkRow() || '', helpBtn(), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
+  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), dmLinkRow() || '', tableDisplayBtn(), helpBtn(), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
   if (ST.table) { tablePaintIndicators(); tableResume(); }
   window.scrollTo(0, 0);
 }
@@ -3431,6 +3431,8 @@ function ambSettingsBlock() {
 
 // v35: Help button, always shown, next to the DM button
 function helpBtn() { return el('a', { class: 'hdr-pdf gear helpbtn', id: 'help-btn', href: 'help.html', 'aria-label': 'Help', title: 'Help', text: '?' }); }
+// v45: always-on Table display button on the home header, just before Help (no Settings switch)
+function tableDisplayBtn() { return el('a', { class: 'hdr-pdf gear dmhdr tdhdr', id: 'table-display-btn', href: 'table.html', 'aria-label': 'Table display', title: 'Table display', text: 'Table' }); }
 function gearBtn() { return el('button', { class: 'hdr-pdf gear', id: 'settings-btn', 'aria-label': 'Settings', text: '\u2699\uFE0E', onclick: openSettings }); }
 function fab() { return el('button', { class: 'fab', id: 'dice-fab', 'aria-label': 'Dice tray', text: '\uD83C\uDFB2', onclick: diceTray }); }
 
