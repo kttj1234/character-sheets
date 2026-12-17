@@ -54,6 +54,122 @@
     return e.ok ? e.img : null;
   }
 
+
+  /* v44: mini-style standee tokens. view.minis = true draws standees instead of flat circles.
+     Sizes are 2014 D&D creature sizes; the footprint is in grid squares. */
+  var SIZES = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
+  var FOOT = { Tiny: 1, Small: 1, Medium: 1, Large: 2, Huge: 3, Gargantuan: 4 };
+  function normSize(s) {
+    s = String(s || '').trim().toLowerCase();
+    for (var i = 0; i < SIZES.length; i++) if (SIZES[i].toLowerCase() === s) return SIZES[i];
+    return 'Medium';
+  }
+  function footprint(s) { return FOOT[normSize(s)]; }
+  function rgba(c, a) {
+    if (!validColor(c)) c = '#b3261e';
+    var n = parseInt(c.slice(1), 16);
+    return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+  function miniImage(t, redraw) {
+    var src = '';
+    var por = t.portrait && /^data:image\//.test(t.portrait);
+    if (t.miniArt && /^data:image\//.test(t.miniArt) && t.artMode !== 'portrait' && !(por && t.artMode !== 'mini')) src = t.miniArt;   // players with a portrait keep it unless mini art is chosen
+    else if (t.portrait && /^data:image\//.test(t.portrait)) src = t.portrait;
+    else if (t.miniArt && /^data:image\//.test(t.miniArt)) src = t.miniArt;
+    return src ? getImg(src, redraw) : null;
+  }
+  function silhouette(ctx, x, top, w, h, fill) {
+    // upright miniature silhouette: head, shoulders, arms, torso, legs
+    ctx.save(); ctx.fillStyle = fill; ctx.strokeStyle = fill; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    var hr = w * 0.19, hy = top + hr * 1.05;
+    ctx.beginPath(); ctx.arc(x, hy, hr, 0, Math.PI * 2); ctx.fill();
+    var sh = hy + hr * 1.25;           // shoulder line
+    var hip = top + h * 0.62;
+    ctx.beginPath();
+    ctx.moveTo(x - w * 0.2, sh - hr * 0.2);
+    ctx.quadraticCurveTo(x - w * 0.46, sh + h * 0.02, x - w * 0.44, top + h * 0.5);
+    ctx.lineTo(x - w * 0.3, top + h * 0.5);
+    ctx.lineTo(x - w * 0.27, hip);
+    ctx.lineTo(x - w * 0.25, top + h);
+    ctx.lineTo(x - w * 0.05, top + h);
+    ctx.lineTo(x, hip + h * 0.12);
+    ctx.lineTo(x + w * 0.05, top + h);
+    ctx.lineTo(x + w * 0.25, top + h);
+    ctx.lineTo(x + w * 0.27, hip);
+    ctx.lineTo(x + w * 0.3, top + h * 0.5);
+    ctx.lineTo(x + w * 0.44, top + h * 0.5);
+    ctx.quadraticCurveTo(x + w * 0.46, sh + h * 0.02, x + w * 0.2, sh - hr * 0.2);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  function drawMini(ctx, t, view, W, H, cols, tsize) {
+    var cell = W / cols, n = footprint(t.size);
+    var x = t.x * W, y = t.y * H;
+    var pick = validColor(t.pick) ? t.pick : '';
+    var col = pick || (t.kind === 'monster' ? (t.color || '#b3261e') : '#2f6b2f');
+    var rx = cell * n * 0.44, ry = rx * 0.5;          // base top ellipse
+    var ring = Math.max(2.5, cell * 0.075 * Math.min(n, 2.2));
+    var wall = Math.max(2, ry * 0.5);                  // base thickness
+    ctx.save();
+    if (view.dm && (t.hidden || isFogged(view.fog, t.x, t.y))) ctx.globalAlpha = 0.45;
+    if (t.ghost) ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.4);
+    // soft drop shadow on the map, offset down-right
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = Math.max(3, cell * 0.18);
+    ctx.fillStyle = 'rgba(0,0,0,.38)';
+    ctx.beginPath(); ctx.ellipse(x + cell * 0.08, y + wall + ry * 0.25, rx * 1.08, ry * 1.05, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    // 3D-ish base: side wall (darker), then the top face with a colored ring
+    ctx.fillStyle = '#2c241c';
+    ctx.beginPath(); ctx.moveTo(x - rx, y); ctx.lineTo(x - rx, y + wall); ctx.ellipse(x, y + wall, rx, ry, 0, Math.PI, 0, true); ctx.lineTo(x + rx, y); ctx.closePath(); ctx.fill();
+    ctx.save(); ctx.clip();
+    ctx.globalAlpha *= 0.55; ctx.fillStyle = col; ctx.fillRect(x - rx, y, rx * 2, wall + ry + 1); ctx.restore();
+    // top face
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.closePath();
+    ctx.fillStyle = '#3a3026'; ctx.fill();
+    ctx.lineWidth = ring; ctx.strokeStyle = col; ctx.stroke();
+    // inner colored disc (soft) with the initials, so the token color reads at a glance
+    ctx.beginPath(); ctx.ellipse(x, y, Math.max(1, rx - ring * 1.05), Math.max(1, ry - ring * 0.6), 0, 0, Math.PI * 2); ctx.closePath();
+    ctx.fillStyle = rgba(col, 0.85); ctx.fill();
+    if (t.mine) { ctx.beginPath(); ctx.ellipse(x, y, rx + ring * 0.8, ry + ring * 0.8, 0, 0, Math.PI * 2); ctx.lineWidth = Math.max(2, ring * 0.7); ctx.strokeStyle = '#ffd24a'; ctx.stroke(); }
+    if (view.dm && t.hidden) { ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(2, cell * 0.06); ctx.beginPath(); ctx.moveTo(x - rx * .6, y + ry * .6); ctx.lineTo(x + rx * .6, y - ry * .6); ctx.stroke(); }
+    ctx.restore();
+    // standee figure, standing up from the middle of the base
+    var fh = cell * (1.05 + 0.5 * (n - 1)), fw = fh * 0.72;
+    var fbot = y + ry * 0.1, ftop = fbot - fh;
+    var img = miniImage(t, view.redraw);
+    ctx.save();
+    if (img) {
+      // painted mini art / portrait as an upright standee cut-out with a thin light edge
+      var sc = Math.min(fw * 1.25 / img.width, fh / img.height), iw = img.width * sc, ih = img.height * sc;
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = Math.max(2, cell * 0.08); ctx.shadowOffsetX = cell * 0.03; ctx.shadowOffsetY = cell * 0.03;
+      ctx.fillStyle = '#f6ecd4'; ctx.fillRect(x - iw / 2 - 1.5, fbot - ih - 1.5, iw + 3, ih + 3);
+      ctx.restore();
+      ctx.drawImage(img, x - iw / 2, fbot - ih, iw, ih);
+    } else {
+      // fallback: cut-out silhouette in the token color with a light edge (loading, offline or no art yet)
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = Math.max(2, cell * 0.08); ctx.shadowOffsetX = cell * 0.03; ctx.shadowOffsetY = cell * 0.03;
+      silhouette(ctx, x, ftop, fw, fh, '#f6ecd4');
+      ctx.restore();
+      silhouette(ctx, x, ftop + fh * 0.03, fw * 0.9, fh * 0.97, col);
+      ctx.fillStyle = inkFor(col); ctx.font = 'bold ' + Math.round(fw * 0.3) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(t.name || '?').slice(0, 2), x, ftop + fh * 0.46);
+    }
+    ctx.restore();
+    ctx.restore();
+    var label = String(t.name || '');
+    if (label) {
+      ctx.save();
+      if (view.dm && (t.hidden || isFogged(view.fog, t.x, t.y))) ctx.globalAlpha = 0.6;
+      if (t.ghost) ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.55);
+      ctx.font = '600 ' + Math.max(10, Math.round(tsize * 0.3)) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      var tw = ctx.measureText(label).width, ly = y + ry + wall + 3;
+      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - tw / 2 - 3, ly, tw + 6, Math.max(12, tsize * 0.36));
+      ctx.fillStyle = '#fff'; ctx.fillText(label, x, ly + 1);
+      ctx.restore();
+    }
+  }
+
   /* view: {img, w, h, grid, cols, fog, tokens, dm, previewRect, meId}
      dm = true draws covered fog see-through and shows DM-hidden tokens. */
   function draw(canvas, view) {
@@ -73,9 +189,13 @@
     }
     var fog = view.fog;
     var tsize = W / cols * 0.86;
-    (view.tokens || []).forEach(function (t) {
+    canvas.setAttribute('data-minis', view.minis ? '1' : '0');
+    var tokList = (view.tokens || []).slice();
+    if (view.minis) tokList.sort(function (a, b) { return a.y - b.y; });   // v44: nearer standees drawn on top
+    tokList.forEach(function (t) {
       var covered = isFogged(fog, t.x, t.y);
       if (!view.dm && (t.hidden || covered)) return;
+      if (view.minis) { drawMini(ctx, t, view, W, H, cols, tsize); return; }   // v44
       var x = t.x * W, y = t.y * H, r = tsize / 2;
       ctx.save();
       if (view.dm && (t.hidden || covered)) ctx.globalAlpha = 0.45;
@@ -141,12 +261,19 @@
     var r = canvas.getBoundingClientRect();
     return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
   }
-  function tokenAt(tokens, x, y, cols, aspect, filter) {
+  function tokenAt(tokens, x, y, cols, aspect, filter, minis) {
     var best = null, bd = 1e9, rad = 0.6 / Math.max(2, cols || 20);
     (tokens || []).forEach(function (t) {
       if (filter && !filter(t)) return;
-      var d = Math.hypot(t.x - x, (t.y - y) / (aspect || 1));
-      if (d < rad && d < bd) { best = t; bd = d; }
+      var dy = (t.y - y) / (aspect || 1), d = Math.hypot(t.x - x, dy);
+      var rr = rad;
+      if (minis) {   // v44: grab a standee on its base (sized by footprint) or on the figure above it
+        var n = footprint(t.size), cell = 1 / Math.max(2, cols || 20);
+        rr = Math.max(rad, 0.5 * n * cell);
+        if (Math.abs(dy) > rr * 0.55) d = 1e9;
+        if (dy > 0 && Math.abs(t.x - x) <= 0.42 * n * cell && dy <= n * cell * 1.25) d = Math.min(d, rr * 0.5);
+      }
+      if (d < rr && d < bd) { best = t; bd = d; }
     });
     return best;
   }
@@ -215,5 +342,6 @@
 
   window.CSMap = { FOG_COLS: FOG_COLS, COLORS: COLORS, validColor: validColor, inkFor: inkFor, fogRows: fogRows, newFog: newFog, isFogged: isFogged, fogBrush: fogBrush, fogRect: fogRect,
     fogFill: fogFill, fogCount: fogCount, draw: draw, fitCanvas: fitCanvas, pos: pos, tokenAt: tokenAt, compressMap: compressMap,
-    save: storeSave, load: storeLoad, sendImage: sendImage, ImageRx: ImageRx, getImg: getImg };
+    save: storeSave, load: storeLoad, sendImage: sendImage, ImageRx: ImageRx, getImg: getImg,
+    SIZES: SIZES, normSize: normSize, footprint: footprint };
 })();

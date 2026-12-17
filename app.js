@@ -1135,7 +1135,7 @@ function normSettings(s) {
   s = s || {};
   return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, notesBtn: s.notesBtn === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
-    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true };   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
+    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true };   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -1671,7 +1671,7 @@ var SETTINGS_SECTIONS = [
   { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink'] },
   { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button', keys: ['play', 'dice', 'lock', 'notesBtn'] },
   { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
-  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds'] },
+  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds', 'minis'] },
   { id: 'backup', title: 'Backup & data', desc: 'Export all / Import, Back up all / Restore', keys: [] }
 ];
 function openSettings() { SETTINGS_VIEW = 'menu'; SETTINGS_QUERY = ''; renderSettings(); }
@@ -1701,6 +1701,7 @@ function renderSettings() {
     'set-ghosts': function () { return sw('set-ghosts', 'ghosts', 'Keep ghost tokens', 'DM map: when a player disconnects or leaves, their token (and their familiar\u2019s) stays on the map as a faded ghost instead of being removed. It comes back to normal when the same character rejoins. Off: tokens are removed as before.'); },
     'set-clouds': function () { return sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'); },
     'set-birds': function () { return sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'); },
+    'set-minis': function () { return sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up like tabletop miniatures on round bases with shadows and colored base rings, using portraits or painted mini art. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73). Off: plain colored circle tokens.'); },
     'set-dm': function () { return sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'); },
   };
   function backBtn() {
@@ -1759,6 +1760,7 @@ function renderSettings() {
       el('h3', { class: 'setsub', id: 'settings-addons-head', text: 'Map add-ons' }),
     sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'),
     sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'),
+    sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up like tabletop miniatures on round bases with shadows and colored base rings, using portraits or painted mini art. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73). Off: plain colored circle tokens.'),
     ];
     if (id === 'backup') return [backupBlock()];
     return [];
@@ -1784,11 +1786,11 @@ function renderSettings() {
           if ('backup data export all import back up restore'.indexOf(q) >= 0 || sec.title.toLowerCase().indexOf(q) >= 0) hits.push(el('h3', { class: 'setsub', text: 'Backup & data' }), backupBlock());
           return;
         }
-        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds'] }[sec.id];
+        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds', 'set-minis'] }[sec.id];
         ids.forEach(function (sid) {
           var row = sid === 'set-amb' ? ambSettingsBlock()[0] : SW[sid]();
           var txt = (row.textContent || '').toLowerCase();
-          if (txt.indexOf(q) >= 0) hits.push(el('p', { class: 'setfrom', text: sec.title + (sid === 'set-clouds' || sid === 'set-birds' ? ' \u203a Map add-ons' : '') }), row);
+          if (txt.indexOf(q) >= 0) hits.push(el('p', { class: 'setfrom', text: sec.title + (sid === 'set-clouds' || sid === 'set-birds' || sid === 'set-minis' ? ' \u203a Map add-ons' : '') }), row);
         });
       });
       if ('appearance theme light dark'.indexOf(q) >= 0) hits.push(themeRow());
@@ -4707,7 +4709,7 @@ function pmDraw() {
   pmCanvas.hidden = false;
   var v = pmView(), vs = v.st;
   window.CSMap.fitCanvas(pmCanvas, pmBox, vs.w, vs.h);
-  window.CSMap.draw(pmCanvas, { img: v.img, grid: vs.grid, cols: vs.cols, fog: vs.fogOn ? vs.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw });
+  window.CSMap.draw(pmCanvas, { img: v.img, grid: vs.grid, cols: vs.cols, fog: vs.fogOn ? vs.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw, minis: !!vs.minis });
   if (window.CSFx) window.CSFx.attach(pmCanvas, vs.fx || null);   // v41: the DM decides which add-ons players see
   pmCanvas.setAttribute('data-map', JSON.stringify({ img: v.img.length, imgId: vs.imgId, grid: !!vs.grid, fogOn: !!vs.fogOn, allowMove: !!vs.allowMove, me: vs.me, fam: pmState.fam || '', sel: pmSelSheet(), table: vs.table, tokens: vs.tokens }));
   if (hint) hint.textContent = pmAllowMove() ? (pmHasFam() ? 'Drag the selected token (gold ring) to move it.' : 'Drag your token (gold ring) to move it.') : 'The DM moves the tokens.';

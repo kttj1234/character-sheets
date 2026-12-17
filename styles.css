@@ -706,3 +706,8 @@ canvas.fxoverlay{position:absolute;pointer-events:none;z-index:2;touch-action:no
 .setbackup .row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
 .setsearch::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
 .themerow{flex-wrap:wrap}
+
+/* v44: mini-style tokens - monster add row and per-token size / mini art controls */
+.mapmonsterrow { flex-wrap: wrap; }
+.mapsizesel { font: inherit; font-size: .9rem; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line, #b9a77f); background: var(--card, #fff8ea); color: inherit; max-width: 11em; }
+.toksize, .tokartmode, .tokart, .tokartclear { flex: 0 0 auto; }

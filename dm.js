@@ -247,6 +247,9 @@
       if (t.fam) { o.fam = true; o.ownerId = t.ownerId || ''; }
       if (t.ghost && ghostsOn()) o.ghost = true;   // v34
       var pk = tokenPick(t); if (pk) o.pick = pk;   // v30
+      if (t.size) o.size = window.CSMap.normSize(t.size);   // v44
+      if (t.miniArt && /^data:image\//.test(t.miniArt)) o.miniArt = t.miniArt;
+      if (t.artMode === 'portrait' || t.artMode === 'mini') o.artMode = t.artMode;
       return o;
     });
   }
@@ -257,7 +260,8 @@
     return { type: 'mapstate', on: true, imgId: MM.img ? MM.imgId : '', w: MM.w, h: MM.h, grid: !!MM.grid, cols: MM.cols,
       allowMove: !!MM.allowMove && !!sheet, me: sheet, fogOn: !!MM.fogOn,
       fog: MM.fogOn ? fogCopy(MM) : null, tokens: publicTokens(sheet, MM), table: ti, tableName: tableName(ti),
-      fx: fxTable(MM, isViewer(p)) };   // v41/v42: this table's add-ons, if the master switch allows
+      fx: fxTable(MM, isViewer(p)),   // v41/v42: this table's add-ons, if the master switch allows
+      minis: minisFor(MM, isViewer(p)) };   // v44: mini-style tokens for this viewer on this table
   }
   function sendMapTo(pid) {
     if (!session || !MAP_ON || !M) return;
@@ -330,7 +334,7 @@
     if (!mapCanvas || !M || dmTab !== 'map') return;
     window.CSMap.fitCanvas(mapCanvas, mapBox, M.w, M.h);
     window.CSMap.draw(mapCanvas, { img: M.img, grid: M.grid, cols: M.cols, fog: M.fogOn ? M.fog : null, tokens: M.tokens.map(withPick), dm: true,
-      previewRect: drag && drag.kind === 'rect' ? drag : null, redraw: drawMap });
+      previewRect: drag && drag.kind === 'rect' ? drag : null, redraw: drawMap, minis: minisDm(M) });
     fxUpdate();
   }
   /* v41: overlay add-ons. The DM's own map previews whatever is on; displays and players get what their setting allows. */
@@ -371,9 +375,9 @@
     var p = window.CSMap.pos(mapCanvas, e);
     try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
     if (mapTool === 'move') {
-      var t = window.CSMap.tokenAt(M.tokens, p.x, p.y, M.cols, 1 / aspect());
-      drag = t ? { kind: 'token', t: t } : null;
-      if (t) { t.x = p.x; t.y = p.y; drawMap(); }
+      var t = window.CSMap.tokenAt(M.tokens, p.x, p.y, M.cols, 1 / aspect(), null, minisDm(M));
+      drag = t ? { kind: 'token', t: t, dx: minisDm(M) ? t.x - p.x : 0, dy: minisDm(M) ? t.y - p.y : 0 } : null;
+      if (t && !minisDm(M)) { t.x = p.x; t.y = p.y; drawMap(); }
       selectToken(t ? t.id : null);
     } else if (mapTool === 'rect-reveal' || mapTool === 'rect-hide') {
       drag = { kind: 'rect', x0: p.x, y0: p.y, x1: p.x, y1: p.y, val: mapTool === 'rect-hide' ? 1 : 0 };
@@ -386,7 +390,7 @@
     if (!drag || !M) return;
     e.preventDefault();
     var p = window.CSMap.pos(mapCanvas, e);
-    if (drag.kind === 'token') { drag.t.x = p.x; drag.t.y = p.y; drawMap(); }
+    if (drag.kind === 'token') { drag.t.x = Math.max(0, Math.min(1, p.x + (drag.dx || 0))); drag.t.y = Math.max(0, Math.min(1, p.y + (drag.dy || 0))); drawMap(); }
     else if (drag.kind === 'rect') { drag.x1 = p.x; drag.y1 = p.y; drawMap(); }
     else { window.CSMap.fogBrush(M.fog, p.x, p.y, brushSize, drag.val); drawMap(); }
   }
@@ -409,6 +413,119 @@
       saveMap(); renderMapTab(); broadcastMap();
     }, function () { toast('Could not read that picture.'); });
   }
+  /* =====================================================================
+     v44: mini-style tokens. Master switch Settings > Table & DM > Map add-ons > "Mini-style tokens" (off by default).
+     Each table has its own "Mini-style tokens on this table" and "Show on" (table display only / players' maps too). */
+  var MONSTERS_2014 = [['Goblin', 'Small'], ['Kobold', 'Small'], ['Giant Rat', 'Small'], ['Sprite', 'Tiny'], ['Wolf', 'Medium'], ['Skeleton', 'Medium'],
+    ['Zombie', 'Medium'], ['Orc', 'Medium'], ['Bandit', 'Medium'], ['Cultist', 'Medium'], ['Guard', 'Medium'], ['Hobgoblin', 'Medium'], ['Gnoll', 'Medium'],
+    ['Lizardfolk', 'Medium'], ['Ghoul', 'Medium'], ['Bugbear', 'Medium'], ['Worg', 'Large'], ['Dire Wolf', 'Large'], ['Brown Bear', 'Large'], ['Polar Bear', 'Large'],
+    ['Ogre', 'Large'], ['Owlbear', 'Large'], ['Troll', 'Large'], ['Yeti', 'Large'], ['Griffon', 'Large'], ['Minotaur', 'Large'], ['Wyvern', 'Large'],
+    ['Frost Giant', 'Huge'], ['Fire Giant', 'Huge'], ['Hill Giant', 'Huge'], ['Mammoth', 'Huge'], ['Remorhaz', 'Huge'], ['Young White Dragon', 'Large'],
+    ['Adult White Dragon', 'Huge'], ['Ancient White Dragon', 'Gargantuan'], ['Adult Red Dragon', 'Huge'], ['Ancient Red Dragon', 'Gargantuan'], ['Kraken', 'Gargantuan']];
+  function minisMaster() { return settings().minis === true; }
+  function minisOf(TB) {
+    var m = TB && TB.minis && typeof TB.minis === 'object' ? TB.minis : {};
+    return { on: m.on === true, where: m.where === 'players' ? 'players' : 'display' };
+  }
+  function minisDm(TB) { return !!(minisMaster() && TB && minisOf(TB).on); }
+  function minisFor(TB, isDisplay) {
+    if (!minisDm(TB)) return false;
+    return isDisplay ? true : minisOf(TB).where === 'players';
+  }
+  function cleanMinis(m) { m = m && typeof m === 'object' ? m : {}; return { on: m.on === true, where: m.where === 'players' ? 'players' : 'display' }; }
+  function monsterSize(name) {
+    var n = String(name || '').trim().toLowerCase().replace(/\s+\d+$/, '');
+    for (var i = 0; i < MONSTERS_2014.length; i++) if (MONSTERS_2014[i][0].toLowerCase() === n) return MONSTERS_2014[i][1];
+    return '';
+  }
+  function addNamedMonster() {
+    var inp = document.getElementById('map-monster-pick'), sz = document.getElementById('map-monster-size');
+    var name = (inp && inp.value.trim()) || '';
+    if (!name) { toast('Type or pick a monster name.'); return; }
+    var size = sz && sz.value && sz.value !== 'auto' ? sz.value : (monsterSize(name) || 'Medium');
+    var n = M.tokens.filter(function (x) { return x.kind === 'monster'; }).length;
+    var same = M.tokens.filter(function (x) { return x.kind === 'monster' && String(x.name).replace(/\s+\d+$/, '') === name.slice(0, 20); }).length;
+    var label = (same ? name + ' ' + (same + 1) : name).slice(0, 20);
+    M.tokens.push({ id: 'm-' + uid(), kind: 'monster', name: label, color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: 0.12 + (n % 4) * 0.25, y: 0.2 + (Math.floor(n / 4) % 3) * 0.27, hidden: false, size: window.CSMap.normSize(size), monster: true });
+    if (inp) inp.value = '';
+    if (sz) sz.value = 'auto';
+    saveMap(); drawMap(); broadcastMap(); renderTokenList();
+  }
+  function monsterAddRow() {
+    var dl = el('datalist', { id: 'map-monster-list' }, MONSTERS_2014.map(function (m) { return el('option', { value: m[0], label: m[0] + ' (' + m[1] + ')' }); }));
+    var inp = el('input', { type: 'text', id: 'map-monster-pick', list: 'map-monster-list', placeholder: 'Monster name (e.g. Owlbear)', maxlength: '20', 'aria-label': 'Monster name', class: 'mapmonster', autocomplete: 'off' });
+    var sz = el('select', { id: 'map-monster-size', class: 'mapsizesel', 'aria-label': 'Monster size' }, [el('option', { value: 'auto', text: 'Size: by name' })].concat(
+      window.CSMap.SIZES.map(function (z) { return el('option', { value: z, text: z }); })));
+    inp.addEventListener('input', function () { var z = monsterSize(inp.value); sz.options[0].textContent = z ? 'Size: ' + z : 'Size: by name'; });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addNamedMonster(); } });
+    return el('div', { class: 'maprow mapmonsterrow', id: 'map-monster-add' }, [inp, dl, sz,
+      el('button', { type: 'button', class: 'btn small', id: 'map-add-named-monster', text: 'Add monster', onclick: addNamedMonster })]);
+  }
+  /* painted-mini art via Pollinations, same service and options as Character art */
+  var MINI_ART_HOST = 'https://image.pollinations.ai/prompt/';
+  function miniArtPrompt(t) {
+    var nm = String(t.name || '').replace(/\s+\d+$/, '').trim() || 'fantasy creature';
+    if (t.kind === 'pc') return 'painted tabletop miniature figurine of ' + nm + ', fantasy adventurer hero, full body, standing on a round base, plain white background, studio photo of a painted mini, no text';
+    return 'painted tabletop miniature figurine of a ' + nm + ', Dungeons and Dragons style monster miniature, full body, standing on a round base, plain white background, studio photo of a painted mini, no text';
+  }
+  function shrinkArt(blob) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(blob), im = new Image();
+      im.onload = function () {
+        var side = 192, c = document.createElement('canvas'); c.width = side; c.height = side;
+        var x = c.getContext('2d');
+        var sc = Math.max(side / im.naturalWidth, side / im.naturalHeight), w = im.naturalWidth * sc, h = im.naturalHeight * sc;
+        x.drawImage(im, (side - w) / 2, (side - h) / 2, w, h);
+        URL.revokeObjectURL(url);
+        try { res(c.toDataURL('image/jpeg', 0.82)); } catch (e) { rej(e); }
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('decode')); };
+      im.src = url;
+    });
+  }
+  var miniBusy = {};
+  function makeMiniArt(t) {
+    if (miniBusy[t.id]) return;
+    if (navigator.onLine === false) { toast('You\u2019re offline. Mini art needs an internet connection; the standee shows a silhouette until then.', 4500); return; }
+    miniBusy[t.id] = true; renderTokenList();
+    var url = MINI_ART_HOST + encodeURIComponent(miniArtPrompt(t).slice(0, 700)) + '?width=512&height=512&seed=' + Math.floor(Math.random() * 999999) + '&nologo=true&safe=true';
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 60000);
+    fetch(url, ctl ? { signal: ctl.signal, mode: 'cors', referrerPolicy: 'no-referrer' } : { mode: 'cors' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.blob();
+    }).then(shrinkArt).then(function (d) {
+      clearTimeout(to);
+      if (/^data:image\//.test(d)) { t.miniArt = d; t.artMode = 'mini'; saveMap(); drawMap(); broadcastMap(); }
+      delete miniBusy[t.id]; renderTokenList();
+    }, function () {
+      clearTimeout(to); delete miniBusy[t.id]; renderTokenList();
+      toast('Could not get mini art right now. The standee keeps its silhouette or portrait.', 4500);
+    });
+  }
+  function miniControls(t) {
+    if (!minisMaster()) return null;
+    var sizeSel = el('select', { class: 'mapsizesel toksize', 'aria-label': 'Size of ' + t.name, 'data-token': t.id }, window.CSMap.SIZES.map(function (z) {
+      return el('option', { value: z, text: z + (window.CSMap.footprint(z) > 1 ? ' (' + window.CSMap.footprint(z) + '\u00d7' + window.CSMap.footprint(z) + ')' : '') });
+    }));
+    sizeSel.value = window.CSMap.normSize(t.size);
+    sizeSel.addEventListener('change', function () { t.size = window.CSMap.normSize(sizeSel.value); saveMap(); drawMap(); broadcastMap(); renderTokenList(); });
+    var kids = [sizeSel];
+    var hasPor = t.kind === 'pc' && t.portrait && /^data:image\//.test(t.portrait);
+    if (hasPor && t.miniArt) {
+      var mode = el('select', { class: 'mapsizesel tokartmode', 'aria-label': 'Standee picture of ' + t.name, 'data-token': t.id }, [
+        el('option', { value: 'portrait', text: 'Portrait' }), el('option', { value: 'mini', text: 'Mini art' })]);
+      mode.value = t.artMode === 'mini' ? 'mini' : 'portrait';
+      mode.addEventListener('change', function () { t.artMode = mode.value; saveMap(); drawMap(); broadcastMap(); });
+      kids.push(mode);
+    }
+    kids.push(el('button', { type: 'button', class: 'btn alt small tokart', 'data-token': t.id, disabled: !!miniBusy[t.id],
+      text: miniBusy[t.id] ? 'Painting\u2026' : t.miniArt ? 'New mini art' : 'Mini art', 'aria-label': 'Make painted mini art for ' + t.name,
+      onclick: function () { makeMiniArt(t); } }));
+    if (t.miniArt) kids.push(el('button', { type: 'button', class: 'btn alt small tokartclear', 'data-token': t.id, text: 'Clear art', 'aria-label': 'Clear mini art of ' + t.name,
+      onclick: function () { delete t.miniArt; delete t.artMode; saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }));
+    return kids;
+  }
+
   function addMonster() {
     var inp = document.getElementById('map-monster-name');
     var name = (inp && inp.value.trim()) || '';
@@ -510,12 +627,13 @@
       return el('div', { class: 'maptok' + (t.id === selectedTok ? ' sel' : ''), 'data-token': t.id }, [
         MAP_ON && TBL ? colorDot(t) : null,
         el('span', { class: 'maptokname' + (t.ghost && ghostsOn() ? ' maptokghost' : ''), text: t.name + (t.ghost && ghostsOn() ? ' (ghost)' : t.kind === 'pc' && !t.online ? ' (offline)' : '') }),
+        ].concat(miniControls(t) || [], [
         el('button', { type: 'button', class: 'btn alt small', text: t.hidden ? 'Show' : 'Hide', 'aria-label': (t.hidden ? 'Show ' : 'Hide ') + t.name, onclick: function () { t.hidden = !t.hidden; saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }),
         t.kind === 'pc' ? tablePicker(t.sheetId, t.name, 'mappick') : null,
         t.kind === 'pc' && t.fam ? el('button', { type: 'button', class: 'btn alt small danger dmremove famremove', text: 'Remove', 'aria-label': 'Remove ' + t.name + ' from the table', onclick: function () { if (window.confirm('Remove ' + t.name + ' from the table? The player can bring it again.')) { removeFamiliar(t.sheetId); } } }) :
         t.kind === 'pc' && t.peerId && session && session.peers[t.peerId] ? removeBtn(t.peerId, t.name, 'mapremove') :
         t.kind === 'pc' ? el('button', { type: 'button', class: 'btn alt small danger dmremove', text: 'Remove', 'aria-label': 'Remove ' + t.name + ' from the table', onclick: function () { if (window.confirm('Remove ' + t.name + ' from the table? They can rejoin anytime with the same code.')) { removeTokenFor(t.sheetId); refreshAll(); } } }) :
-        t.kind === 'monster' ? el('button', { type: 'button', class: 'btn alt small danger', text: 'Remove', 'aria-label': 'Remove ' + t.name, onclick: function () { M.tokens = M.tokens.filter(function (x) { return x !== t; }); saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }) : null]);
+        t.kind === 'monster' ? el('button', { type: 'button', class: 'btn alt small danger', text: 'Remove', 'aria-label': 'Remove ' + t.name, onclick: function () { M.tokens = M.tokens.filter(function (x) { return x !== t; }); saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }) : null]));
     }));
   }
   function chk(id, label, checked, onchange) {
@@ -533,11 +651,12 @@
   function fxCard() {
     if (!window.CSFx || !TBL || !M) return null;
     var ms = fxMasters();
-    if (!(ms.clouds || ms.birds)) return null;
+    ms.minis = minisMaster();
+    if (!(ms.clouds || ms.birds || ms.minis)) return null;
     var F = fxTableRaw(M), sel = okIdx(TBL.sel);
     var kids = [el('h2', { id: 'fx-card-title' }, [el('span', { text: 'Map add-ons' })]),
       el('p', { class: 'fxfor', id: 'fx-card-for', text: 'Add-ons for ' + tableName(sel) }),
-      el('p', { class: 'phint', text: 'Each table has its own add-ons. Visual only: clouds and birds never block taps, drags or fog painting, and never hide tokens. The Settings switches \u201cDrifting clouds\u201d and \u201cBirds\u201d turn each add-on on or off for every table.' })];
+      el('p', { class: 'phint', text: 'Each table has its own add-ons. Visual only: clouds and birds never block taps, drags or fog painting, and never hide tokens. The Settings switches \u201cDrifting clouds\u201d, \u201cBirds\u201d and \u201cMini-style tokens\u201d turn each add-on on or off for every table.' })];
     function redo() { fxChanged(); renderMapTab(); }
     var WHERE = [['display', 'Table display only'], ['players', 'Players\u2019 maps too']];
     if (ms.clouds) {
@@ -559,6 +678,12 @@
         kids.push(segPick('fx-birds-freq', 'How often', [['rarely', 'Rarely'], ['sometimes', 'Sometimes'], ['often', 'Often']], F.birds.freq, function (v) { F.birds.freq = v; redo(); }));
         kids.push(segPick('fx-birds-where', 'Show on', WHERE, F.birds.where, function (v) { F.birds.where = v; redo(); }));
       }
+    }
+    if (ms.minis) {
+      var MN = minisOf(M);
+      kids.push(el('h3', { class: 'fxh', text: 'Mini-style tokens' }));
+      kids.push(chk('fx-minis-on', 'Mini-style tokens on this table', MN.on, function (v) { M.minis = minisOf(M); M.minis.on = v; redo(); }));
+      if (MN.on) kids.push(segPick('fx-minis-where', 'Show on', WHERE, MN.where, function (v) { M.minis = minisOf(M); M.minis.where = v; redo(); }));
     }
     return el('div', { class: 'pcard fxcard', id: 'fx-card', 'data-table': String(sel) }, kids);
   }
@@ -589,6 +714,7 @@
         el('div', { class: 'helphd' }, [el('h2', { text: 'Tokens' }), el('a', { class: 'helpq', id: 'help-tokens', href: 'help.html#map-tokens', 'aria-label': 'Help: Map & tokens', title: 'Help', text: '?' })]),
         el('div', { class: 'maprow' }, [el('input', { type: 'text', id: 'map-monster-name', placeholder: 'NPC name', maxlength: '20', 'aria-label': 'NPC name', class: 'mapmonster' }),
           el('button', { type: 'button', class: 'btn small', id: 'map-add-monster', text: 'Add NPC', onclick: addMonster })]),
+        minisMaster() ? monsterAddRow() : null,
         el('div', { id: 'map-tokens', class: 'maptokens' }),
         ghostsOn() ? el('div', { class: 'maprow ghostrow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'map-clear-ghosts', text: 'Clear all ghosts' + (ghostCount() ? ' (' + ghostCount() + ')' : ''), disabled: !ghostCount(),
           onclick: function () { if (window.confirm('Remove all ghost tokens from every table?')) { clearGhosts(); toast('Ghosts cleared'); } } })]) : null,
@@ -957,6 +1083,7 @@
     for (var i = 0; i < 4; i++) {
       var s = src[i], d = fixMap(s);
       d.name = s && typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 24) : DEFAULT_NAMES[i];
+      d.minis = cleanMinis(s && s.minis);   // v44: missing (older saves) = off
       b.tables.push(d);
     }
     if (multi) {
@@ -1213,7 +1340,7 @@
     window.CSMap.fitCanvas(ldCanvas, ldStage, MM.w, MM.h);
     var toks = publicTokens('', MM);
     ldCanvas.setAttribute('data-map', JSON.stringify({ img: (MM.img || '').length, imgId: MM.imgId, grid: !!MM.grid, fogOn: !!MM.fogOn, tokens: toks }));
-    window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay });
+    window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay, minis: minisFor(MM, true) });
     if (window.CSFx) window.CSFx.attach(ldCanvas, fxFor('display', MM));
     var n = document.getElementById('ld-table'); if (n) n.textContent = tableName(ldIdx);
   }
@@ -1325,6 +1452,10 @@
       o.color = typeof t.color === 'string' && /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : '#b3261e';
     }
     if (window.CSMap.validColor(t.pick)) o.pick = t.pick;
+    if (t.size) o.size = window.CSMap.normSize(t.size);   // v44
+    if (typeof t.miniArt === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(t.miniArt) && t.miniArt.length < 200000) o.miniArt = t.miniArt;
+    if (t.artMode === 'portrait' || t.artMode === 'mini') o.artMode = t.artMode;
+    if (t.monster === true) o.monster = true;
     if (t.hidden === true) o.hidden = true;
     if (t.ghost === true) { o.ghost = true; o.online = false; }
     return o;
@@ -1343,6 +1474,7 @@
     } else d.fog = { cols: cols, rows: rows, cells: window.CSMap.newFog(cols, rows, 0) };
     d.tokens = (Array.isArray(s.tokens) ? s.tokens.slice(0, 300) : []).map(cleanToken).filter(Boolean);
     d.name = typeof s.name === 'string' && cleanStr(s.name, 24).trim() ? cleanStr(s.name, 24).trim() : DEFAULT_NAMES[i];
+    d.minis = cleanMinis(s.minis);   // v44
     return d;
   }
   function idx4(v) { v = Number(v); return v >= 0 && v < 4 && v === Math.floor(v) ? v : null; }

@@ -62,7 +62,7 @@
     canvas.hidden = false;
     window.CSMap.fitCanvas(canvas, stage, state.w, state.h);
     canvas.setAttribute('data-map', JSON.stringify({ img: img.length, grid: !!state.grid, fogOn: !!state.fogOn, tokens: state.tokens }));
-    window.CSMap.draw(canvas, { img: img, grid: state.grid, cols: state.cols, fog: state.fogOn ? state.fog : null, tokens: state.tokens, dm: false, redraw: draw });
+    window.CSMap.draw(canvas, { img: img, grid: state.grid, cols: state.cols, fog: state.fogOn ? state.fog : null, tokens: state.tokens, dm: false, redraw: draw, minis: !!state.minis });
     if (window.CSFx) window.CSFx.attach(canvas, state.fx || null);   // v41
     paintName();
     paintStatus();
