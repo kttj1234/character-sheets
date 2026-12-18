@@ -4429,6 +4429,18 @@ function tableSummary(s) {
    sculpted 3D mini of its 2014 class (Male or Female) and each familiar as its Find Familiar form.
    Saved on the sheet (mini_sex, mini_class, mini_fam) and sent in the table summary. Locked sheets can't change it. */
 var MINI_CLASS_KEYS = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
+var MINI_RACES = [['human', 'Human'], ['elf', 'Elf'], ['dwarf', 'Dwarf'], ['halfling', 'Halfling'], ['dragonborn', 'Dragonborn'], ['gnome', 'Gnome'], ['half-elf', 'Half-Elf'], ['half-orc', 'Half-Orc'], ['tiefling', 'Tiefling'], ['kobold', 'Kobold']];
+var MINI_RACE_KEYS = MINI_RACES.map(function (r) { return r[0]; });
+function miniRaceLabel(k) { for (var i = 0; i < MINI_RACES.length; i++) if (MINI_RACES[i][0] === k) return MINI_RACES[i][1]; return miniCap(String(k || '')); }
+function miniRaceOf(txt) {
+  var s = String(txt || '').toLowerCase();
+  if (/\bhalf[\s-]?elf\b/.test(s)) return 'half-elf';
+  if (/\bhalf[\s-]?orc\b/.test(s)) return 'half-orc';
+  var order = ['dragonborn', 'tiefling', 'halfling', 'kobold', 'dwarf', 'gnome', 'elf', 'human'];
+  for (var i = 0; i < order.length; i++) if (new RegExp('\\b' + order[i] + '\\b').test(s)) return order[i];
+  return '';
+}
+function miniOkRace(v) { return MINI_RACE_KEYS.indexOf(v) >= 0; }
 var MINI_FAM_FORMS = [['bat', 'Bat'], ['cat', 'Cat'], ['crab', 'Crab'], ['frog', 'Frog (toad)'], ['hawk', 'Hawk'], ['lizard', 'Lizard'], ['octopus', 'Octopus'], ['owl', 'Owl'],
   ['quipper', 'Quipper (fish)'], ['rat', 'Rat'], ['raven', 'Raven'], ['sea-horse', 'Sea horse'], ['snake', 'Poisonous snake'], ['spider', 'Spider'], ['weasel', 'Weasel']];
 function miniCap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -4449,7 +4461,11 @@ function miniOkFam(v) { return MINI_FAM_FORMS.some(function (f) { return 'fam-' 
 function miniSheetKey(sheet) {
   var d = sheet.data || {};
   if (sheet.type === 'familiar') return miniOkFam(d.mini_fam) ? d.mini_fam : 'fam-' + (miniFamOf(d.type) || miniFamOf(d.name) || 'owl');
-  return (miniOkClass(d.mini_class) ? d.mini_class : (miniClassOf(d.class_level) || 'adventurer')) + '-' + (d.mini_sex === 'f' ? 'f' : 'm');
+  var c = miniOkClass(d.mini_class) ? d.mini_class : (miniClassOf(d.class_level) || 'adventurer');
+  var sx = d.mini_sex === 'f' ? 'f' : 'm';
+  if (c === 'adventurer') return 'adventurer-' + sx;
+  var r = (miniOkRace(d.mini_race) ? d.mini_race : miniRaceOf(d.race)) || 'human';
+  return r + '-' + c + '-' + sx;
 }
 function miniSummary(s, out) {
   var d = s.data || {};
@@ -4460,6 +4476,8 @@ function miniSummary(s, out) {
     out.cls = miniClassOf(d.class_level);
     out.sex = d.mini_sex === 'f' ? 'f' : 'm';
     if (miniOkClass(d.mini_class)) out.mini = d.mini_class;
+    out.race = miniRaceOf(d.race);
+    if (miniOkRace(d.mini_race)) out.miniRace = d.mini_race;
   }
   return out;
 }
@@ -4485,6 +4503,13 @@ function miniControl(sheet) {
           return el('button', { type: 'button', class: 'segb' + (sx === o[0] ? ' on' : ''), id: 'mini-sex-' + o[0], role: 'radio', 'aria-checked': String(sx === o[0]), text: o[1], disabled: locked,
             onclick: function () { if (isLocked(sheet) || sx === o[0]) return; d.mini_sex = o[0]; touch(sheet); render(); } });
         }))]));
+      var rk = miniRaceOf(d.race);
+      var rsel = el('select', { id: 'mini-race', class: 'minisel', 'aria-label': 'Race mini', disabled: locked },
+        [el('option', { value: '', text: 'Auto: ' + (rk ? miniRaceLabel(rk) : 'Human') + ' (from race)' })].concat(
+        MINI_RACES.map(function (r) { return el('option', { value: r[0], text: r[1] }); })));
+      rsel.value = miniOkRace(d.mini_race) ? d.mini_race : '';
+      rsel.addEventListener('change', function () { if (isLocked(sheet)) { render(); return; } if (rsel.value) d.mini_race = rsel.value; else delete d.mini_race; touch(sheet); render(); });
+      kids.push(el('label', { class: 'minifld' }, [el('span', { class: 'lbl', text: 'Race' }), rsel]));
       var ck = miniClassOf(d.class_level);
       var csel = el('select', { id: 'mini-class', class: 'minisel', 'aria-label': 'Class mini', disabled: locked },
         [el('option', { value: '', text: 'Auto: ' + (ck ? miniCap(ck) : 'Adventurer') + ' (from class)' })].concat(

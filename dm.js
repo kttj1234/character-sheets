@@ -468,6 +468,8 @@
   function miniFields(t, o) {
     if (typeof t.cls === 'string' && window.CSMap.MINI_CLASSES.indexOf(t.cls) >= 0) o.cls = t.cls;
     if (t.sex === 'm' || t.sex === 'f') o.sex = t.sex;
+    if (typeof t.race === 'string' && window.CSMap.MINI_RACE_KEYS.indexOf(t.race) >= 0) o.race = t.race;
+    if (typeof t.miniRace === 'string' && window.CSMap.MINI_RACE_KEYS.indexOf(t.miniRace) >= 0) o.miniRace = t.miniRace;
     if (typeof t.mini === 'string' && window.CSMap.MINI_META[t.mini.indexOf('fam-') === 0 || t.kind === 'monster' ? t.mini : t.mini + '-m']) o.mini = t.mini;
     if (typeof t.ftype === 'string' && t.ftype) o.ftype = t.ftype.slice(0, 40);
     return o;
@@ -480,6 +482,10 @@
     } else {
       var ck = window.CSMap.classKey(s.cls);
       if ((t.cls || '') !== ck) { if (ck) t.cls = ck; else delete t.cls; changed = true; }
+      var rk = window.CSMap.raceKey(s.race);
+      if ((t.race || '') !== rk) { if (rk) t.race = rk; else delete t.race; changed = true; }
+      var mr = typeof s.miniRace === 'string' && window.CSMap.MINI_RACE_KEYS.indexOf(s.miniRace) >= 0 ? s.miniRace : '';
+      if ((t.miniRaceSeen || '') !== mr) { t.miniRaceSeen = mr; if (mr) t.miniRace = mr; else delete t.miniRace; changed = true; }
       var sx = s.sex === 'f' ? 'f' : 'm';
       if (t.sexSeen !== sx) { t.sexSeen = sx; t.sex = sx; changed = true; }   // the latest change wins (sheet or DM)
     }
@@ -494,7 +500,8 @@
     if (t.kind === 'monster') return MONSTERS_2014.map(function (m) { var k = m[0].toLowerCase().replace(/\s+/g, '-'); return [k, m[0], k]; }).concat([['monster', 'Generic monster', 'monster']]);
     if (t.fam) return C.MINI_FAMILIARS.map(function (f) { return ['fam-' + f[0], f[1], 'fam-' + f[0]]; });
     var sx = t.sex === 'f' ? '-f' : '-m';
-    return C.MINI_CLASSES.map(function (c) { return [c, C.capName(c), c + sx]; }).concat([['adventurer', 'Adventurer', 'adventurer' + sx]]);
+    var r = (typeof t.miniRace === 'string' && C.MINI_RACE_KEYS.indexOf(t.miniRace) >= 0 ? t.miniRace : C.raceKey(t.race)) || 'human';
+    return C.MINI_CLASSES.map(function (c) { var k = r + '-' + c + sx; return [c, C.capName(c), C.MINI_META[k] ? k : c + sx]; }).concat([['adventurer', 'Adventurer', 'adventurer' + sx]]);
   }
   function miniLabel(t) {
     var key = window.CSMap.miniKey(t), o = miniOpts(t).filter(function (x) { return x[2] === key; })[0];
@@ -507,7 +514,7 @@
     if (same) return;
     var cur = typeof t.mini === 'string' ? t.mini : '';
     function choose(v) { closeMiniPop(); if (v) t.mini = v; else delete t.mini; miniChanged(); }
-    var auto = window.CSMap.miniKey({ kind: t.kind, fam: t.fam, name: t.name, cls: t.cls, ftype: t.ftype, sex: t.sex });
+    var auto = window.CSMap.miniKey({ kind: t.kind, fam: t.fam, name: t.name, cls: t.cls, race: t.race, miniRace: t.miniRace, ftype: t.ftype, sex: t.sex });
     var items = [['', 'Auto', auto]].concat(miniOpts(t)).map(function (o) {
       return el('button', { type: 'button', class: 'minipick' + (cur === o[0] ? ' on' : ''), 'data-mini': o[0], title: o[1], 'aria-label': o[1] + (o[0] ? '' : ' (from ' + (t.kind === 'monster' ? 'the name' : t.fam ? 'the familiar\u2019s Type' : 'the class') + ')'),
         onclick: function () { choose(o[0]); } }, [el('img', { src: window.CSMap.miniSrc(o[2]), alt: '', loading: 'lazy', draggable: 'false' }), el('span', { text: o[1] })]);
@@ -548,7 +555,15 @@
     sizeSel.value = t.size ? window.CSMap.normSize(t.size) : (t.fam ? 'Tiny' : 'Medium');
     sizeSel.addEventListener('change', function () { t.size = window.CSMap.normSize(sizeSel.value); saveMap(); drawMap(); broadcastMap(); renderTokenList(); });
     var kids = [sizeSel];
-    if (t.kind === 'pc' && !t.fam) kids.push(sexSeg(t));
+    if (t.kind === 'pc' && !t.fam) {
+      var C = window.CSMap, rk = C.raceKey(t.race);
+      var rsel = el('select', { class: 'mapsizesel tokrace', 'aria-label': 'Race of ' + t.name, 'data-token': t.id },
+        [el('option', { value: '', text: 'Auto: ' + (rk ? C.raceLabel(rk) : 'Human') })].concat(
+        C.MINI_RACES.map(function (r) { return el('option', { value: r[0], text: r[1] }); })));
+      rsel.value = typeof t.miniRace === 'string' && C.MINI_RACE_KEYS.indexOf(t.miniRace) >= 0 ? t.miniRace : '';
+      rsel.addEventListener('change', function () { if (rsel.value) t.miniRace = rsel.value; else delete t.miniRace; miniChanged(); });
+      kids.push(rsel, sexSeg(t));
+    }
     kids.push(miniPickFor(t));
     return kids;
   }
@@ -1485,6 +1500,7 @@
     miniFields(t, o);   // v46
     if (t.sexSeen === 'm' || t.sexSeen === 'f') o.sexSeen = t.sexSeen;
     if (typeof t.miniSeen === 'string' && /^[a-z-]{0,30}$/.test(t.miniSeen)) o.miniSeen = t.miniSeen;
+    if (typeof t.miniRaceSeen === 'string' && /^[a-z-]{0,20}$/.test(t.miniRaceSeen)) o.miniRaceSeen = t.miniRaceSeen;
     if (typeof t.miniArt === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(t.miniArt) && t.miniArt.length < 200000) o.miniArt = t.miniArt;
     if (t.artMode === 'portrait' || t.artMode === 'mini') o.artMode = t.artMode;
     if (t.monster === true) o.monster = true;

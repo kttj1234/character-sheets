@@ -717,7 +717,7 @@ a.tdhdr{font-size:14px;letter-spacing:.2px;padding:0 7px;min-width:44px}
 @media (max-width:400px){.bar:has(#table-display-btn){gap:6px;padding-left:10px;padding-right:10px}.bar:has(#table-display-btn) h1{font-size:20px}}
 
 /* v46: sculpted 3D table minis (DM token controls and the sheet's "Table mini" card) */
-.toksex, .tokmini { flex: 0 0 auto; }
+.tokrace, .toksex, .tokmini { flex: 0 0 auto; }
 .tokseg { flex-wrap: nowrap; }
 .tokseg .segb { min-height: 30px; padding: 0 10px; font-size: 13px; }
 .tokmini { max-width: 13em; }
