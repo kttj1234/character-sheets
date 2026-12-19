@@ -426,7 +426,18 @@
     ['Winter Wolf', 'Large'], ['Ice Mephit', 'Small'], ['Saber-Toothed Tiger', 'Large'], ['Giant Elk', 'Huge'],
     ['Giant Owl', 'Large'], ['Duergar', 'Medium'], ['Ghost', 'Medium'], ['Wraith', 'Medium'],
     ['Animated Armor', 'Medium'], ['Rug of Smothering', 'Large'], ['Gargoyle', 'Medium'], ['Awakened Tree', 'Huge'],
-    ['Invisible Stalker', 'Medium'], ['Water Elemental', 'Large'], ['Young Remorhaz', 'Large'], ['Abominable Yeti', 'Huge']];
+    ['Invisible Stalker', 'Medium'], ['Water Elemental', 'Large'], ['Young Remorhaz', 'Large'], ['Abominable Yeti', 'Huge'],
+    // v50: Classic Dungeon pack (2014 Monster Manual sizes; Kobold was already bundled)
+    ['Mimic', 'Medium'], ['Gelatinous Cube', 'Large'], ['Giant Spider', 'Large'], ['Drow', 'Medium'],
+    ['Rust Monster', 'Medium'], ['Stirge', 'Tiny'], ['Basilisk', 'Medium'], ['Manticore', 'Large'],
+    ['Chimera', 'Large'], ['Wight', 'Medium'], ['Banshee', 'Medium'], ['Vampire', 'Medium'],
+    ['Lich', 'Medium'], ['Stone Golem', 'Large'], ['Iron Golem', 'Large'], ['Flesh Golem', 'Medium'],
+    ['Air Elemental', 'Large'], ['Earth Elemental', 'Large'], ['Fire Elemental', 'Large'],
+    // v50: Big Bosses & Fiends pack (2014 Monster Manual sizes)
+    ['Adult Black Dragon', 'Huge'], ['Adult Blue Dragon', 'Huge'], ['Adult Green Dragon', 'Huge'], ['Adult Gold Dragon', 'Huge'],
+    ['Adult Silver Dragon', 'Huge'], ['Imp', 'Tiny'], ['Quasit', 'Tiny'], ['Hell Hound', 'Medium'],
+    ['Succubus', 'Medium'], ['Pit Fiend', 'Large'], ['Balor', 'Huge'], ['Hydra', 'Huge'],
+    ['Purple Worm', 'Gargantuan'], ['Treant', 'Huge'], ['Beholder', 'Large'], ['Mind Flayer', 'Medium'], ['Tarrasque', 'Gargantuan']];
   function minisMaster() { return settings().minis === true; }
   function minisOf(TB) {
     var m = TB && TB.minis && typeof TB.minis === 'object' ? TB.minis : {};
