@@ -743,3 +743,27 @@ a.tdhdr{font-size:14px;letter-spacing:.2px;padding:0 7px;min-width:44px}
 .minipopbody { max-height: min(52vh, 380px); overflow-y: auto; padding: 2px; }
 .minipopbody .minipicks { max-height: none; overflow: visible; padding: 0; }
 .minigroup { font-size: 12px; font-weight: 700; color: var(--muted, #6a5a44); margin: 8px 2px 4px; text-transform: uppercase; letter-spacing: .04em; }
+
+/* v51: map ping overlay - never intercepts taps or drags */
+canvas.pingoverlay{position:absolute;pointer-events:none;z-index:3;touch-action:none}
+#map-tool-ping.on, #pm-ping-tool.on{background:var(--accent, #7a1f1f);color:#fff;border-color:var(--accent, #7a1f1f)}
+#map-canvas.pingmode, #pm-canvas.pingmode{cursor:crosshair}
+.pmpingbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pmpingbar .phint{margin:0}
+
+/* v51: collapsible DM sections */
+.dmfoldhd{position:relative}
+h2.dmfoldhd, .helphd.dmfoldhd, .dmcodehead.dmfoldhd, .maprow.dmfoldhd, .nowlbl.dmfoldhd, .dmpartyhd.dmfoldhd{display:flex;align-items:center;gap:8px}
+h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > .dmfoldbtn, .maprow.dmfoldhd > .dmfoldbtn, .nowlbl.dmfoldhd > .dmfoldbtn, .dmpartyhd.dmfoldhd > .dmfoldbtn{margin-left:auto}
+.dmfoldbtn{flex:0 0 auto;width:36px;height:36px;min-width:36px;border-radius:10px;border:1px solid var(--line, #b9a77f);background:transparent;color:inherit;font:inherit;font-size:18px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.dmfoldbtn:hover{background:rgba(0,0,0,.06)}
+.dmfoldtap{cursor:pointer}
+.pcard.dmfolded > :not(.dmfoldhd){display:none !important}
+.pcard.dmfolded > .dmfoldhd{margin-bottom:0}
+.tblswitch.dmfolded > .dmfoldhd{margin-bottom:0}
+.dmpartyhd.dmfolded + #dm-party{display:none}
+.pcard.dmfolded{padding-top:10px;padding-bottom:10px}
+.dmfoldall{display:flex;justify-content:flex-end;gap:6px;margin:0 0 8px}
+.tblswitch.dmfolded > :not(#now-disp){display:none !important}
+.tblswitch.dmfolded > #now-disp > :not(.dmfoldhd){display:none !important}
+.tblswitch.dmfolded > #now-disp{display:block !important}

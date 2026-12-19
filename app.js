@@ -1141,7 +1141,8 @@ function normSettings(s) {
   s = s || {};
   return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, notesBtn: s.notesBtn === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
-    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true };   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
+    theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true,
+    snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true };   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -1677,7 +1678,7 @@ var SETTINGS_SECTIONS = [
   { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink'] },
   { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button', keys: ['play', 'dice', 'lock', 'notesBtn'] },
   { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
-  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds', 'minis'] },
+  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping'] },
   { id: 'backup', title: 'Backup & data', desc: 'Export all / Import, Back up all / Restore', keys: [] }
 ];
 function openSettings() { SETTINGS_VIEW = 'menu'; SETTINGS_QUERY = ''; renderSettings(); }
@@ -1707,6 +1708,12 @@ function renderSettings() {
     'set-ghosts': function () { return sw('set-ghosts', 'ghosts', 'Keep ghost tokens', 'DM map: when a player disconnects or leaves, their token (and their familiar\u2019s) stays on the map as a faded ghost instead of being removed. It comes back to normal when the same character rejoins. Off: tokens are removed as before.'); },
     'set-clouds': function () { return sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'); },
     'set-birds': function () { return sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'); },
+    'set-snow': function () { return sw('set-snow', 'snow', 'Snow & blizzard', 'DM map add-on: drifting snowflakes (Light snow) or wind-swept snow streaks and flurries (Blizzard). On the DM page’s Map tab you choose Off, Light snow or Blizzard for each table.'); },
+    'set-rain': function () { return sw('set-rain', 'rain', 'Rain & lightning', 'DM map add-on: slanted rain streaks (Rain), or heavier rain with occasional soft lightning flashes (Storm). On the DM page’s Map tab you choose Off, Rain or Storm for each table.'); },
+    'set-mist': function () { return sw('set-mist', 'mist', 'Ground mist', 'DM map add-on: soft, low rolling mist drifts across the map. It is only atmosphere and never hides anything (not the fog of war). On the DM page’s Map tab you turn it on for each table.'); },
+    'set-embers': function () { return sw('set-embers', 'embers', 'Embers & fireflies', 'DM map add-on: rising warm glowing sparks (Embers) or lazily drifting glowing fireflies (Fireflies). On the DM page’s Map tab you choose Off, Embers or Fireflies for each table.'); },
+    'set-tint': function () { return sw('set-tint', 'tint', 'Day / Night tint', 'DM map add-on: a light color tint over the map: Dusk, Moonlight, Torchlight or Arctic twilight. Tokens and the grid stay readable. On the DM page’s Map tab you choose the tint for each table.'); },
+    'set-ping': function () { return sw('set-ping', 'ping', 'Map ping', 'DM map add-on: point at a spot on the map with a pulsing ring that fades after a moment, shown on the DM map, the table display and players’ maps. On the DM page’s Map tab you turn it on for each table and choose DM only or Everyone.'); },
     'set-minis': function () { return sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up as sculpted 3D tabletop minis on round stands in the token color, with shadows. Characters show their 2014 class mini (Male or Female, chosen on the sheet), monsters their 2014 Monster Manual mini. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73, Gargantuan 4\u00d74). Off: plain colored circle tokens.'); },
     'set-dm': function () { return sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'); },
   };
@@ -1767,6 +1774,12 @@ function renderSettings() {
     sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'),
     sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'),
     sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up as sculpted 3D tabletop minis on round stands in the token color, with shadows. Characters show their 2014 class mini (Male or Female, chosen on the sheet), monsters their 2014 Monster Manual mini. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73, Gargantuan 4\u00d74). Off: plain colored circle tokens.'),
+    sw('set-snow', 'snow', 'Snow & blizzard', 'DM map add-on: drifting snowflakes (Light snow) or wind-swept snow streaks and flurries (Blizzard). On the DM page’s Map tab you choose Off, Light snow or Blizzard for each table.'),
+    sw('set-rain', 'rain', 'Rain & lightning', 'DM map add-on: slanted rain streaks (Rain), or heavier rain with occasional soft lightning flashes (Storm). On the DM page’s Map tab you choose Off, Rain or Storm for each table.'),
+    sw('set-mist', 'mist', 'Ground mist', 'DM map add-on: soft, low rolling mist drifts across the map. It is only atmosphere and never hides anything (not the fog of war). On the DM page’s Map tab you turn it on for each table.'),
+    sw('set-embers', 'embers', 'Embers & fireflies', 'DM map add-on: rising warm glowing sparks (Embers) or lazily drifting glowing fireflies (Fireflies). On the DM page’s Map tab you choose Off, Embers or Fireflies for each table.'),
+    sw('set-tint', 'tint', 'Day / Night tint', 'DM map add-on: a light color tint over the map: Dusk, Moonlight, Torchlight or Arctic twilight. Tokens and the grid stay readable. On the DM page’s Map tab you choose the tint for each table.'),
+    sw('set-ping', 'ping', 'Map ping', 'DM map add-on: point at a spot on the map with a pulsing ring that fades after a moment, shown on the DM map, the table display and players’ maps. On the DM page’s Map tab you turn it on for each table and choose DM only or Everyone.'),
     ];
     if (id === 'backup') return [backupBlock()];
     return [];
@@ -1792,11 +1805,11 @@ function renderSettings() {
           if ('backup data export all import back up restore'.indexOf(q) >= 0 || sec.title.toLowerCase().indexOf(q) >= 0) hits.push(el('h3', { class: 'setsub', text: 'Backup & data' }), backupBlock());
           return;
         }
-        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds', 'set-minis'] }[sec.id];
+        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping'] }[sec.id];
         ids.forEach(function (sid) {
           var row = sid === 'set-amb' ? ambSettingsBlock()[0] : SW[sid]();
           var txt = (row.textContent || '').toLowerCase();
-          if (txt.indexOf(q) >= 0) hits.push(el('p', { class: 'setfrom', text: sec.title + (sid === 'set-clouds' || sid === 'set-birds' || sid === 'set-minis' ? ' \u203a Map add-ons' : '') }), row);
+          if (txt.indexOf(q) >= 0) hits.push(el('p', { class: 'setfrom', text: sec.title + (sid === 'set-clouds' || sid === 'set-birds' || sid === 'set-minis' || /^set-(snow|rain|mist|embers|tint|ping)$/.test(sid) ? ' \u203a Map add-ons' : '') }), row);
         });
       });
       if ('appearance theme light dark'.indexOf(q) >= 0) hits.push(themeRow());
@@ -4747,6 +4760,7 @@ function pmLoad() {
 }
 function pmReset() { pmState = null; pmImg = ''; pmImgId = ''; pmRx = null; pmFamState = null; pmFamImg = ''; pmFamRx = null; pmSel = 'me'; if (pmOpen) pmClose(); }
 function pmOnData(d) {
+  if (ST.map && d && typeof d === 'object' && d.type === 'mappin') { pmPingIn(d); return; }   // v51
   if (!ST.map || !d || typeof d !== 'object' || (d.type !== 'mapimg' && d.type !== 'mapstate' && d.type !== 'mapfamstate')) return;
   pmLoad().then(function () {
     if (d.fam && d.type === 'mapimg') {
@@ -4820,6 +4834,7 @@ function pmDraw() {
   window.CSMap.fitCanvas(pmCanvas, pmBox, vs.w, vs.h);
   window.CSMap.draw(pmCanvas, { img: v.img, grid: vs.grid, cols: vs.cols, fog: vs.fogOn ? vs.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw, minis: !!vs.minis });
   if (window.CSFx) window.CSFx.attach(pmCanvas, vs.fx || null);   // v41: the DM decides which add-ons players see
+  pmPingTool();   // v51
   pmCanvas.setAttribute('data-map', JSON.stringify({ img: v.img.length, imgId: vs.imgId, grid: !!vs.grid, fogOn: !!vs.fogOn, allowMove: !!vs.allowMove, me: vs.me, fam: pmState.fam || '', sel: pmSelSheet(), table: vs.table, tokens: vs.tokens }));
   if (hint) hint.textContent = pmAllowMove() ? (pmHasFam() ? 'Drag the selected token (gold ring) to move it.' : 'Drag your token (gold ring) to move it.') : 'The DM moves the tokens.';
   pmMovingBar();
@@ -4847,6 +4862,7 @@ function pmMine() {
   return list.filter(function (t) { return t.sheetId === pmState.me; })[0] || list[0];
 }
 function pmDown(e) {
+  if (pmPingDown(e)) return;   // v51: pinging instead of moving
   if (!pmState || !pmAllowMove()) return;
   var me = pmMine(); if (!me) return;
   var p = window.CSMap.pos(pmCanvas, e);
@@ -4856,13 +4872,15 @@ function pmDown(e) {
   try { pmCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
 }
 function pmMove(e) {
+  pmPingMove(e);
   if (!pmDrag || !pmState) return;
   e.preventDefault();
   var p = window.CSMap.pos(pmCanvas, e);
   pmViewTokens().forEach(function (t) { if (t.id === pmDrag) { t.x = p.x; t.y = p.y; } });   // v33: the shown table (the familiar's own table when it is elsewhere)
   pmDraw();
 }
-function pmUp() {
+function pmUp(e) {
+  if (pmPingUp(e)) return;
   if (!pmDrag || !pmState) { pmDrag = null; return; }
   var t = pmViewTokens().filter(function (q) { return q.id === pmDrag; })[0];
   pmDrag = null;
@@ -4872,8 +4890,68 @@ function pmUp() {
     tableConn.send(mv);
   }
 }
+/* v51: map ping on the player map. Only when the DM allows players to ping on this table (state.ping). */
+var pmPingMode = false, pmLpT = null, pmLp = null, pmLpFired = false;
+function pmPingAllowed() { var vs = pmView().st; return !!(pmState && vs && vs.ping === true && window.CSFx && window.CSFx.ping); }
+function pmPingIn(d) {
+  if (!pmOpen || !pmCanvas || !window.CSFx || !window.CSFx.ping) return;
+  var vs = pmView().st; if (!vs) return;
+  if (d.table != null && vs.table != null && Number(d.table) !== Number(vs.table)) return;
+  window.CSFx.ping(pmCanvas, d.x, d.y, d.label || '');
+}
+function pmPingSend(x, y) {
+  if (!pmPingAllowed()) return;
+  x = Math.max(0, Math.min(1, x)); y = Math.max(0, Math.min(1, y));
+  window.CSFx.ping(pmCanvas, x, y, pmOwnName(pmState.me));
+  if (tableConn && tableStatus === 'connected') {
+    var m = { type: 'mappin', x: x, y: y };
+    if (pmHasFam() && pmSel === 'fam' && pmFamState) m.fam = true;
+    try { tableConn.send(m); } catch (e) { /* ignore */ }
+  }
+}
+function pmPingTool() {
+  var bar = document.getElementById('pm-ping-bar'), host = document.getElementById('pmap');
+  if (!pmPingAllowed()) { if (bar) bar.remove(); pmPingMode = false; return; }
+  if (!bar && host) {
+    bar = el('div', { class: 'pmmoving pmpingbar', id: 'pm-ping-bar' }, [
+      el('button', { type: 'button', class: 'btn alt small', id: 'pm-ping-tool', 'aria-pressed': 'false', text: '\u25ce Ping', onclick: function () { pmPingMode = !pmPingMode; pmPingTool(); } }),
+      el('span', { class: 'phint', id: 'pm-ping-hint', text: 'Tap \u201c\u25ce Ping\u201d then a spot, or press and hold an empty spot, to point it out to everyone.' })]);
+    var box = document.getElementById('pm-box'); host.insertBefore(bar, box);
+  }
+  var b = document.getElementById('pm-ping-tool');
+  if (b) { b.classList.toggle('on', pmPingMode); b.setAttribute('aria-pressed', String(pmPingMode)); }
+  if (pmCanvas) pmCanvas.classList.toggle('pingmode', pmPingMode);
+}
+function pmPingCancel() { clearTimeout(pmLpT); pmLpT = null; pmLp = null; }
+function pmPingMove(e) { if (pmLp && Math.hypot(e.clientX - pmLp.cx, e.clientY - pmLp.cy) > 8) pmPingCancel(); }
+function pmPingDown(e) {
+  pmLpFired = false;
+  if (!pmState || !pmCanvas || !pmPingAllowed()) return false;
+  var p = window.CSMap.pos(pmCanvas, e);
+  if (pmPingMode || e.shiftKey) {
+    e.preventDefault();
+    pmLp = { ping: true };
+    pmPingSend(p.x, p.y);
+    return true;
+  }
+  pmPingCancel();
+  var onMine = false, me = pmAllowMove() ? pmMine() : null;
+  if (me) { var rad = 1.2 / Math.max(2, pmView().st.cols || 20); onMine = Math.hypot(me.x - p.x, me.y - p.y) <= rad; }
+  if (onMine) return false;
+  pmLp = { x: p.x, y: p.y, cx: e.clientX, cy: e.clientY };
+  pmLpT = setTimeout(function () { pmLpT = null; if (!pmLp) return; pmLpFired = true; pmPingSend(pmLp.x, pmLp.y); pmLp = null; }, 550);
+  return false;
+}
+function pmPingUp(e) {
+  var wasTap = pmLp && pmLp.ping;
+  pmPingCancel();
+  if (wasTap) return true;
+  if (pmLpFired) { pmLpFired = false; return true; }
+  return false;
+}
 function pmClose() {
-  if (window.CSFx && pmCanvas) window.CSFx.detach(pmCanvas);
+  if (window.CSFx && pmCanvas) { window.CSFx.detach(pmCanvas); if (window.CSFx.pingDetach) window.CSFx.pingDetach(pmCanvas); }
+  pmPingMode = false; pmPingCancel();
   pmOpen = false; pmCanvas = null; pmBox = null; pmDrag = null;
   var o = document.getElementById('pmap'); if (o) o.remove();
   document.body.classList.remove('pmapopen');

@@ -145,7 +145,126 @@
     paintStatus();
     if (showMap) renderMapTab();
     else if (session) { renderParty(); renderScreens(); }
+    setupFolds();   // v51
   }
+
+  /* =====================================================================
+     v51: collapsible DM sections. Every card / section on the DM page gets a chevron in its header.
+     Tapping the chevron, or the section title, minimizes / maximizes it. The state is kept per
+     section in localStorage (cs-dm-fold); everything starts expanded. */
+  var FOLD_KEY = 'cs-dm-fold';
+  function foldState() { try { var o = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  function foldSave(o) { try { localStorage.setItem(FOLD_KEY, JSON.stringify(o)); } catch (e) { /* ignore */ } }
+  function foldSections() {
+    var body = app.querySelector('.dmbody'); if (!body) return [];
+    var out = [];
+    [].forEach.call(body.children, function (c) {
+      if (c.classList.contains('dmmap')) [].forEach.call(c.children, function (k) { if (k.classList.contains('pcard')) out.push({ node: k }); });
+      else if (c.classList.contains('pcard')) out.push({ node: c });
+      else if (c.classList.contains('dmpartyhd')) out.push({ node: c, extra: c.nextElementSibling && c.nextElementSibling.id === 'dm-party' ? c.nextElementSibling : null });
+    });
+    return out;
+  }
+  function foldHead(sec) {
+    var n = sec.node;
+    if (sec.extra) return { head: n, title: n.querySelector('h2') };
+    if (n.classList.contains('dmmap')) return null;
+    if (n.classList.contains('tblswitch')) { var nl = n.querySelector('.nowlbl'); return { head: nl || n.querySelector(':scope > .tbltabs'), title: nl }; }
+    var h = n.querySelector(':scope > h2, :scope > .helphd, :scope > .dmcodehead');
+    if (h) return { head: h, title: h.matches('h2') ? h : (h.querySelector('h2') || h) };
+    // map card: its first row (map image buttons) is the header
+    var row = n.querySelector(':scope > .maprow');
+    if (n.classList.contains('mapcard') && row) return { head: row, title: null, name: 'Map image & grid' };
+    return null;
+  }
+  function foldKey(sec, info) {
+    var n = sec.node;
+    if (sec.extra) return 'party';
+    if (n.id) return n.id;
+    if (n.classList.contains('dmstart')) return 'dmstart';
+    if (n.classList.contains('dmcode')) return 'dmcode';
+    if (n.classList.contains('mapcard')) return 'mapcard';
+    if (n.classList.contains('tblswitch')) return 'tblswitch';
+    var t = info && info.title ? info.title.textContent : '';
+    return 'sec-' + t.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  }
+  function foldName(sec, info, key) {
+    if (info && info.name) return info.name;
+    if (key === 'tbl-switch') return 'Tables';
+    if (key === 'dmcode') return 'Join code';
+    var t = '';
+    if (info && info.title) { var c = info.title.cloneNode(true); c.querySelectorAll('.dmfoldbtn, .helpq, .tableind').forEach(function (x) { x.remove(); }); t = c.textContent.trim(); }
+    return t || 'section';
+  }
+  function setFolded(sec, info, key, name, folded) {
+    var nodes = [sec.node].concat(sec.extra ? [sec.extra] : []);
+    nodes.forEach(function (n) { n.classList.toggle('dmfolded', folded); });
+    sec.node.setAttribute('data-fold', key);
+    var btn = info.head.querySelector(':scope > .dmfoldbtn');
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(!folded));
+      btn.setAttribute('aria-label', (folded ? 'Maximize ' : 'Minimize ') + name);
+      btn.title = (folded ? 'Maximize ' : 'Minimize ') + name;
+      btn.textContent = folded ? '\u25b8' : '\u25be';
+    }
+  }
+  function toggleFold(key, sec, info, name) {
+    var st = foldState(), folded = !st[key];
+    if (folded) st[key] = true; else delete st[key];
+    foldSave(st);
+    setFolded(sec, info, key, name, folded);
+    if (!folded && key === 'mapcard') drawMapSafe();
+    updateFoldAll();
+  }
+  function setupFolds() {
+    var secs = foldSections();
+    var st = foldState();
+    secs.forEach(function (sec) {
+      var info = foldHead(sec); if (!info) return;
+      var key = foldKey(sec, info), name = foldName(sec, info, key);
+      sec.key = key;
+      if (!info.head.querySelector(':scope > .dmfoldbtn')) {
+        var btn = el('button', { type: 'button', class: 'dmfoldbtn', 'aria-expanded': 'true' });
+        btn.addEventListener('click', function (e) { e.stopPropagation(); toggleFold(key, sec, info, name); });
+        info.head.classList.add('dmfoldhd');
+        info.head.append(btn);
+        var tapTarget = info.title;
+        if (tapTarget) {
+          tapTarget.classList.add('dmfoldtap');
+          tapTarget.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('a,button,input,select,label')) return; toggleFold(key, sec, info, name); });
+        }
+      }
+      setFolded(sec, info, key, name, st[key] === true);
+    });
+    // Collapse all / Expand all on the Map tab
+    var mapBoxEl = document.getElementById('dm-map');
+    if (mapBoxEl && !document.getElementById('dm-fold-all')) {
+      var bar = el('div', { class: 'dmfoldall', id: 'dm-fold-bar' }, [
+        el('button', { type: 'button', class: 'btn alt small', id: 'dm-fold-all', text: 'Collapse all', onclick: function () { foldAll(true); } }),
+        el('button', { type: 'button', class: 'btn alt small', id: 'dm-expand-all', text: 'Expand all', onclick: function () { foldAll(false); } })]);
+      mapBoxEl.insertBefore(bar, mapBoxEl.firstChild);
+    }
+    updateFoldAll();
+  }
+  function foldAll(folded) {
+    var st = foldState();
+    foldSections().forEach(function (sec) {
+      var info = foldHead(sec); if (!info) return;
+      var key = foldKey(sec, info);
+      if (folded) st[key] = true; else delete st[key];
+    });
+    foldSave(st);
+    setupFolds();
+    if (!folded) drawMapSafe();
+  }
+  function updateFoldAll() {
+    var c = document.getElementById('dm-fold-all'), x = document.getElementById('dm-expand-all'); if (!c) return;
+    var st = foldState(), keys = [];
+    foldSections().forEach(function (sec) { var info = foldHead(sec); if (info) keys.push(foldKey(sec, info)); });
+    c.disabled = keys.length > 0 && keys.every(function (k) { return st[k] === true; });
+    x.disabled = !keys.some(function (k) { return st[k] === true; });
+  }
+
   window.addEventListener('resize', function () { drawMapSafe(); });
   function drawMapSafe() { if (MAP_ON && mapCanvas) drawMap(); }
   /* =====================================================================
@@ -261,7 +380,8 @@
       allowMove: !!MM.allowMove && !!sheet, me: sheet, fogOn: !!MM.fogOn,
       fog: MM.fogOn ? fogCopy(MM) : null, tokens: publicTokens(sheet, MM), table: ti, tableName: tableName(ti),
       fx: fxTable(MM, isViewer(p)),   // v41/v42: this table's add-ons, if the master switch allows
-      minis: minisFor(MM, isViewer(p)) };   // v44: mini-style tokens for this viewer on this table
+      minis: minisFor(MM, isViewer(p)),   // v44: mini-style tokens for this viewer on this table
+      ping: isViewer(p) ? pingDm(MM) : pingPlayers(MM) };   // v51: may this viewer ping on this table
   }
   function sendMapTo(pid) {
     if (!session || !MAP_ON || !M) return;
@@ -305,6 +425,14 @@
       sendMapTo(pid);
       if (dmTab === 'map') drawMap();
       renderTokenList();
+    } else if (d.type === 'mappin' && M && p && p.summary && !isViewer(p)) {   // v51: a player pings
+      var psid = String(p.summary.id || ''), pti = tableOfSheet(psid);
+      var pfm = famOf(p); if (d.fam && pfm) pti = tableOfSheet(String(pfm.id));
+      var PTB = TBL.tables[pti];
+      if (!pingPlayers(PTB)) return;
+      var px = Number(d.x), py = Number(d.y);
+      if (!isFinite(px) || !isFinite(py)) return;
+      relayPing(pti, Math.max(0, Math.min(1, px)), Math.max(0, Math.min(1, py)), String(p.summary.name || 'Player').slice(0, 20), pid);
     } else if (d.type === 'tokenmove' && M && p && p.summary && !isViewer(p)) {
       var own = String(p.summary.id || ''), sid = own, x = Number(d.x), y = Number(d.y), movingFam = false;
       if (d.sheet && String(d.sheet) !== sid) {   // v31: moving the familiar
@@ -328,6 +456,62 @@
     syncTokens(); broadcastMap(); renderTokenList(); drawMap();
   }
 
+
+  /* =====================================================================
+     v51: map ping. Pings are live events (not saved): the DM relays each one to every player and
+     display on that table, and shows it on the DM map and the in-tab table display. */
+  var lpTimer = null, lpInfo = null, lpFired = false;
+  function refreshSeg(id, v) {
+    var g = document.getElementById(id + '-' + v); if (!g || !g.parentNode) return;
+    g.parentNode.querySelectorAll('.segb').forEach(function (b) { var on = b === g; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  }
+  function peerTableIdx(pid) {
+    var p = session && session.peers[pid]; if (!p) return -1;
+    return tableForPeer(p, pid);
+  }
+  function relayPing(ti, x, y, label, exceptPid) {
+    showPingLocal(ti, x, y, label);
+    if (!session) return;
+    Object.keys(session.peers).forEach(function (pid) {
+      if (pid === exceptPid) return;
+      var p = session.peers[pid];
+      var on = peerTableIdx(pid) === ti;
+      if (!on && !isViewer(p) && p.summary) { var fm = famOf(p); if (fm && tableOfSheet(String(fm.id)) === ti) on = true; }
+      if (on) { try { session.send(pid, { type: 'mappin', x: x, y: y, label: label, table: ti }); } catch (e) { /* ignore */ } }
+    });
+  }
+  function showPingLocal(ti, x, y, label) {
+    if (!window.CSFx || !TBL) return;
+    if (mapCanvas && dmTab === 'map' && TBL.tables[ti] === M && pingDm(M)) window.CSFx.ping(mapCanvas, x, y, label);
+    if (ldCanvas && ldIdx != null && okIdx(ldIdx) === ti && pingDm(TBL.tables[ti])) window.CSFx.ping(ldCanvas, x, y, label);
+  }
+  function dmPing(x, y) {
+    if (!M || !pingDm(M)) return;
+    relayPing(okIdx(TBL.sel), Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y)), 'DM', null);
+  }
+  function lpCancel() { clearTimeout(lpTimer); lpTimer = null; lpInfo = null; }
+  function lpStart(e, p) {
+    lpCancel(); lpFired = false;
+    if (!pingDm(M) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    var onTok = !!window.CSMap.tokenAt(M.tokens, p.x, p.y, M.cols, 1 / aspect(), null, minisDm(M));
+    if (onTok) return;   // only on an empty spot, so holding a token still drags it
+    lpInfo = { x: p.x, y: p.y, cx: e.clientX, cy: e.clientY, tool: mapTool, fogBefore: mapTool !== 'move' && M.fogOn ? M.fog.cells.slice() : null };
+    lpTimer = setTimeout(function () {
+      lpTimer = null;
+      if (!lpInfo || !M) return;
+      if (lpInfo.fogBefore && lpInfo.fogBefore.length === M.fog.cells.length) { M.fog.cells = lpInfo.fogBefore.slice(); }   // undo the brush dot from the press
+      if (drag && drag.kind === 'token') { drag = null; }
+      drag = null;
+      lpFired = true;
+      dmPing(lpInfo.x, lpInfo.y);
+      drawMap();
+    }, 550);
+  }
+  function lpMove(e) {
+    if (!lpInfo) return;
+    if (Math.hypot(e.clientX - lpInfo.cx, e.clientY - lpInfo.cy) > 8) lpCancel();
+  }
+
   /* ---------------- map drawing (DM) ---------------- */
   function drawMap() {
     drawLocalDisplay();
@@ -339,7 +523,16 @@
   }
   /* v41: overlay add-ons. The DM's own map previews whatever is on; displays and players get what their setting allows. */
   /* v42: add-ons are per table. Master switches (Settings) gate everything. */
-  function fxMasters() { var st = settings(); return { clouds: st.clouds === true, birds: st.birds === true }; }
+  var WX_KEYS = ['snow', 'rain', 'mist', 'embers', 'tint', 'ping'];   // v51 master switches
+  function fxMasters() {
+    var st = settings(), o = { clouds: st.clouds === true, birds: st.birds === true };
+    WX_KEYS.forEach(function (k) { o[k] = st[k] === true; });
+    return o;
+  }
+  function cleanPing(p) { p = p && typeof p === 'object' ? p : {}; return { on: p.on === true, who: p.who === 'all' ? 'all' : 'dm' }; }
+  function pingOf(TB) { return cleanPing(TB && TB.ping); }
+  function pingDm(TB) { return !!(settings().ping === true && TB && pingOf(TB).on); }
+  function pingPlayers(TB) { return pingDm(TB) && pingOf(TB).who === 'all'; }
   function fxTableRaw(TB) {
     if (!window.CSFx) return null;
     if (!TB.fx) TB.fx = window.CSFx.clean(null);
@@ -349,6 +542,12 @@
     var F = fxTableRaw(TB); if (!F) return null;
     var m = fxMasters(), o = JSON.parse(JSON.stringify(F));
     o.clouds.on = !!F.clouds.on && m.clouds; o.birds.on = !!F.birds.on && m.birds;
+    // v51: weather needs its own master switch
+    if (!m.snow) o.snow = 'off';
+    if (!m.rain) o.rain = 'off';
+    if (!m.mist) o.mist = false;
+    if (!m.embers) o.embers = 'off';
+    if (!m.tint) o.tint = 'off';
     return o;
   }
   function fxTable(TB, isDisplay) {
@@ -373,6 +572,12 @@
     if (!M) return;
     e.preventDefault();
     var p = window.CSMap.pos(mapCanvas, e);
+    if (pingDm(M) && (mapTool === 'ping' || e.shiftKey)) {   // v51: Ping tool or Shift+click
+      drag = { kind: 'ping', x: p.x, y: p.y };
+      try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+      return;
+    }
+    lpStart(e, p);   // v51: long-press on an empty spot pings
     try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
     if (mapTool === 'move') {
       var t = window.CSMap.tokenAt(M.tokens, p.x, p.y, M.cols, 1 / aspect(), null, minisDm(M));
@@ -387,6 +592,8 @@
     }
   }
   function onMove(e) {
+    lpMove(e);
+    if (drag && drag.kind === 'ping') return;
     if (!drag || !M) return;
     e.preventDefault();
     var p = window.CSMap.pos(mapCanvas, e);
@@ -395,6 +602,13 @@
     else { window.CSMap.fogBrush(M.fog, p.x, p.y, brushSize, drag.val); drawMap(); }
   }
   function onUp(e) {
+    lpCancel();
+    if (drag && drag.kind === 'ping') {
+      drag = null;
+      if (e && e.type !== 'pointercancel' && M) { var p = window.CSMap.pos(mapCanvas, e); dmPing(p.x, p.y); }
+      return;
+    }
+    if (lpFired) { lpFired = false; drag = null; drawMap(); saveMap(); broadcastMap(); renderFogInfo(); return; }
     if (!drag || !M) { drag = null; return; }
     if (drag.kind === 'rect') window.CSMap.fogRect(M.fog, drag.x0, drag.y0, drag.x1, drag.y1, drag.val);
     drag = null; drawMap(); saveMap(); broadcastMap(); renderFogInfo();
@@ -715,7 +929,11 @@
         el('button', { type: 'button', class: 'btn alt small', id: 'map-hide-all', text: 'Hide all', onclick: function () { window.CSMap.fogFill(M.fog, 1); saveMap(); drawMap(); broadcastMap(); renderFogInfo(); } })]),
       el('p', { class: 'phint', id: 'map-fog-info' })
     ] : [];
-    box.replaceChildren.apply(box, [el('div', { class: 'maprow' }, [toolBtn('move', 'Move tokens')])].concat(fogTools));
+    if (mapTool === 'ping' && !pingDm(M)) mapTool = 'move';
+    var pingTool = pingDm(M) ? [toolBtn('ping', '\u25ce Ping')] : [];
+    box.replaceChildren.apply(box, [el('div', { class: 'maprow' }, [toolBtn('move', 'Move tokens')].concat(pingTool))].concat(fogTools));
+    if (pingDm(M) && !document.getElementById('map-ping-hint')) box.append(el('p', { class: 'phint', id: 'map-ping-hint', text: 'Ping: choose \u201c\u25ce Ping\u201d and tap the map, or Shift+click / press and hold an empty spot. Everyone on this table sees a pulsing ring.' }));
+    if (!pingDm(M)) { var ph = document.getElementById('map-ping-hint'); if (ph) ph.remove(); }
     renderFogInfo();
   }
   function renderFogInfo() {
@@ -816,13 +1034,14 @@
     if (!window.CSFx || !TBL || !M) return null;
     var ms = fxMasters();
     ms.minis = minisMaster();
-    if (!(ms.clouds || ms.birds || ms.minis)) return null;
+    if (!(ms.clouds || ms.birds || ms.minis || WX_KEYS.some(function (k) { return ms[k]; }))) return null;
     var F = fxTableRaw(M), sel = okIdx(TBL.sel);
     var kids = [el('h2', { id: 'fx-card-title' }, [el('span', { text: 'Map add-ons' })]),
       el('p', { class: 'fxfor', id: 'fx-card-for', text: 'Add-ons for ' + tableName(sel) }),
       el('p', { class: 'phint', text: 'Each table has its own add-ons. Visual only: clouds and birds never block taps, drags or fog painting, and never hide tokens. The Settings switches \u201cDrifting clouds\u201d, \u201cBirds\u201d and \u201cMini-style tokens\u201d turn each add-on on or off for every table.' })];
     function redo() { fxChanged(); renderMapTab(); }
     var WHERE = [['display', 'Table display only'], ['players', 'Players\u2019 maps too']];
+    function wxRedo() { fxChanged(); }
     if (ms.clouds) {
       kids.push(el('h3', { class: 'fxh', text: 'Drifting clouds' }));
       kids.push(chk('fx-clouds-on', 'Clouds on this table', F.clouds.on, function (v) { F.clouds.on = v; redo(); }));
@@ -841,6 +1060,36 @@
       if (F.birds.on) {
         kids.push(segPick('fx-birds-freq', 'How often', [['rarely', 'Rarely'], ['sometimes', 'Sometimes'], ['often', 'Often']], F.birds.freq, function (v) { F.birds.freq = v; redo(); }));
         kids.push(segPick('fx-birds-where', 'Show on', WHERE, F.birds.where, function (v) { F.birds.where = v; redo(); }));
+      }
+    }
+    /* v51: weather & atmosphere and map ping */
+    if (ms.snow) {
+      kids.push(el('h3', { class: 'fxh', text: 'Snow & blizzard' }));
+      kids.push(segPick('fx-snow', 'Snow on this table', [['off', 'Off'], ['light', 'Light snow'], ['blizzard', 'Blizzard']], F.snow, function (v) { F.snow = v; wxRedo(); refreshSeg('fx-snow', v); }));
+    }
+    if (ms.rain) {
+      kids.push(el('h3', { class: 'fxh', text: 'Rain & lightning' }));
+      kids.push(segPick('fx-rain', 'Rain on this table', [['off', 'Off'], ['rain', 'Rain'], ['storm', 'Storm']], F.rain, function (v) { F.rain = v; wxRedo(); refreshSeg('fx-rain', v); }));
+    }
+    if (ms.mist) {
+      kids.push(el('h3', { class: 'fxh', text: 'Ground mist' }));
+      kids.push(chk('fx-mist-on', 'Ground mist on this table', F.mist, function (v) { F.mist = v; wxRedo(); }));
+    }
+    if (ms.embers) {
+      kids.push(el('h3', { class: 'fxh', text: 'Embers & fireflies' }));
+      kids.push(segPick('fx-embers', 'Embers or fireflies on this table', [['off', 'Off'], ['embers', 'Embers'], ['fireflies', 'Fireflies']], F.embers, function (v) { F.embers = v; wxRedo(); refreshSeg('fx-embers', v); }));
+    }
+    if (ms.tint) {
+      kids.push(el('h3', { class: 'fxh', text: 'Day / Night tint' }));
+      kids.push(segPick('fx-tint', 'Tint on this table', [['off', 'Daylight (Off)'], ['dusk', 'Dusk'], ['moonlight', 'Moonlight'], ['torchlight', 'Torchlight'], ['arctic', 'Arctic twilight']], F.tint, function (v) { F.tint = v; wxRedo(); refreshSeg('fx-tint', v); }));
+    }
+    if (ms.ping) {
+      var PG = pingOf(M);
+      kids.push(el('h3', { class: 'fxh', text: 'Map ping' }));
+      kids.push(chk('fx-ping-on', 'Map ping on this table', PG.on, function (v) { M.ping = pingOf(M); M.ping.on = v; saveMap(); broadcastMap(); renderMapTab(); }));
+      if (PG.on) {
+        kids.push(segPick('fx-ping-who', 'Who can ping', [['dm', 'DM only'], ['all', 'Everyone']], PG.who, function (v) { M.ping = pingOf(M); M.ping.who = v; saveMap(); broadcastMap(); renderMapTab(); }));
+        kids.push(el('p', { class: 'phint', text: 'Use the \u201c\u25ce Ping\u201d tool above the map, or Shift+click / press and hold an empty spot, to drop a pulsing ring that everyone on this table sees.' }));
       }
     }
     if (ms.minis) {
@@ -894,6 +1143,7 @@
         el('button', { type: 'button', class: 'btn alt small danger', id: 'map-clear-table', text: 'Clear this table\u2026', onclick: clearDialog })])
     ]));
     renderMapTools(); renderTokenList(); drawMap();
+    setupFolds();   // v51
   }
   function setTab(t) {
     dmTab = t; try { sessionStorage.setItem('cs-dm-tab', t); } catch (e) { /* ignore */ }
@@ -1249,6 +1499,7 @@
       var s = src[i], d = fixMap(s);
       d.name = s && typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 24) : DEFAULT_NAMES[i];
       d.minis = cleanMinis(s && s.minis);   // v44: missing (older saves) = off
+      d.ping = cleanPing(s && s.ping);   // v51
       b.tables.push(d);
     }
     if (multi) {
@@ -1438,6 +1689,7 @@
   function renderNow() {
     var old = document.getElementById('now-disp'); if (!old || !TBL) return;
     old.replaceWith(nowDisplaying());
+    setupFolds();   // v51: the new header needs its chevron again
   }
   function clearDialog() {
     if (!M) return;
@@ -1644,6 +1896,7 @@
     d.tokens = (Array.isArray(s.tokens) ? s.tokens.slice(0, 300) : []).map(cleanToken).filter(Boolean);
     d.name = typeof s.name === 'string' && cleanStr(s.name, 24).trim() ? cleanStr(s.name, 24).trim() : DEFAULT_NAMES[i];
     d.minis = cleanMinis(s.minis);   // v44
+    d.ping = cleanPing(s.ping);   // v51 (weather lives in fx, cleaned by CSFx.clean)
     return d;
   }
   function idx4(v) { v = Number(v); return v >= 0 && v < 4 && v === Math.floor(v) ? v : null; }

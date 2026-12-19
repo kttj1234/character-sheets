@@ -46,6 +46,8 @@
       if (got) { img = got.img; imgId = got.id; draw(); }
     } else if (d.type === 'mapstate') {
       state = d; draw();
+    } else if (d.type === 'mappin') {   // v51: map ping from the DM or a player
+      if (canvas && state && window.CSFx && window.CSFx.ping && (d.table == null || state.table == null || Number(d.table) === Number(state.table))) window.CSFx.ping(canvas, d.x, d.y, d.label || '');
     }
   }
   function draw() {
