@@ -421,7 +421,12 @@
     ['Lizardfolk', 'Medium'], ['Ghoul', 'Medium'], ['Bugbear', 'Medium'], ['Worg', 'Large'], ['Dire Wolf', 'Large'], ['Brown Bear', 'Large'], ['Polar Bear', 'Large'],
     ['Ogre', 'Large'], ['Owlbear', 'Large'], ['Troll', 'Large'], ['Yeti', 'Large'], ['Griffon', 'Large'], ['Minotaur', 'Large'], ['Wyvern', 'Large'],
     ['Frost Giant', 'Huge'], ['Fire Giant', 'Huge'], ['Hill Giant', 'Huge'], ['Mammoth', 'Huge'], ['Remorhaz', 'Huge'], ['Young White Dragon', 'Large'],
-    ['Adult White Dragon', 'Huge'], ['Ancient White Dragon', 'Gargantuan'], ['Adult Red Dragon', 'Huge'], ['Ancient Red Dragon', 'Gargantuan'], ['Kraken', 'Gargantuan']];
+    ['Adult White Dragon', 'Huge'], ['Ancient White Dragon', 'Gargantuan'], ['Adult Red Dragon', 'Huge'], ['Ancient Red Dragon', 'Gargantuan'], ['Kraken', 'Gargantuan'],
+    // v49: Arctic / Icewind Dale pack (2014 Monster Manual sizes)
+    ['Winter Wolf', 'Large'], ['Ice Mephit', 'Small'], ['Saber-Toothed Tiger', 'Large'], ['Giant Elk', 'Huge'],
+    ['Giant Owl', 'Large'], ['Duergar', 'Medium'], ['Ghost', 'Medium'], ['Wraith', 'Medium'],
+    ['Animated Armor', 'Medium'], ['Rug of Smothering', 'Large'], ['Gargoyle', 'Medium'], ['Awakened Tree', 'Huge'],
+    ['Invisible Stalker', 'Medium'], ['Water Elemental', 'Large'], ['Young Remorhaz', 'Large'], ['Abominable Yeti', 'Huge']];
   function minisMaster() { return settings().minis === true; }
   function minisOf(TB) {
     var m = TB && TB.minis && typeof TB.minis === 'object' ? TB.minis : {};
