@@ -470,7 +470,8 @@
     if (t.sex === 'm' || t.sex === 'f') o.sex = t.sex;
     if (typeof t.race === 'string' && window.CSMap.MINI_RACE_KEYS.indexOf(t.race) >= 0) o.race = t.race;
     if (typeof t.miniRace === 'string' && window.CSMap.MINI_RACE_KEYS.indexOf(t.miniRace) >= 0) o.miniRace = t.miniRace;
-    if (typeof t.mini === 'string' && window.CSMap.MINI_META[t.mini.indexOf('fam-') === 0 || t.kind === 'monster' ? t.mini : t.mini + '-m']) o.mini = t.mini;
+    if (typeof t.mini === 'string' && (window.CSMap.MINI_META[t.mini] || window.CSMap.MINI_META[t.mini + '-m'])) o.mini = t.mini;
+    if (t.npc === true) o.npc = true;
     if (typeof t.ftype === 'string' && t.ftype) o.ftype = t.ftype.slice(0, 40);
     return o;
   }
@@ -495,6 +496,12 @@
     return changed;
   }
   function miniChanged() { saveMap(); drawMap(); broadcastMap(); renderTokenList(); }
+  function isNpcToken(t) {
+    if (!t || t.kind !== 'monster') return false;
+    if (typeof t.mini === 'string' && /^npc-/.test(t.mini)) return true;
+    if (t.npc === true && !(typeof t.mini === 'string' && t.mini && !/^npc-/.test(t.mini))) return true;
+    return !t.monster && !t.mini && (!window.CSMap.monsterKey(t.name) && !!window.CSMap.npcKey(t.name));
+  }
   function miniOpts(t) {   // [key, label, image key] for this token's Mini menu
     var C = window.CSMap;
     if (t.kind === 'monster') return MONSTERS_2014.map(function (m) { var k = m[0].toLowerCase().replace(/\s+/g, '-'); return [k, m[0], k]; }).concat([['monster', 'Generic monster', 'monster']]);
@@ -504,7 +511,9 @@
     return C.MINI_CLASSES.map(function (c) { var k = r + '-' + c + sx; return [c, C.capName(c), C.MINI_META[k] ? k : c + sx]; }).concat([['adventurer', 'Adventurer', 'adventurer' + sx]]);
   }
   function miniLabel(t) {
-    var key = window.CSMap.miniKey(t), o = miniOpts(t).filter(function (x) { return x[2] === key; })[0];
+    var C = window.CSMap, key = C.miniKey(t);
+    if (/^npc-/.test(key)) return C.npcLabel(key) + (t.mini ? '' : ' (auto)');
+    var o = miniOpts(t).filter(function (x) { return x[2] === key; })[0];
     return (o ? o[1] : key) + (t.mini ? '' : ' (auto)');
   }
   function closeMiniPop() { var p = document.getElementById('tok-mini-pop'); if (p) p.remove(); }
@@ -512,17 +521,60 @@
     var was = document.getElementById('tok-mini-pop'), same = was && was.getAttribute('data-token') === t.id;
     closeMiniPop(); closeColorPop();
     if (same) return;
+    var C = window.CSMap;
     var cur = typeof t.mini === 'string' ? t.mini : '';
-    function choose(v) { closeMiniPop(); if (v) t.mini = v; else delete t.mini; miniChanged(); }
-    var auto = window.CSMap.miniKey({ kind: t.kind, fam: t.fam, name: t.name, cls: t.cls, race: t.race, miniRace: t.miniRace, ftype: t.ftype, sex: t.sex });
-    var items = [['', 'Auto', auto]].concat(miniOpts(t)).map(function (o) {
-      return el('button', { type: 'button', class: 'minipick' + (cur === o[0] ? ' on' : ''), 'data-mini': o[0], title: o[1], 'aria-label': o[1] + (o[0] ? '' : ' (from ' + (t.kind === 'monster' ? 'the name' : t.fam ? 'the familiar\u2019s Type' : 'the class') + ')'),
-        onclick: function () { choose(o[0]); } }, [el('img', { src: window.CSMap.miniSrc(o[2]), alt: '', loading: 'lazy', draggable: 'false' }), el('span', { text: o[1] })]);
-    });
-    var pop = el('div', { class: 'tokpop minipop', id: 'tok-mini-pop', role: 'dialog', 'aria-label': 'Mini of ' + t.name, 'data-token': t.id }, [
-      el('div', { class: 'tokpophd' }, [el('span', { text: 'Mini of ' + t.name }),
-        el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close mini picker', text: '\u00d7', onclick: closeMiniPop })]),
-      el('div', { class: 'minipicks' }, items)]);
+    function choose(v, asNpc) {
+      closeMiniPop();
+      if (v) {
+        t.mini = v;
+        if (asNpc === true) { t.npc = true; delete t.monster; if (t.sex !== 'm' && t.sex !== 'f') t.sex = 'm'; }
+        else if (asNpc === false) { delete t.npc; t.monster = true; }
+      } else { delete t.mini; }
+      miniChanged();
+    }
+    var auto = C.miniKey({ kind: t.kind, fam: t.fam, npc: t.npc, name: t.name, cls: t.cls, race: t.race, miniRace: t.miniRace, ftype: t.ftype, sex: t.sex });
+    var body = el('div', { class: 'minipopbody' });
+    function makeBtn(o, asNpc) {
+      return el('button', { type: 'button', class: 'minipick' + (cur === o[0] ? ' on' : ''), 'data-mini': o[0], title: o[1],
+        'aria-label': o[1] + (o[0] ? '' : ' (from ' + (t.kind === 'monster' ? 'the name' : t.fam ? 'the familiar\u2019s Type' : 'the class') + ')'),
+        onclick: function () { choose(o[0], asNpc); } }, [
+        el('img', { src: C.miniSrc(o[2]), alt: '', loading: 'lazy', draggable: 'false' }),
+        el('span', { text: o[1] })]);
+    }
+    function renderStandard() {
+      var items = [['', 'Auto', auto]].concat(miniOpts(t)).map(function (o) { return makeBtn(o, t.kind === 'monster' ? false : undefined); });
+      body.replaceChildren(el('div', { class: 'minipicks' }, items));
+    }
+    function renderNpcGroups() {
+      var sx = t.sex === 'f' ? '-f' : '-m';
+      var nodes = [el('div', { class: 'minipicks' }, [makeBtn(['', 'Auto', auto], undefined)])];
+      C.MINI_NPC_GROUPS.forEach(function (g) {
+        nodes.push(el('div', { class: 'minigroup', text: g[0] }));
+        nodes.push(el('div', { class: 'minipicks' }, g[1].map(function (r) {
+          var base = 'npc-' + r[0];
+          return makeBtn([base, r[2], base + sx], true);
+        })));
+      });
+      body.replaceChildren.apply(body, nodes);
+    }
+    var head = [el('div', { class: 'tokpophd' }, [el('span', { text: 'Mini of ' + t.name }),
+      el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close mini picker', text: '\u00d7', onclick: closeMiniPop })])];
+    if (t.kind === 'monster') {
+      var tab = isNpcToken(t) ? 'npcs' : 'monsters';
+      var bNpc, bMon;
+      function paintTabs() {
+        bNpc.className = 'segb' + (tab === 'npcs' ? ' on' : ''); bNpc.setAttribute('aria-selected', String(tab === 'npcs'));
+        bMon.className = 'segb' + (tab === 'monsters' ? ' on' : ''); bMon.setAttribute('aria-selected', String(tab === 'monsters'));
+        if (tab === 'npcs') renderNpcGroups(); else renderStandard();
+      }
+      bNpc = el('button', { type: 'button', role: 'tab', class: 'segb', 'data-tab': 'npcs', text: 'NPCs', onclick: function () { tab = 'npcs'; paintTabs(); } });
+      bMon = el('button', { type: 'button', role: 'tab', class: 'segb', 'data-tab': 'monsters', text: 'Monsters', onclick: function () { tab = 'monsters'; paintTabs(); } });
+      head.push(el('div', { class: 'seg tokseg minitabs', role: 'tablist', 'aria-label': 'Mini category' }, [bNpc, bMon]));
+      paintTabs();
+    } else {
+      renderStandard();
+    }
+    var pop = el('div', { class: 'tokpop minipop', id: 'tok-mini-pop', role: 'dialog', 'aria-label': 'Mini of ' + t.name, 'data-token': t.id }, head.concat([body]));
     document.body.append(pop);
     var a = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
     var left = Math.max(6, Math.min(window.innerWidth - pw - 6, a.left));
@@ -563,18 +615,72 @@
       rsel.value = typeof t.miniRace === 'string' && C.MINI_RACE_KEYS.indexOf(t.miniRace) >= 0 ? t.miniRace : '';
       rsel.addEventListener('change', function () { if (rsel.value) t.miniRace = rsel.value; else delete t.miniRace; miniChanged(); });
       kids.push(rsel, sexSeg(t));
+    } else if (isNpcToken(t)) {
+      kids.push(sexSeg(t));
     }
     kids.push(miniPickFor(t));
     return kids;
   }
 
+  var npcAddSex = 'm';
+  function npcAddRow() {
+    var inp = el('input', { type: 'text', id: 'map-monster-name', placeholder: 'NPC name', maxlength: '20', 'aria-label': 'NPC name', class: 'mapmonster' });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addMonster(); } });
+    var btn = el('button', { type: 'button', class: 'btn small', id: 'map-add-monster', text: 'Add NPC', onclick: addMonster });
+    if (!minisMaster()) return el('div', { class: 'maprow' }, [inp, btn]);
+    var roleSel = el('select', { id: 'map-npc-role', class: 'mapsizesel mapnpcrole', 'aria-label': 'NPC role' },
+      [el('option', { value: '', text: 'Role: Auto' })].concat(
+        window.CSMap.MINI_NPC_GROUPS.map(function (g) {
+          return el('optgroup', { label: g[0] }, g[1].map(function (r) {
+            return el('option', { value: 'npc-' + r[0], text: r[1] });
+          }));
+        })
+      ));
+    var sexBox = el('div', { class: 'seg tokseg', id: 'map-npc-sex', role: 'radiogroup', 'aria-label': 'NPC mini: male or female' }, [['m', 'Male'], ['f', 'Female']].map(function (o) {
+      return el('button', { type: 'button', class: 'segb' + (npcAddSex === o[0] ? ' on' : ''), role: 'radio', 'aria-checked': String(npcAddSex === o[0]), 'data-sex': o[0], text: o[1],
+        onclick: function () {
+          npcAddSex = o[0];
+          Array.prototype.forEach.call(sexBox.querySelectorAll('.segb'), function (b) {
+            var on = b.getAttribute('data-sex') === npcAddSex;
+            b.className = 'segb' + (on ? ' on' : '');
+            b.setAttribute('aria-checked', String(on));
+          });
+        } });
+    }));
+    return el('div', { class: 'maprow mapnpcrow', id: 'map-npc-add' }, [inp, roleSel, sexBox, btn]);
+  }
+
   function addMonster() {
     var inp = document.getElementById('map-monster-name');
+    var roleSel = document.getElementById('map-npc-role');
+    var role = roleSel && roleSel.value ? roleSel.value : '';
     var name = (inp && inp.value.trim()) || '';
-    monsterN++;
-    if (!name) name = 'NPC ' + monsterN;
     var n = M.tokens.filter(function (x) { return x.kind === 'monster'; }).length;
-    M.tokens.push({ id: 'm-' + uid(), kind: 'monster', name: name.slice(0, 20), color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: 0.5 + ((n % 5) - 2) * 0.06, y: 0.15, hidden: false });
+    var tok = { id: 'm-' + uid(), kind: 'monster', name: '', color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: 0.5 + ((n % 5) - 2) * 0.06, y: 0.15 + (Math.floor(n / 5) % 3) * 0.18, hidden: false };
+    if (role && minisMaster()) {
+      var info = window.CSMap.MINI_NPCS.filter(function (r) { return r[0] === role; })[0];
+      var baseName = name || (info ? info[2] : 'NPC');
+      if (!name) {
+        var same = M.tokens.filter(function (x) { return x.kind === 'monster' && String(x.name).replace(/\s+\d+$/, '') === baseName.slice(0, 20); }).length;
+        tok.name = (same ? baseName + ' ' + (same + 1) : baseName).slice(0, 20);
+      } else {
+        tok.name = baseName.slice(0, 20);
+      }
+      tok.npc = true;
+      tok.mini = role;
+      tok.sex = npcAddSex === 'f' ? 'f' : 'm';
+    } else {
+      monsterN++;
+      if (!name) name = 'NPC ' + monsterN;
+      tok.name = name.slice(0, 20);
+      if (minisMaster() && !window.CSMap.monsterKey(tok.name)) {
+        tok.npc = true;
+        tok.sex = npcAddSex === 'f' ? 'f' : 'm';
+        var nk = window.CSMap.npcKey(tok.name);
+        if (nk) tok.mini = nk;
+      }
+    }
+    M.tokens.push(tok);
     if (inp) inp.value = '';
     saveMap(); drawMap(); broadcastMap(); renderTokenList();
   }
@@ -754,8 +860,7 @@
       ]),
       el('div', { class: 'pcard' }, [
         el('div', { class: 'helphd' }, [el('h2', { text: 'Tokens' }), el('a', { class: 'helpq', id: 'help-tokens', href: 'help.html#map-tokens', 'aria-label': 'Help: Map & tokens', title: 'Help', text: '?' })]),
-        el('div', { class: 'maprow' }, [el('input', { type: 'text', id: 'map-monster-name', placeholder: 'NPC name', maxlength: '20', 'aria-label': 'NPC name', class: 'mapmonster' }),
-          el('button', { type: 'button', class: 'btn small', id: 'map-add-monster', text: 'Add NPC', onclick: addMonster })]),
+        npcAddRow(),
         minisMaster() ? monsterAddRow() : null,
         el('div', { id: 'map-tokens', class: 'maptokens' }),
         ghostsOn() ? el('div', { class: 'maprow ghostrow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'map-clear-ghosts', text: 'Clear all ghosts' + (ghostCount() ? ' (' + ghostCount() + ')' : ''), disabled: !ghostCount(),
