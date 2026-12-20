@@ -4895,6 +4895,25 @@ function pmUp(e) {
   }
 }
 /* v51: map ping on the player map. Only when the DM allows players to ping on this table (state.ping). */
+
+/* v53: keep iPhone Safari from selecting the map canvas when pinging (long-press callout / selection). */
+function noSelectMap(cv) {
+  if (!cv) return;
+  cv.setAttribute('draggable', 'false');
+  cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  cv.addEventListener('selectstart', function (e) { e.preventDefault(); });
+  cv.addEventListener('dragstart', function (e) { e.preventDefault(); });
+}
+function clearMapSel() {
+  try {
+    var s = window.getSelection();
+    if (!s || !s.rangeCount) return;
+    var a = s.anchorNode; if (a && a.nodeType !== 1) a = a.parentNode;
+    if (a && a.closest && a.closest('input, textarea, [contenteditable]')) return;   // never touch a selection inside a text field
+    if (s.toString() !== '') return;   // only clear a canvas / element selection, never selected text the DM or player chose
+    s.removeAllRanges();
+  } catch (_) { /* ignore */ }
+}
 var pmPingMode = false, pmLpT = null, pmLp = null, pmLpFired = false;
 function pmPingAllowed() { var vs = pmView().st; return !!(pmState && vs && vs.ping === true && window.CSFx && window.CSFx.ping); }
 function pmPingIn(d) {
@@ -4907,6 +4926,7 @@ function pmPingSend(x, y) {
   if (!pmPingAllowed()) return;
   x = Math.max(0, Math.min(1, x)); y = Math.max(0, Math.min(1, y));
   window.CSFx.ping(pmCanvas, x, y, pmOwnName(pmState.me));
+  clearMapSel();   // v53
   if (tableConn && tableStatus === 'connected') {
     var m = { type: 'mappin', x: x, y: y };
     if (pmHasFam() && pmSel === 'fam' && pmFamState) m.fam = true;
@@ -4988,6 +5008,7 @@ function pmShow() {
     pmBox = el('div', { class: 'pmbox', id: 'pm-box' }, [pmCanvas, el('p', { class: 'tdmsg', id: 'pm-msg' })]);
     pmCanvas.addEventListener('pointerdown', pmDown); pmCanvas.addEventListener('pointermove', pmMove);
     pmCanvas.addEventListener('pointerup', pmUp); pmCanvas.addEventListener('pointercancel', pmUp);
+    noSelectMap(pmCanvas);   // v53
     var o = el('div', { class: 'pmap', id: 'pmap', role: 'dialog', 'aria-label': 'Table map' }, [
       el('div', { class: 'bar pmbar' }, [el('button', { type: 'button', class: 'back', id: 'pm-close', text: '\u2039 Back', onclick: pmClose }), pmFromPlay && ST.play ? el('button', { type: 'button', class: 'btn small pmbackplay', id: 'pm-back-play', text: 'Back to Play', onclick: pmBackToPlay }) : null, el('h1', { text: 'Table map' }), el('span', { class: 'pmtname', id: 'pm-table', hidden: true }),
         el('span', { class: 'tableind pmstat ' + (tableStatus === 'connected' ? 'ok' : 'wait'), id: 'pm-status', text: tableStatusText() })]),

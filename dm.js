@@ -489,6 +489,7 @@
   function dmPing(x, y) {
     if (!M || !pingDm(M)) return;
     relayPing(okIdx(TBL.sel), Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y)), 'DM', null);
+    clearMapSel();   // v53
   }
   function lpCancel() { clearTimeout(lpTimer); lpTimer = null; lpInfo = null; }
   function lpStart(e, p) {
@@ -504,7 +505,7 @@
       if (drag && drag.kind === 'token') { drag = null; }
       drag = null;
       lpFired = true;
-      dmPing(lpInfo.x, lpInfo.y);
+      dmPing(lpInfo.x, lpInfo.y); clearMapSel();   // v53
       drawMap();
     }, 550);
   }
@@ -513,6 +514,25 @@
     if (Math.hypot(e.clientX - lpInfo.cx, e.clientY - lpInfo.cy) > 8) lpCancel();
   }
 
+
+  /* v53: keep iPhone Safari from selecting the map canvas when pinging (long-press callout / selection). */
+  function noSelectMap(cv) {
+    if (!cv) return;
+    cv.setAttribute('draggable', 'false');
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    cv.addEventListener('selectstart', function (e) { e.preventDefault(); });
+    cv.addEventListener('dragstart', function (e) { e.preventDefault(); });
+  }
+  function clearMapSel() {
+    try {
+      var s = window.getSelection();
+      if (!s || !s.rangeCount) return;
+      var a = s.anchorNode; if (a && a.nodeType !== 1) a = a.parentNode;
+      if (a && a.closest && a.closest('input, textarea, [contenteditable]')) return;   // never touch a selection inside a text field
+      if (s.toString() !== '') return;   // only clear a canvas / element selection, never selected text the DM or player chose
+      s.removeAllRanges();
+    } catch (_) { /* ignore */ }
+  }
   /* ---------------- map drawing (DM) ---------------- */
   function drawMap() {
     drawLocalDisplay();
@@ -1197,6 +1217,7 @@
     mapBox = el('div', { class: 'mapbox', id: 'map-box' }, [mapCanvas]);
     mapCanvas.addEventListener('pointerdown', onDown); mapCanvas.addEventListener('pointermove', onMove);
     mapCanvas.addEventListener('pointerup', onUp); mapCanvas.addEventListener('pointercancel', onUp);
+    noSelectMap(mapCanvas);   // v53
     box.replaceChildren.apply(box, [tableSwitcher()].concat([
       el('div', { class: 'pcard mapcard' }, [
         el('div', { class: 'maprow' }, [
