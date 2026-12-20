@@ -30,17 +30,19 @@
       birds: { on: b.on === true, freq: GAP[b.freq] ? b.freq : 'sometimes', where: b.where === 'players' ? 'players' : 'display' }
     };
     var w = cleanWx(f); WXK.forEach(function (k) { o[k] = w[k]; }); o.mist = w.mist;
+    o.wildlife = f.wildlife === true;   // v52
     return o;
   }
   function clampOp(v) { v = Number(v); if (!isFinite(v)) return 0.35; return Math.max(0.1, Math.min(0.7, Math.round(v * 100) / 100)); }
-  function anyOn(fx) { fx = cleanFx(fx); return fx.clouds.on || fx.birds.on || wxOn(fx); }
+  function anyOn(fx) { fx = cleanFx(fx); return fx.clouds.on || fx.birds.on || wxOn(fx) || !!fx.wildlife; }
   /* what a client may see: the table display always gets what is on; players only if "players' maps too" */
   function forClient(fx, isDisplay) {
     fx = cleanFx(fx);
     return {
       clouds: { on: fx.clouds.on && (isDisplay || fx.clouds.where === 'players'), count: fx.clouds.count, opacity: fx.clouds.opacity },
       birds: { on: fx.birds.on && (isDisplay || fx.birds.where === 'players'), freq: fx.birds.freq },
-      snow: fx.snow, rain: fx.rain, embers: fx.embers, tint: fx.tint, mist: fx.mist   // v51: weather shows on the table display and players' maps alike
+      snow: fx.snow, rain: fx.rain, embers: fx.embers, tint: fx.tint, mist: fx.mist,   // v51
+      wildlife: !!fx.wildlife   // v52: peeking wildlife shows on the table display and players' maps alike: weather shows on the table display and players' maps alike
     };
   }
   function reduced() { try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
@@ -54,6 +56,7 @@
     this.clouds = []; this.birds = []; this.nextBird = 0; this.t = 0; this.shown = 0; this.visits = 0;
     this.cw = 0; this.ch = 0;
     this.wx = {}; this.wxKey = ''; this.flash = 0; this.nextFlash = 0; this.flashes = 0;   // v51
+    this.peek = null; this.nextPeek = null; this.peeks = 0;   // v52
   }
   View.prototype.sync = function () {
     var c = this.canvas, o = this.ov;
@@ -160,7 +163,10 @@
       this.drawBirds(ctx, W, H, dt);
     }
     this.ov.setAttribute('data-fx', JSON.stringify({ clouds: this.fx.clouds.on ? this.clouds.length : 0, opacity: this.fx.clouds.opacity, birds: this.fx.birds.on && !still, flying: this.birds.length, visits: this.visits, still: still,
-      snow: this.fx.snow, rain: this.fx.rain, mist: !!this.fx.mist, embers: this.fx.embers, tint: this.fx.tint, flashes: this.flashes }));
+      snow: this.fx.snow, rain: this.fx.rain, mist: !!this.fx.mist, embers: this.fx.embers, tint: this.fx.tint, flashes: this.flashes,
+      wildlife: !!this.fx.wildlife, peeks: this.peeks, peeking: !!this.peek }));
+    if (this.fx.wildlife) this.drawPeek(ctx, W, H, dt, still); else this.ov.removeAttribute('data-peek');
+    if (!this.peek) this.ov.removeAttribute('data-peek');
     return true;
   };
 
@@ -174,14 +180,240 @@
   function kick() { if (!raf && views.length && !document.hidden) { last = 0; raf = requestAnimationFrame(loop); } }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) kick(); });
 
+  /* ======================= v52: peeking wildlife =======================
+     Every ~7-14 s a small wild critter pops its head out from behind a cover prop (bush, tree, rock, log,
+     barrels, crates, wagon, tent, supply pile), looks around, and ducks back in. With no cover props it peeks
+     from a little tuft near a map edge. Drawn on the same pointer-events:none overlay. */
+  var PEEK_GAP = [7, 14];
+  var CRITTERS = ['fox', 'arcticfox', 'hare', 'deer', 'owl', 'raccoon', 'squirrel'];
+  var TUFTS = ['bush', 'grass', 'snow'];
+  function easeOut(u) { return 1 - Math.pow(1 - u, 3); }
+  function easeIn(u) { return u * u * u; }
+  function coverGeom(cv) {
+    // drawn box of a cover prop, in map fractions (same maths as CSMap.propBox)
+    var cols = Math.max(2, cv.cols || 20), n = cv.n === 2 || cv.n === 3 ? cv.n : 1;
+    var m = (window.CSMap && window.CSMap.PROP_META && window.CSMap.PROP_META[cv.key]) || [1, 1];
+    var cell = 1 / cols, box = cell * n * 1.02;
+    var sc = Math.min(box / m[0], box * 1.3 / m[1]);
+    var iw = m[0] * sc, ih = m[1] * sc;
+    var bot = cv.y + cell * n * 0.42;
+    return { cx: cv.x, cy: cv.y, left: cv.x - iw / 2, right: cv.x + iw / 2, top: bot - ih, bot: bot, w: iw, h: ih, cell: cell, n: n };
+  }
+  View.prototype.pickPeekSpot = function () {
+    var cover = (this.fx && Array.isArray(this.fx.cover) ? this.fx.cover : []).filter(function (c) { return c && isFinite(c.x) && isFinite(c.y); });
+    var side = Math.random() < 0.5 ? -1 : 1;
+    if (cover.length) {
+      var pool = cover.filter(function (c) { return c !== this.lastCover; }, this);
+      if (!pool.length) pool = cover;
+      var cv = pool[Math.floor(Math.random() * pool.length)];
+      this.lastCover = cv;
+      var g = coverGeom(cv);
+      var flat = g.h < g.w * 0.72;   // logs, wagons: peek over the top
+      var mode = flat || Math.random() < 0.45 ? 'top' : 'side';
+      var size = Math.max(0.04, Math.min(0.1, g.w * 0.36));
+      if (mode === 'top') {
+        var tx = g.cx + rnd(-0.18, 0.18) * g.w;
+        var ty = g.top + g.h * (flat ? 0.42 : 0.2);
+        return { x: tx, y: ty, side: side, mode: 'top', cover: true, key: cv.key, tuft: null, size: size, line: ty };
+      }
+      var ex = side < 0 ? g.left : g.right;
+      var ey = g.top + g.h * rnd(0.5, 0.68);
+      return { x: ex, y: ey, side: side, mode: 'side', cover: true, key: cv.key, tuft: null, size: size, edge: ex };
+    }
+    var edge = Math.floor(Math.random() * 4), x, y;
+    if (edge === 0) { x = rnd(0.08, 0.92); y = rnd(0.86, 0.95); }
+    else if (edge === 1) { x = rnd(0.08, 0.92); y = rnd(0.07, 0.16); }
+    else if (edge === 2) { x = rnd(0.05, 0.12); y = rnd(0.15, 0.88); side = 1; }
+    else { x = rnd(0.88, 0.95); y = rnd(0.15, 0.88); side = -1; }
+    var tuft = this.fx && this.fx.snow && this.fx.snow !== 'off' ? 'snow' : TUFTS[Math.floor(Math.random() * 2)];
+    return { x: x, y: y, side: side, mode: 'top', cover: false, tuft: tuft, size: 0.075 };
+  };
+  View.prototype.startPeek = function () {
+    var sp = this.pickPeekSpot();
+    var kind = CRITTERS[Math.floor(Math.random() * CRITTERS.length)];
+    if (sp.tuft === 'snow' && Math.random() < 0.6) kind = Math.random() < 0.5 ? 'arcticfox' : 'hare';
+    this.peek = { kind: kind, sp: sp, t: 0, dur: rnd(3.6, 4.9), blinkAt: rnd(1.1, 2.4) };
+    this.peeks = (this.peeks || 0) + 1;
+  };
+  function ell(ctx, x, y, rx, ry, rot) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2); }
+  /* critter head drawn with its chin at y=0, centered on x=0, facing slightly toward "dir" (+1 right). Unit = head size. */
+  function critterHead(ctx, kind, dir, blink, twitch) {
+    // head with its chin near y=0, centered on x=0; drawn facing the viewer, glancing toward dir. Units = head size.
+    ctx.save();
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = 0.055;
+    var OUT = 'rgba(28,16,8,.7)';
+    var P = {
+      fox:       { fur: '#d9682b', fur2: '#a8431a', ear: '#3a2418', inner: '#f1dccb', muz: '#f8f0e2' },
+      arcticfox: { fur: '#f3f5f8', fur2: '#c5cfd9', ear: '#dfe5eb', inner: '#8d97a3', muz: '#ffffff' },
+      hare:      { fur: '#e9e2d3', fur2: '#c3b8a4', ear: '#d9d0bf', inner: '#efb6bb', muz: '#ffffff' },
+      deer:      { fur: '#ad7440', fur2: '#7d4e26', ear: '#9a6436', inner: '#ecc9a8', muz: '#e6c8a0' },
+      owl:       { fur: '#8d6a42', fur2: '#5f472a', ear: '#6e5030', inner: '#e3cf a6'.replace(' ', ''), muz: '#e9d7b0' },
+      raccoon:   { fur: '#8f8c88', fur2: '#605d5a', ear: '#6a6764', inner: '#ece6de', muz: '#efebe5' },
+      squirrel:  { fur: '#b07a4a', fur2: '#7d4f2b', ear: '#9a663c', inner: '#e6bd99', muz: '#f0dcc2' }
+    }[kind] || {};
+    var tw = twitch * 0.07;
+    function earShape(sx, kind) {
+      ctx.save(); ctx.translate(sx * 0.42, -0.78); ctx.rotate(sx * 0.25 + sx * tw);
+      if (kind === 'hare') { ctx.translate(0, -0.35); ell(ctx, 0, -0.25, 0.16, 0.7); }
+      else if (kind === 'deer') { ctx.rotate(sx * 0.9); ell(ctx, sx * 0.18, 0, 0.38, 0.19); }
+      else if (kind === 'raccoon' || kind === 'squirrel' || kind === 'owl') { ell(ctx, 0, -0.05, 0.24, 0.27); }
+      else { ctx.beginPath(); ctx.moveTo(-sx * 0.24, 0.3); ctx.lineTo(sx * 0.08, -0.62 - tw); ctx.lineTo(sx * 0.3, 0.18); ctx.closePath(); ctx.fillStyle = kind === 'fox' ? P.ear : P.fur; ctx.fill(); ctx.strokeStyle = OUT; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-sx * 0.1, 0.2); ctx.lineTo(sx * 0.07, -0.4); ctx.lineTo(sx * 0.2, 0.14); ctx.closePath(); ctx.fillStyle = P.inner; ctx.fill(); ctx.restore(); return; }
+      ctx.fillStyle = P.ear; ctx.fill(); ctx.strokeStyle = OUT; ctx.stroke();
+      ctx.save(); ctx.scale(0.55, 0.62); ctx.fillStyle = P.inner; ctx.beginPath();
+      if (kind === 'hare') ell(ctx, 0, -0.25, 0.16, 0.7); else if (kind === 'deer') ell(ctx, sx * 0.18, 0, 0.38, 0.19); else ell(ctx, 0, -0.03, 0.24, 0.27);
+      ctx.fill(); ctx.restore();
+      ctx.restore();
+    }
+    earShape(-1, kind); earShape(1, kind);
+    if (kind === 'deer') {   // small antlers
+      ctx.strokeStyle = '#6b4a2a'; ctx.lineWidth = 0.07;
+      ctx.beginPath(); ctx.moveTo(-0.22, -0.9); ctx.lineTo(-0.36, -1.42); ctx.moveTo(-0.31, -1.18); ctx.lineTo(-0.55, -1.3);
+      ctx.moveTo(0.22, -0.9); ctx.lineTo(0.36, -1.42); ctx.moveTo(0.31, -1.18); ctx.lineTo(0.55, -1.3); ctx.stroke(); ctx.lineWidth = 0.055;
+    }
+    // head
+    var hg = ctx.createRadialGradient(-0.2, -0.8, 0.1, 0, -0.5, 1.0);
+    hg.addColorStop(0, P.fur); hg.addColorStop(1, P.fur2);
+    ctx.fillStyle = hg; ctx.strokeStyle = OUT;
+    ctx.beginPath();
+    if (kind === 'fox' || kind === 'arcticfox') {
+      ctx.moveTo(-0.7, -0.72); ctx.quadraticCurveTo(-0.78, -0.3, -0.3, -0.08); ctx.quadraticCurveTo(0, 0.06, 0.3, -0.08);
+      ctx.quadraticCurveTo(0.78, -0.3, 0.7, -0.72); ctx.quadraticCurveTo(0, -1.04, -0.7, -0.72);
+    } else if (kind === 'owl') {
+      ctx.moveTo(-0.74, -0.55); ctx.bezierCurveTo(-0.74, -1.02, 0.74, -1.02, 0.74, -0.55); ctx.bezierCurveTo(0.74, -0.12, 0.3, 0.02, 0, 0.02); ctx.bezierCurveTo(-0.3, 0.02, -0.74, -0.12, -0.74, -0.55);
+    } else {
+      ctx.moveTo(-0.64, -0.55); ctx.bezierCurveTo(-0.64, -1.0, 0.64, -1.0, 0.64, -0.55); ctx.bezierCurveTo(0.64, -0.12, 0.32, 0.02, 0, 0.02); ctx.bezierCurveTo(-0.32, 0.02, -0.64, -0.12, -0.64, -0.55);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    var gx = dir * 0.035;   // glance
+    if (kind === 'fox' || kind === 'arcticfox') {
+      ctx.fillStyle = P.muz; ctx.beginPath(); ctx.moveTo(-0.52, -0.42); ctx.quadraticCurveTo(-0.3, 0.04, 0, 0.04); ctx.quadraticCurveTo(0.3, 0.04, 0.52, -0.42); ctx.quadraticCurveTo(0, -0.26, -0.52, -0.42); ctx.fill();
+      ctx.fillStyle = P.fur; ctx.beginPath(); ctx.moveTo(-0.7, -0.66); ctx.lineTo(-0.86, -0.5); ctx.lineTo(-0.66, -0.44); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0.7, -0.66); ctx.lineTo(0.86, -0.5); ctx.lineTo(0.66, -0.44); ctx.closePath(); ctx.fill();
+    } else if (kind === 'raccoon') {
+      ctx.fillStyle = P.muz; ell(ctx, 0, -0.26, 0.34, 0.24); ctx.fill();
+      ctx.fillStyle = '#26221f'; ell(ctx, -0.27, -0.58, 0.25, 0.16, -0.15); ctx.fill(); ell(ctx, 0.27, -0.58, 0.25, 0.16, 0.15); ctx.fill();
+      ctx.fillStyle = '#d8d3cc'; ctx.beginPath(); ctx.moveTo(0, -0.98); ctx.lineTo(-0.08, -0.76); ctx.lineTo(0.08, -0.76); ctx.closePath(); ctx.fill();
+    } else if (kind === 'owl') {
+      ctx.fillStyle = P.muz; ell(ctx, -0.28, -0.54, 0.29, 0.31); ctx.fill(); ell(ctx, 0.28, -0.54, 0.29, 0.31); ctx.fill();
+      ctx.strokeStyle = 'rgba(60,40,20,.5)'; ell(ctx, -0.28, -0.54, 0.29, 0.31); ctx.stroke(); ell(ctx, 0.28, -0.54, 0.29, 0.31); ctx.stroke();
+    } else {
+      ctx.fillStyle = P.muz; ell(ctx, 0, -0.22, 0.3, 0.2); ctx.fill();
+    }
+    // eyes
+    var eyeY = kind === 'owl' ? -0.55 : -0.57, ex = kind === 'owl' ? 0.28 : 0.26;
+    [-1, 1].forEach(function (s) {
+      if (blink) { ctx.strokeStyle = '#1a120c'; ctx.lineWidth = 0.055; ctx.beginPath(); ctx.moveTo(s * ex - 0.11, eyeY); ctx.quadraticCurveTo(s * ex, eyeY + 0.07, s * ex + 0.11, eyeY); ctx.stroke(); return; }
+      if (kind === 'owl') { ctx.fillStyle = '#f4c431'; ell(ctx, s * ex, eyeY, 0.2, 0.21); ctx.fill(); ctx.strokeStyle = OUT; ctx.stroke(); ctx.fillStyle = '#100b07'; ell(ctx, s * ex + gx, eyeY, 0.11, 0.12); ctx.fill(); }
+      else { ctx.fillStyle = '#140e0a'; ell(ctx, s * ex + gx, eyeY, 0.1, 0.125); ctx.fill(); }
+      ctx.fillStyle = '#fff'; ell(ctx, s * ex + gx + 0.035, eyeY - 0.045, 0.036, 0.036); ctx.fill();
+    });
+    // nose
+    if (kind === 'owl') { ctx.fillStyle = '#2e2216'; ctx.beginPath(); ctx.moveTo(-0.08, -0.36); ctx.lineTo(0.08, -0.36); ctx.lineTo(0, -0.17); ctx.closePath(); ctx.fill(); }
+    else { ctx.fillStyle = kind === 'hare' ? '#d98a96' : '#1c120c'; ell(ctx, gx, kind === 'deer' ? -0.2 : -0.25, 0.095, 0.07); ctx.fill(); }
+    // little paws gripping the cover edge (top peeks)
+    ctx.restore();
+  }
+  function drawTuft(ctx, kind, w, h) {
+    // little translucent tuft in front of the critter (drawn after the head so the head hides behind it)
+    ctx.save();
+    if (kind === 'snow') {
+      var g = ctx.createLinearGradient(0, -h, 0, 0);
+      g.addColorStop(0, 'rgba(255,255,255,.92)'); g.addColorStop(1, 'rgba(205,220,235,.92)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-w, 0);
+      ctx.quadraticCurveTo(-w * 0.6, -h * 0.95, -w * 0.15, -h * 0.7); ctx.quadraticCurveTo(w * 0.2, -h * 1.05, w * 0.55, -h * 0.65); ctx.quadraticCurveTo(w * 0.85, -h * 0.8, w, 0);
+      ctx.closePath(); ctx.fill();
+    } else {
+      var cols = kind === 'bush' ? ['#3f6b2a', '#548a34', '#6aa342'] : ['#5d7f33', '#7a9c3e', '#94b64c'];
+      for (var i = 0; i < 9; i++) {
+        var bx = -w + (i + 0.5) * (2 * w / 9), bh = h * (0.75 + 0.35 * Math.sin(i * 1.7) * Math.sin(i * 1.7));
+        ctx.fillStyle = cols[i % 3];
+        if (kind === 'bush') { ctx.beginPath(); ctx.arc(bx, -bh * 0.45, bh * 0.55, 0, Math.PI * 2); ctx.fill(); }
+        else { ctx.beginPath(); ctx.moveTo(bx - w * 0.09, 0); ctx.quadraticCurveTo(bx - w * 0.02, -bh * 0.7, bx + (i % 2 ? 1 : -1) * w * 0.12, -bh); ctx.quadraticCurveTo(bx + w * 0.06, -bh * 0.5, bx + w * 0.09, 0); ctx.closePath(); ctx.fill(); }
+      }
+      ctx.fillStyle = cols[0]; ctx.fillRect(-w, -h * 0.12, 2 * w, h * 0.12 + 1);
+    }
+    ctx.restore();
+  }
+  View.prototype.drawPeek = function (ctx, W, H, dt, still) {
+    var f = this.fx;
+    if (!f.wildlife) { this.peek = null; return; }
+    if (!this.peek) {
+      if (this.nextPeek == null) this.nextPeek = rnd(2, 5);
+      this.nextPeek -= dt;
+      if (this.nextPeek <= 0) { this.startPeek(); this.nextPeek = rnd(PEEK_GAP[0], PEEK_GAP[1]); }
+    }
+    var pk = this.peek; if (!pk) return;
+    pk.t += still ? 0 : dt;
+    var t = still ? 2.0 : pk.t;   // reduced motion: a still peek, gently faded by CSS-free alpha below
+    var out = 0.5, back = 0.45, hold = pk.dur - out - back;
+    var e;
+    if (t < out) e = easeOut(t / out);
+    else if (t < out + hold) e = 1;
+    else if (t < pk.dur) e = 1 - easeIn((t - out - hold) / back);
+    else { this.peek = null; return; }
+    var alpha = 1;
+    if (still) { var ph = (this.t % 6) / 6; alpha = 0.55 + 0.45 * Math.sin(ph * Math.PI); pk.t = 0; }
+    var sp = pk.sp, U = Math.min(W, H);
+    var S = Math.max(14, sp.size * U * 1.0);   // head unit in px
+    var px = sp.x * W, py = sp.y * H;
+    var dir = sp.side < 0 ? -1 : 1;
+    var blink = !still && pk.t > pk.blinkAt && pk.t < pk.blinkAt + 0.16;
+    var look = still ? 0 : Math.sin(Math.max(0, pk.t - out) * 1.6) * 0.08;
+    var twitch = !still && pk.t > out + 0.6 && pk.t < out + 0.85 ? 1 : 0;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // clip: the part of the head "behind" the cover is hidden. For cover props the cover is drawn on the map
+    // below this overlay, so hide everything below the ground line at the cover's front edge and (for side peeks)
+    // keep the head emerging from the side edge.
+    if (sp.cover && sp.mode === 'side') {
+      // side peek: the head slides out sideways; the half toward the cover is hidden behind it (cover is painted on the map below)
+      ctx.beginPath();
+      if (sp.side < 0) ctx.rect(0, 0, sp.edge * W + S * 0.12, H); else ctx.rect(sp.edge * W - S * 0.12, 0, W, H);
+      ctx.clip();
+    } else {
+      // top peek (over a bush / tree / log, or from a tuft): everything below the cover line is hidden
+      ctx.beginPath(); ctx.rect(0, 0, W, py + S * 0.02); ctx.clip();
+    }
+    ctx.save();
+    ctx.scale(S, S);
+    var rise = (1 - e) * 1.7;
+    if (sp.cover && sp.mode === 'side') ctx.translate(px / S - dir * (1 - e) * 1.1 + dir * 0.45, py / S + 0.55);
+    else ctx.translate(px / S, (py + rise * S) / S);
+    ctx.rotate(look * dir);
+    critterHead(ctx, pk.kind, dir, blink, twitch);
+    ctx.restore();
+    ctx.restore();
+    if (sp.cover && sp.mode === 'top') {
+      // a few leaves / needles of the cover in front of the chin, so the head reads as behind the bush
+      ctx.save(); ctx.globalAlpha = alpha; ctx.translate(px, py);
+      var leaf = sp.key === 'prop-snowy-pine' ? '#3f6b4a' : sp.key === 'prop-fallen-log' ? '#6b5a3a' : (sp.key === 'prop-bush' || sp.key === 'prop-forest-tree') ? '#4f8432' : null;
+      if (leaf) {
+        for (var li = -3; li <= 3; li++) {
+          ctx.fillStyle = li % 2 ? leaf : '#3d6a26';
+          ctx.beginPath(); ctx.arc(li * S * 0.24, S * 0.06 + Math.abs(li) * S * 0.02, S * 0.2, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+    if (!sp.cover) {
+      ctx.save(); ctx.globalAlpha = alpha * 0.95; ctx.translate(px, py + S * 0.08);
+      drawTuft(ctx, sp.tuft, S * 1.3, S * 0.9);
+      ctx.restore();
+    }
+    this.ov.setAttribute('data-peek', JSON.stringify({ kind: pk.kind, cover: sp.cover, tuft: sp.tuft, x: Math.round(sp.x * 1000) / 1000, y: Math.round(sp.y * 1000) / 1000, side: sp.side, e: Math.round(e * 100) / 100 }));
+  };
+
   /* attach/update the overlay for a map canvas. fx: settings for this viewer (already filtered), or null/off to remove. */
   function attach(canvas, fx) {
     if (!canvas || !canvas.parentNode) return;
     var parent = canvas.parentNode;
     var v = null;
     for (var i = 0; i < views.length; i++) if (views[i].canvas === canvas) v = views[i];
+    var cover = fx && Array.isArray(fx.cover) ? fx.cover : null;   // v52
     fx = fx ? cleanFx(fx) : null;
-    if (!fx || !(fx.clouds.on || fx.birds.on || wxOn(fx))) {
+    if (fx && cover) fx.cover = cover;
+    if (!fx || !(fx.clouds.on || fx.birds.on || wxOn(fx) || fx.wildlife)) {
       if (v) { v.ov.remove(); views = views.filter(function (x) { return x !== v; }); }
       var old = parent.querySelector(':scope > canvas.fxoverlay[data-for="' + canvas.id + '"]'); if (old) old.remove();
       return;
@@ -198,6 +430,8 @@
     if (fx.clouds.on && (!prev || !prev.clouds.on || prev.clouds.count !== fx.clouds.count)) v.makeClouds();
     if (fx.birds.on && (!prev || !prev.birds.on)) { var g = GAP[fx.birds.freq] || GAP.sometimes; v.nextBird = rnd(2, Math.min(8, g[0])); }
     if (!fx.birds.on) v.birds = [];
+    if (fx.wildlife && (!prev || !prev.wildlife)) { v.peek = null; v.nextPeek = rnd(1.5, 4); }   // v52
+    if (!fx.wildlife) v.peek = null;
     v.sync();
     kick();
     // static first paint (also for reduced motion, where nothing moves)

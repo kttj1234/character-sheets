@@ -381,7 +381,8 @@
       fog: MM.fogOn ? fogCopy(MM) : null, tokens: publicTokens(sheet, MM), table: ti, tableName: tableName(ti),
       fx: fxTable(MM, isViewer(p)),   // v41/v42: this table's add-ons, if the master switch allows
       minis: minisFor(MM, isViewer(p)),   // v44: mini-style tokens for this viewer on this table
-      ping: isViewer(p) ? pingDm(MM) : pingPlayers(MM) };   // v51: may this viewer ping on this table
+      ping: isViewer(p) ? pingDm(MM) : pingPlayers(MM),   // v51: may this viewer ping on this table
+      props: propsFor(MM, isViewer(p)) };   // v52: map props (players never get DM-hidden props)
   }
   function sendMapTo(pid) {
     if (!session || !MAP_ON || !M) return;
@@ -518,12 +519,12 @@
     if (!mapCanvas || !M || dmTab !== 'map') return;
     window.CSMap.fitCanvas(mapCanvas, mapBox, M.w, M.h);
     window.CSMap.draw(mapCanvas, { img: M.img, grid: M.grid, cols: M.cols, fog: M.fogOn ? M.fog : null, tokens: M.tokens.map(withPick), dm: true,
-      previewRect: drag && drag.kind === 'rect' ? drag : null, redraw: drawMap, minis: minisDm(M) });
+      previewRect: drag && drag.kind === 'rect' ? drag : null, redraw: drawMap, minis: minisDm(M), props: propsDm(M), propSel: selectedProp });
     fxUpdate();
   }
   /* v41: overlay add-ons. The DM's own map previews whatever is on; displays and players get what their setting allows. */
   /* v42: add-ons are per table. Master switches (Settings) gate everything. */
-  var WX_KEYS = ['snow', 'rain', 'mist', 'embers', 'tint', 'ping'];   // v51 master switches
+  var WX_KEYS = ['snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'wildlife'];   // v51 master switches (+ v52 peeking wildlife)
   function fxMasters() {
     var st = settings(), o = { clouds: st.clouds === true, birds: st.birds === true };
     WX_KEYS.forEach(function (k) { o[k] = st[k] === true; });
@@ -548,17 +549,20 @@
     if (!m.mist) o.mist = false;
     if (!m.embers) o.embers = 'off';
     if (!m.tint) o.tint = 'off';
+    o.wildlife = !!F.wildlife && m.wildlife;   // v52
     return o;
   }
   function fxTable(TB, isDisplay) {
     var o = fxGated(TB);
-    return o ? window.CSFx.forClient(o, isDisplay) : null;
+    var c = o ? window.CSFx.forClient(o, isDisplay) : null;
+    if (c && c.wildlife) c.cover = coverFor(TB, isDisplay);   // v52
+    return c;
   }
   function fxFor(kind, TB) {
     if (!window.CSFx || !TBL) return null;
     TB = TB || M;
     if (!TB) return null;
-    if (kind === 'dm') return fxGated(TB);
+    if (kind === 'dm') { var g = fxGated(TB); if (g && g.wildlife) g.cover = coverFor(TB, true); return g; }   // v52
     return fxTable(TB, kind === 'display');
   }
   function fxUpdate() {
@@ -581,6 +585,17 @@
     try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
     if (mapTool === 'move') {
       var t = window.CSMap.tokenAt(M.tokens, p.x, p.y, M.cols, 1 / aspect(), null, minisDm(M));
+      if (!t && propsMaster() && propsOf(M).length) {   // v52: no token here -> maybe a prop (tokens win when they overlap)
+        var pr = window.CSMap.propAt(propsOf(M), p.x, p.y, M.cols, 1 / aspect());
+        if (pr) pr = propsOf(M).filter(function (q) { return q.id === pr.id; })[0] || null;
+        if (pr) {
+          selectedProp = pr.id;
+          drag = pr.lock ? null : { kind: 'prop', p: pr, dx: pr.x - p.x, dy: pr.y - p.y };
+          drawMap(); renderPropsCard();
+          return;
+        }
+        if (selectedProp) { selectedProp = null; renderPropsCard(); }
+      }
       drag = t ? { kind: 'token', t: t, dx: minisDm(M) ? t.x - p.x : 0, dy: minisDm(M) ? t.y - p.y : 0 } : null;
       if (t && !minisDm(M)) { t.x = p.x; t.y = p.y; drawMap(); }
       selectToken(t ? t.id : null);
@@ -598,6 +613,7 @@
     e.preventDefault();
     var p = window.CSMap.pos(mapCanvas, e);
     if (drag.kind === 'token') { drag.t.x = Math.max(0, Math.min(1, p.x + (drag.dx || 0))); drag.t.y = Math.max(0, Math.min(1, p.y + (drag.dy || 0))); drawMap(); }
+    else if (drag.kind === 'prop') { drag.p.x = Math.max(0, Math.min(1, p.x + (drag.dx || 0))); drag.p.y = Math.max(0, Math.min(1, p.y + (drag.dy || 0))); drawMap(); }
     else if (drag.kind === 'rect') { drag.x1 = p.x; drag.y1 = p.y; drawMap(); }
     else { window.CSMap.fogBrush(M.fog, p.x, p.y, brushSize, drag.val); drawMap(); }
   }
@@ -611,7 +627,9 @@
     if (lpFired) { lpFired = false; drag = null; drawMap(); saveMap(); broadcastMap(); renderFogInfo(); return; }
     if (!drag || !M) { drag = null; return; }
     if (drag.kind === 'rect') window.CSMap.fogRect(M.fog, drag.x0, drag.y0, drag.x1, drag.y1, drag.val);
+    var wasProp = drag.kind === 'prop';
     drag = null; drawMap(); saveMap(); broadcastMap(); renderFogInfo();
+    if (wasProp) renderPropsCard();
   }
   var selectedTok = null;
   function selectToken(id) { selectedTok = id; renderTokenList(); }
@@ -652,6 +670,22 @@
     ['Adult Silver Dragon', 'Huge'], ['Imp', 'Tiny'], ['Quasit', 'Tiny'], ['Hell Hound', 'Medium'],
     ['Succubus', 'Medium'], ['Pit Fiend', 'Large'], ['Balor', 'Huge'], ['Hydra', 'Huge'],
     ['Purple Worm', 'Gargantuan'], ['Treant', 'Huge'], ['Beholder', 'Large'], ['Mind Flayer', 'Medium'], ['Tarrasque', 'Gargantuan']];
+  /* v52: map props. Master switch Settings > Table & DM > Map add-ons > "Map props" (off by default). */
+  var selectedProp = null;
+  var propAddKey = 'prop-campfire', propAddN = 0;
+  function propsMaster() { return settings().props === true; }
+  function propsOf(TB) { if (!TB) return []; if (!Array.isArray(TB.props)) TB.props = []; return TB.props; }
+  function propsDm(TB) { return propsMaster() && TB ? propsOf(TB) : null; }
+  function propsFor(TB, isDisplay) {
+    if (!propsMaster() || !TB) return null;
+    return propsOf(TB).filter(function (p) { return isDisplay || !p.hidden; }).map(function (p) { var o = { id: p.id, key: p.key, x: p.x, y: p.y, n: p.n }; if (p.hidden) o.hidden = true; return o; });
+  }
+  function coverFor(TB, isDisplay) {
+    if (!propsMaster() || !TB) return [];
+    return propsOf(TB).filter(function (p) { return window.CSMap.PROP_COVER[p.key] && (isDisplay || !p.hidden); })
+      .map(function (p) { return { key: p.key, x: p.x, y: p.y, n: window.CSMap.propN(p.n), cols: TB.cols || 20 }; });
+  }
+  function propChanged() { saveMap(); drawMap(); broadcastMap(); renderPropsCard(); }
   function minisMaster() { return settings().minis === true; }
   function minisOf(TB) {
     var m = TB && TB.minis && typeof TB.minis === 'object' ? TB.minis : {};
@@ -1092,6 +1126,11 @@
         kids.push(el('p', { class: 'phint', text: 'Use the \u201c\u25ce Ping\u201d tool above the map, or Shift+click / press and hold an empty spot, to drop a pulsing ring that everyone on this table sees.' }));
       }
     }
+    if (ms.wildlife) {   // v52
+      kids.push(el('h3', { class: 'fxh', text: 'Peeking wildlife' }));
+      kids.push(segPick('fx-wildlife', 'Peeking wildlife on this table', [['off', 'Off'], ['on', 'On']], F.wildlife ? 'on' : 'off', function (v) { F.wildlife = v === 'on'; fxChanged(); refreshSeg('fx-wildlife', v); }));
+      if (F.wildlife) kids.push(el('p', { class: 'phint', text: 'Every so often a fox, rabbit, deer, owl, raccoon or squirrel pops its head out from behind a bush, tree, rock or other prop, looks around, and ducks back in. With no props it peeks from a little tuft near the edge of the map.' }));
+    }
     if (ms.minis) {
       var MN = minisOf(M);
       kids.push(el('h3', { class: 'fxh', text: 'Mini-style tokens' }));
@@ -1099,6 +1138,57 @@
       if (MN.on) kids.push(segPick('fx-minis-where', 'Show on', WHERE, MN.where, function (v) { M.minis = minisOf(M); M.minis.where = v; redo(); }));
     }
     return el('div', { class: 'pcard fxcard', id: 'fx-card', 'data-table': String(sel) }, kids);
+  }
+  /* v52: "Map props" card on the DM Map tab (only when the Map props master switch is on). */
+  function propsCard() {
+    if (!propsMaster() || !TBL || !M || !window.CSMap.PROP_GROUPS) return null;
+    var list = propsOf(M);
+    var sel = el('select', { id: 'prop-pick', class: 'mapsizesel proppick', 'aria-label': 'Map prop' },
+      window.CSMap.PROP_GROUPS.map(function (g) { return el('optgroup', { label: g[0] }, g[1].map(function (r) {
+        var o = el('option', { value: r[0], text: r[1] }); if (r[0] === propAddKey) o.selected = true; return o; })); }));
+    sel.addEventListener('change', function () {
+      propAddKey = sel.value;
+      var d = window.CSMap.propDef(propAddKey);
+      if (d && !propAddN) { var sz = document.getElementById('prop-size'); if (sz) sz.value = String(d[2]); }
+    });
+    var d0 = window.CSMap.propDef(propAddKey);
+    var curN = propAddN || (d0 ? d0[2] : 1);
+    var sizeSel = el('select', { id: 'prop-size', class: 'mapsizesel', 'aria-label': 'Prop size' }, [1, 2, 3].map(function (n) {
+      var o = el('option', { value: String(n), text: n + '\u00d7' + n }); if (n === curN) o.selected = true; return o; }));
+    sizeSel.addEventListener('change', function () { propAddN = window.CSMap.propN(sizeSel.value); });
+    var addBtn = el('button', { type: 'button', class: 'btn small', id: 'prop-add', text: 'Add prop', onclick: function () {
+      var d = window.CSMap.propDef(propAddKey); if (!d) return;
+      var n = window.CSMap.propN(sizeSel.value);
+      var k = list.length, x = 0.5 + ((k % 5) - 2) * 0.06, y = 0.5 + (Math.floor(k / 5) % 4) * 0.07;
+      var p = { id: 'prop-' + uid(), key: propAddKey, x: Math.max(0.03, Math.min(0.97, x)), y: Math.max(0.03, Math.min(0.97, y)), n: n };
+      list.push(p); selectedProp = p.id; propChanged();
+    } });
+    var kids = [el('h2', { id: 'props-card-title' }, [el('span', { text: 'Map props' })]),
+      el('p', { class: 'fxfor', id: 'props-card-for', text: 'Props on ' + tableName(okIdx(TBL.sel)) }),
+      el('p', { class: 'phint', text: 'Sculpted 3D scatter props with no stand underneath. Pick a prop and a size, then Add prop. Drag props on the map with "Move tokens" selected (tokens are grabbed first when they overlap). Props sit underneath tokens and show on the table display and players\u2019 maps.' }),
+      el('div', { class: 'maprow propaddrow', id: 'prop-add-row' }, [sel, sizeSel, addBtn])];
+    var rows = list.map(function (p, i) {
+      var same = list.slice(0, i).filter(function (q) { return q.key === p.key; }).length;
+      var nm = window.CSMap.propLabel(p.key) + (same ? ' ' + (same + 1) : '');
+      var img = el('img', { class: 'propthumb', src: 'minis/' + p.key + '.webp', alt: '', loading: 'lazy' });
+      var ss = el('select', { class: 'mapsizesel propsize', 'aria-label': 'Size of ' + nm, 'data-prop': p.id }, [1, 2, 3].map(function (n) {
+        var o = el('option', { value: String(n), text: n + '\u00d7' + n }); if (n === window.CSMap.propN(p.n)) o.selected = true; return o; }));
+      ss.addEventListener('change', function () { p.n = window.CSMap.propN(ss.value); propChanged(); });
+      var lock = el('button', { type: 'button', class: 'btn alt small proplock' + (p.lock ? ' on' : ''), 'aria-pressed': String(!!p.lock), 'aria-label': (p.lock ? 'Unlock ' : 'Lock ') + nm, text: p.lock ? '\ud83d\udd12 Locked' : 'Lock',
+        onclick: function () { if (p.lock) delete p.lock; else p.lock = true; propChanged(); } });
+      var del = el('button', { type: 'button', class: 'btn alt small danger propdel', 'aria-label': 'Delete ' + nm, text: 'Delete',
+        onclick: function () { M.props = propsOf(M).filter(function (q) { return q !== p; }); if (selectedProp === p.id) selectedProp = null; propChanged(); } });
+      var name = el('button', { type: 'button', class: 'propname', text: nm, 'aria-label': 'Select ' + nm, onclick: function () { selectedProp = selectedProp === p.id ? null : p.id; drawMap(); renderPropsCard(); } });
+      return el('div', { class: 'proprow' + (selectedProp === p.id ? ' sel' : ''), 'data-prop': p.id, 'data-key': p.key }, [img, name, ss, lock, del]);
+    });
+    kids.push(el('div', { class: 'proplist', id: 'prop-list' }, rows.length ? rows : [el('p', { class: 'phint', id: 'prop-none', text: 'No props on this table yet.' })]));
+    if (rows.length) kids.push(el('div', { class: 'maprow' }, [el('button', { type: 'button', class: 'btn alt small danger', id: 'prop-clear', text: 'Remove all props', onclick: function () {
+      if (window.confirm('Remove all ' + list.length + ' props from "' + tableName(TBL.sel) + '"?')) { M.props = []; selectedProp = null; propChanged(); } } })]));
+    return el('div', { class: 'pcard propscard', id: 'props-card' }, kids);
+  }
+  function renderPropsCard() {
+    var old = document.getElementById('props-card'); if (!old) return;
+    var c = propsCard(); if (c) { old.replaceWith(c); setupFolds(); }
   }
   function renderMapTab() {
     var box = document.getElementById('dm-map'); if (!box || !M) return;
@@ -1132,6 +1222,7 @@
           onclick: function () { if (window.confirm('Remove all ghost tokens from every table?')) { clearGhosts(); toast('Ghosts cleared'); } } })]) : null,
         el('p', { class: 'phint', text: 'Drag tokens on the map with "Move tokens" selected. "Hide" keeps a token off players\' screens even outside fog.' })]),
       fxCard(),
+      propsCard(),
       el('div', { class: 'pcard' }, [
         el('h2', { text: 'Table display' }),
         el('p', { class: 'mmsg', text: 'Show the map on a tablet or TV in the middle of the table. Open this address there and enter the join code:' }),
@@ -1444,6 +1535,7 @@
     Object.keys(d).forEach(function (k) { TB[k] = d[k]; });
     TB.name = name;
     TB.img = img; TB.imgId = imgId; TB.w = w; TB.h = h; TB.grid = grid; TB.cols = cols; TB.allowMove = allow;
+    if (propsMaster()) TB.props = [];   // v52: "Clear this table" also removes its props (kept while the Map props switch is off)
     var rows = window.CSMap.fogRows(48, h / w * 48);
     TB.fog = { cols: 48, rows: rows, cells: window.CSMap.newFog(48, rows, 0) };
   }
@@ -1500,6 +1592,7 @@
       d.name = s && typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 24) : DEFAULT_NAMES[i];
       d.minis = cleanMinis(s && s.minis);   // v44: missing (older saves) = off
       d.ping = cleanPing(s && s.ping);   // v51
+      d.props = window.CSMap.cleanProps ? window.CSMap.cleanProps(s && s.props) : [];   // v52
       b.tables.push(d);
     }
     if (multi) {
@@ -1621,7 +1714,7 @@
     [0, 1, 2, 3].forEach(function (i) { var n = document.querySelector('#tbl-tab-' + i + ' .tbltabn'); if (n) { var c = playersOn(i); n.textContent = String(c); n.setAttribute('aria-label', c + (c === 1 ? ' player' : ' players')); } });
   }
   function selectTable(i) {
-    TBL.sel = okIdx(i); M = TBL.tables[TBL.sel]; selectedTok = null; drag = null;
+    TBL.sel = okIdx(i); M = TBL.tables[TBL.sel]; selectedTok = null; selectedProp = null; drag = null;
     saveMap(); renderMapTab();
   }
   function tableSwitcher() {
@@ -1757,7 +1850,7 @@
     window.CSMap.fitCanvas(ldCanvas, ldStage, MM.w, MM.h);
     var toks = publicTokens('', MM);
     ldCanvas.setAttribute('data-map', JSON.stringify({ img: (MM.img || '').length, imgId: MM.imgId, grid: !!MM.grid, fogOn: !!MM.fogOn, tokens: toks }));
-    window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay, minis: minisFor(MM, true) });
+    window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay, minis: minisFor(MM, true), props: propsFor(MM, true) });
     if (window.CSFx) window.CSFx.attach(ldCanvas, fxFor('display', MM));
     var n = document.getElementById('ld-table'); if (n) n.textContent = tableName(ldIdx);
   }
@@ -1897,6 +1990,7 @@
     d.name = typeof s.name === 'string' && cleanStr(s.name, 24).trim() ? cleanStr(s.name, 24).trim() : DEFAULT_NAMES[i];
     d.minis = cleanMinis(s.minis);   // v44
     d.ping = cleanPing(s.ping);   // v51 (weather lives in fx, cleaned by CSFx.clean)
+    d.props = window.CSMap.cleanProps ? window.CSMap.cleanProps(s.props) : [];   // v52
     return d;
   }
   function idx4(v) { v = Number(v); return v >= 0 && v < 4 && v === Math.floor(v) ? v : null; }

@@ -361,6 +361,87 @@
 
   /* view: {img, w, h, grid, cols, fog, tokens, dm, previewRect, meId}
      dm = true draws covered fog see-through and shows DM-hidden tokens. */
+  /* v52: map props. 27 sculpted 3D scatter props (minis/prop-<slug>.webp), NO stand / base / name pill.
+     A prop is {id, key, x, y, n, lock}: x,y = center of its footprint, n = footprint in squares (1..3). */
+  var PROP_GROUPS = [
+    ['Camp & Travel', [['prop-campfire', 'Campfire', 1], ['prop-tent', 'Tent', 2], ['prop-wagon', 'Wooden Wagon / Cart', 2], ['prop-rowboat', 'Rowboat', 2], ['prop-dogsled', 'Dogsled', 2], ['prop-supply-pile', 'Supply Pile', 1]]],
+    ['Dungeon & Loot', [['prop-chest-closed', 'Treasure Chest', 1], ['prop-chest-open', 'Open Treasure Chest', 1], ['prop-wooden-door', 'Wooden Door', 1], ['prop-iron-gate', 'Iron Gate / Portcullis', 2], ['prop-brazier-altar', 'Lit Brazier / Stone Altar', 1], ['prop-floor-trap', 'Floor Trap', 1], ['prop-bones', 'Pile of Bones', 1], ['prop-arcane-portal', 'Arcane Portal', 2]]],
+    ['Tavern & Town', [['prop-barrels', 'Wooden Barrels', 1], ['prop-crates', 'Wooden Crates', 1], ['prop-tavern-table', 'Tavern Table', 2], ['prop-bookshelf', 'Bookshelf', 1], ['prop-anvil-forge', 'Anvil & Forge', 1], ['prop-market-stall', 'Market Stall', 2], ['prop-lantern-post', 'Lantern Post', 1]]],
+    ['Outdoors & Terrain', [['prop-boulder', 'Boulder / Rock', 1], ['prop-fallen-log', 'Fallen Log', 2], ['prop-forest-tree', 'Forest Tree', 2], ['prop-snowy-pine', 'Snowy Pine Tree', 2], ['prop-bush', 'Bush / Shrub', 1], ['prop-ice-spire', 'Ice Spire / Crystal', 1]]]
+  ];
+  var PROP_META = {"prop-anvil-forge":[448,411],"prop-arcane-portal":[302,448],"prop-barrels":[367,378],"prop-bones":[436,321],"prop-bookshelf":[226,448],"prop-boulder":[448,405],"prop-brazier-altar":[298,448],"prop-bush":[448,432],"prop-campfire":[448,413],"prop-chest-closed":[448,404],"prop-chest-open":[394,448],"prop-crates":[421,448],"prop-dogsled":[448,357],"prop-fallen-log":[448,283],"prop-floor-trap":[448,314],"prop-forest-tree":[345,448],"prop-ice-spire":[357,448],"prop-iron-gate":[448,440],"prop-lantern-post":[116,448],"prop-market-stall":[397,448],"prop-rowboat":[448,199],"prop-snowy-pine":[272,448],"prop-supply-pile":[448,373],"prop-tavern-table":[448,323],"prop-tent":[448,354],"prop-wagon":[448,344],"prop-wooden-door":[412,448]};
+  /* props a wild animal can peek out from behind */
+  var PROP_COVER = { 'prop-bush': 1, 'prop-forest-tree': 1, 'prop-snowy-pine': 1, 'prop-boulder': 1, 'prop-fallen-log': 1, 'prop-barrels': 1, 'prop-crates': 1, 'prop-wagon': 1, 'prop-tent': 1, 'prop-supply-pile': 1 };
+  function propDef(k) { for (var i = 0; i < PROP_GROUPS.length; i++) for (var j = 0; j < PROP_GROUPS[i][1].length; j++) if (PROP_GROUPS[i][1][j][0] === k) return PROP_GROUPS[i][1][j]; return null; }
+  function propLabel(k) { var d = propDef(k); return d ? d[1] : k; }
+  function propN(n) { n = Math.round(Number(n)); return n === 2 || n === 3 ? n : 1; }
+  function cleanProps(list) {
+    if (!Array.isArray(list)) return [];
+    return list.slice(0, 200).map(function (p, i) {
+      if (!p || typeof p !== 'object' || !PROP_META[p.key]) return null;
+      var x = Number(p.x), y = Number(p.y);
+      if (!isFinite(x) || !isFinite(y)) return null;
+      var o = { id: typeof p.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(p.id) ? p.id : 'prop-' + i + '-' + Math.random().toString(36).slice(2, 8), key: p.key, x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)), n: propN(p.n) };
+      if (p.lock) o.lock = true;
+      if (p.hidden) o.hidden = true;
+      return o;
+    }).filter(Boolean);
+  }
+  /* geometry of a drawn prop in canvas pixels */
+  function propBox(p, W, H, cols) {
+    var cell = W / cols, n = propN(p.n), m = PROP_META[p.key] || [1, 1];
+    var box = cell * n * 1.02;
+    var sc = Math.min(box / m[0], box * 1.3 / m[1]);
+    var iw = m[0] * sc, ih = m[1] * sc;
+    var cx = p.x * W, cy = p.y * H;
+    var bot = cy + cell * n * 0.42;
+    return { x: cx, y: cy, cell: cell, n: n, iw: iw, ih: ih, left: cx - iw / 2, top: bot - ih, bot: bot, right: cx + iw / 2 };
+  }
+  function drawProps(ctx, view, W, H, cols, fog) {
+    var list = cleanProps(view.props).sort(function (a, b) { return a.y - b.y; });
+    var drawn = [];
+    list.forEach(function (p) {
+      var covered = isFogged(fog, p.x, p.y);
+      if (!view.dm && (covered || p.hidden)) return;
+      var g = propBox(p, W, H, cols);
+      var e = miniImg(p.key, view.redraw);
+      ctx.save();
+      if (view.dm && (covered || p.hidden)) ctx.globalAlpha = 0.45;
+      // soft ground drop shadow only (no stand, no colored base)
+      ctx.save(); ctx.translate(g.x + g.cell * 0.04, g.bot - g.ih * 0.02); ctx.scale(1, 0.3);
+      var sr = Math.max(g.iw * 0.5, g.cell * 0.3), sg = ctx.createRadialGradient(0, 0, 0, 0, 0, sr);
+      sg.addColorStop(0, 'rgba(20,12,5,.42)'); sg.addColorStop(0.7, 'rgba(20,12,5,.22)'); sg.addColorStop(1, 'rgba(20,12,5,0)');
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(0, 0, sr, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      if (e.ok) {
+        var sh = shadowMask(e), shh = g.ih * 0.3;
+        ctx.save(); ctx.globalAlpha *= 0.22;
+        ctx.setTransform(ctx.getTransform().multiply(new DOMMatrix([1, 0, -0.6, 1, g.x + g.cell * 0.04, g.bot])));
+        ctx.drawImage(sh, -g.iw / 2, -shh, g.iw, shh); ctx.restore();
+        ctx.imageSmoothingEnabled = true; if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(e.img, g.left, g.top, g.iw, g.ih);
+      }
+      if (view.dm && view.propSel && view.propSel === p.id) {
+        ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = Math.max(2, g.cell * 0.06); ctx.setLineDash([g.cell * 0.18, g.cell * 0.12]);
+        var pad = g.cell * 0.08;
+        ctx.strokeRect(g.left - pad, g.top - pad, g.iw + pad * 2, g.ih + pad * 2);
+      }
+      ctx.restore();
+      drawn.push({ id: p.id, key: p.key, n: g.n, loaded: !!e.ok, lock: !!p.lock, x: Math.round(g.x), y: Math.round(g.y), left: Math.round(g.left), top: Math.round(g.top), w: Math.round(g.iw), h: Math.round(g.ih), bot: Math.round(g.bot), cell: Math.round(g.cell * 10) / 10 });
+    });
+    return drawn;
+  }
+  function propAt(props, x, y, cols, aspect) {
+    // topmost (nearest) prop whose drawn picture or footprint contains the point
+    var list = cleanProps(props).sort(function (a, b) { return b.y - a.y; });
+    var ar = aspect || 1;
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i], g = propBox(p, 1, 1 / ar, Math.max(2, cols || 20));   // work in width units
+      var yy = y / ar;
+      if (x >= g.left && x <= g.right && yy >= g.top && yy <= Math.max(g.bot, g.y + g.cell * g.n * 0.5)) return p;
+    }
+    return null;
+  }
+
   function draw(canvas, view) {
     var ctx = canvas.getContext('2d');
     var W = canvas.width, H = canvas.height;
@@ -378,6 +459,8 @@
     }
     var fog = view.fog;
     var tsize = W / cols * 0.86;
+    var propsDrawn = null;
+    if (view.props && view.props.length) propsDrawn = drawProps(ctx, view, W, H, cols, fog);   // v52: props sit under the tokens
     canvas.setAttribute('data-minis', view.minis ? '1' : '0');
     var tokList = (view.tokens || []).slice();
     if (view.minis) tokList.sort(function (a, b) { return a.y - b.y; });   // v44: nearer standees drawn on top
@@ -419,6 +502,7 @@
       }
     });
     if (drawn) canvas.setAttribute('data-minis-drawn', JSON.stringify(drawn)); else canvas.removeAttribute('data-minis-drawn');
+    if (propsDrawn) canvas.setAttribute('data-props-drawn', JSON.stringify(propsDrawn)); else canvas.removeAttribute('data-props-drawn');
     if (fog && fog.cells) {
       var fw = W / fog.cols, fh = H / fog.rows;
       ctx.save();
@@ -537,5 +621,6 @@
     SIZES: SIZES, normSize: normSize, footprint: footprint,
     MINI_CLASSES: MINI_CLASSES, MINI_RACES: MINI_RACES, MINI_RACE_KEYS: MINI_RACE_KEYS, MINI_FAMILIARS: MINI_FAMILIARS, MINI_META: MINI_META, classKey: classKey, raceKey: raceKey, raceLabel: raceLabel, monsterKey: monsterKey, famKey: famKey,
     MINI_NPC_GROUPS: MINI_NPC_GROUPS, MINI_NPCS: MINI_NPCS, MINI_NPC_KEYS: MINI_NPC_KEYS, npcKey: npcKey, npcLabel: npcLabel,
-    miniKey: miniKey, miniSrc: miniSrc, capName: cap };
+    miniKey: miniKey, miniSrc: miniSrc, capName: cap,
+    PROP_GROUPS: PROP_GROUPS, PROP_META: PROP_META, PROP_COVER: PROP_COVER, propLabel: propLabel, propDef: propDef, propN: propN, cleanProps: cleanProps, propAt: propAt, propBox: propBox };
 })();

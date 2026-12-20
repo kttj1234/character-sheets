@@ -767,3 +767,10 @@ h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > 
 .tblswitch.dmfolded > :not(#now-disp){display:none !important}
 .tblswitch.dmfolded > #now-disp > :not(.dmfoldhd){display:none !important}
 .tblswitch.dmfolded > #now-disp{display:block !important}
+/* v52: map props list on the DM Map tab */
+.proplist{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.proprow{display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid rgba(120,90,50,.25);border-radius:8px;flex-wrap:wrap}
+.proprow.sel{border-color:#d9a52a;box-shadow:0 0 0 1px #d9a52a inset}
+.propthumb{width:40px;height:40px;object-fit:contain;flex:none}
+.propname{flex:1 1 90px;min-width:0;text-align:left;background:none;border:0;font:inherit;font-weight:600;color:inherit;cursor:pointer;padding:4px 2px}
+.propaddrow select{max-width:100%}
