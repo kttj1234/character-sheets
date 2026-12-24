@@ -55,8 +55,8 @@
     p('“+ New character” opens a chooser. Which choices appear depends on the Character builder and Quick character switches:'),
     ul([
       [b('Blank sheet.'), ' An empty character sheet that you fill in yourself. If both switches are off, “+ New character” opens a blank sheet directly.'],
-      [b('Step by step.'), ' The character builder (needs the Character builder switch). Choose race, class, background, ability scores and more, one step at a time, from 2014 rules content or your own entries. On the ability score step you can use the standard array, roll scores with per-roll buttons, or type scores.'],
-      [b('Quick character.'), ' (Needs the Quick character switch.) Pick a level and get a complete, ready-to-play character in one tap.']
+      [b('Step by step.'), ' The character builder (needs the Character builder switch). Choose race, class, background, ability scores and more, one step at a time, from 2014 rules content or your own entries. From version 56 the Race step lists all 20 playable races that have minis (the 9 core races plus Kobold, Goliath, Aasimar, Tabaxi, Tortle, Goblin, Firbolg, Kenku, Genasi, Warforged and Harengon), with their subraces where they have them. On the ability score step you can use the standard array, roll scores with per-roll buttons, or type scores.'],
+      [b('Quick character.'), ' (Needs the Quick character switch.) Pick a level and get a complete, ready-to-play character in one tap. From version 56 its Race option lists the same 20 playable races as the builder.']
     ])
   ]);
 
@@ -260,6 +260,7 @@
 
   /* ---------- what's new ---------- */
   var WHATSNEW = [
+    [56, '11 more races in character creation: Build a character (Step by step) and Quick character now list all 20 playable races that have minis: the 9 core 2014 Player’s Handbook races plus Kobold, Goliath, Aasimar (Protector, Scourge, Fallen), Tabaxi, Tortle, Goblin, Firbolg, Kenku, Genasi (Air, Earth, Fire, Water), Warforged and Harengon. Each comes with its 2014-era ability bonuses, size, speed, languages, skill proficiencies and traits, and the new character gets its matching race mini. Warforged and Harengon let you choose which abilities get their bonuses, and Kenku lets you choose 2 skills from Acrobatics, Deception, Sleight of Hand and Stealth. From now on, a race or character option added to one side is added to the other too.'],
     [55, 'Any mini for NPCs and monsters: with Mini-style tokens on, “Add NPC” and “Add monster” have a “Pick mini…” button, and the Mini menu of placed NPC and monster tokens opens the same picker with four tabs (NPCs, Heroes, Monsters, Familiars) and a search box that searches all of them. So an NPC “Goblin Soldier” can use the Goblin Fighter mini, or a monster can use an NPC, hero or familiar mini. Blank names are filled in from the chosen mini, and Male / Female switches a chosen hero mini between male and female.'],
     [54, '10 more playable race minis: Goliath, Aasimar, Tabaxi, Tortle, Goblin, Firbolg, Kenku, Genasi, Warforged and Harengon now have sculpted 3D minis for all 12 2014 classes in Male and Female (240 new minis, bringing character minis to 480 across 20 races). Race is picked automatically from the sheet’s Race field (including subraces such as Fire Genasi or Protector Aasimar) or chosen in the Race dropdown on the sheet’s Table mini card and in the DM Tokens list.'],
     [53, 'Map ping on iPhone. Tapping or pressing and holding the map to ping no longer selects the map, so you do not have to unselect it after each ping. Everything else on the map works the same.'],

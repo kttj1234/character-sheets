@@ -1927,7 +1927,7 @@ var RULES = null, rulesP = null;
 function loadRules() {
   if (RULES) return Promise.resolve(RULES);
   if (!rulesP) rulesP = fetch('assets/srd-rules.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(function (j) { RULES = addPhbBackgrounds(j); return j; }).catch(function (e) { rulesP = null; throw e; });
+    .then(function (j) { RULES = addExtraRaces(addPhbBackgrounds(j)); return j; }).catch(function (e) { rulesP = null; throw e; });
   return rulesP;
 }
 function spellList() { return loadSpells().then(function (db) { return Object.keys(db.map).map(function (k) { return db.map[k]; }); }); }
@@ -2035,6 +2035,33 @@ var PHB_BACKGROUNDS = [
     eq: ['Small knife', 'Map of the city you grew up in', 'Pet mouse', 'Token to remember your parents by', 'Clothes, common', 'Pouch'], eqo: [],
     feat: { n: 'City Secrets', d: 'You know the hidden passages and alleys of cities, and out of combat you and companions you lead can travel through a city twice as fast as normal.' } }
 ];
+/* =====================================================================
+   v56: 11 more playable races (2014-era rules) in character creation, matching the 20 playable race minis:
+   Kobold, Goliath, Aasimar, Tabaxi, Tortle, Goblin, Firbolg, Kenku, Genasi, Warforged and Harengon.
+   Mechanics and names only (short summaries), added to RULES.races for Build a character and Quick character.
+   Extra fields: sko = choose sko.n skills (from sko.sk, or any skill if no list); abo2 = a second chosen ability gets +1
+   (Harengon: +2 to one chosen ability, +1 to a different one).
+   ===================================================================== */
+var EXTRA_RACES = [
+  {"n": "Kobold", "size": "Small", "spd": 30, "ab": {"dex": 2}, "abo": null, "lang": ["Common", "Draconic"], "langn": 0, "sk": [], "op": [], "spo": null, "tr": [{"n": "Darkvision", "d": "You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You see only shades of gray in darkness."}, {"n": "Grovel, Cower, and Beg", "d": "As an action on your turn, you can cower pathetically to distract nearby foes. Until the end of your next turn, your allies gain advantage on attack rolls against enemies within 10 feet of you that can see you. Once you use this trait, you cannot use it again until you finish a short or long rest."}, {"n": "Pack Tactics", "d": "You have advantage on an attack roll against a creature if at least one of your allies is within 5 feet of the creature and the ally is not incapacitated."}, {"n": "Sunlight Sensitivity", "d": "You have disadvantage on attack rolls and on Wisdom (Perception) checks that rely on sight when you, the target of your attack, or whatever you are trying to perceive is in direct sunlight."}], "sub": [], "age": "", "align": ""},
+  {"n": "Goliath", "size": "Medium", "spd": 30, "ab": {"str": 2, "con": 1}, "abo": null, "lang": ["Common", "Giant"], "langn": 0, "sk": ["athletics"], "op": [], "spo": null, "tr": [{"n": "Natural Athlete", "d": "You have proficiency in the Athletics skill."}, {"n": "Stone's Endurance", "d": "You can focus yourself to occasionally shrug off injury. When you take damage, you can use your reaction to roll a d12. Add your Constitution modifier to the number rolled, and reduce the damage by that total. After you use this trait, you cannot use it again until you finish a short or long rest."}, {"n": "Powerful Build", "d": "You count as one size larger when determining your carrying capacity and the weight you can push, drag, or lift."}, {"n": "Mountain Born", "d": "You are acclimated to high altitude, including elevations above 20,000 feet. You are also naturally adapted to cold climates."}], "sub": [], "age": "", "align": ""},
+  {"n": "Aasimar", "size": "Medium", "spd": 30, "ab": {"cha": 2}, "abo": null, "lang": ["Common", "Celestial"], "langn": 0, "sk": [], "op": [], "spo": null, "tr": [{"n": "Darkvision", "d": "You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You see only shades of gray in darkness."}, {"n": "Celestial Resistance", "d": "You have resistance to necrotic damage and radiant damage."}, {"n": "Healing Hands", "d": "As an action, you can touch a creature and cause it to regain a number of hit points equal to your level. Once you use this trait, you cannot use it again until you finish a long rest."}, {"n": "Light Bearer", "d": "You know the light cantrip. Charisma is your spellcasting ability for it."}], "sub": [{"n": "Protector Aasimar", "ab": {"wis": 1}, "tr": [{"n": "Radiant Soul", "d": "Starting at 3rd level, you can use your action to unleash the divine energy within yourself, causing your eyes to glimmer and two luminous, incorporeal wings to sprout from your back. Your transformation lasts for 1 minute or until you end it as a bonus action. During it, you have a flying speed of 30 feet, and once on each of your turns, you can deal extra radiant damage to one target when you deal damage to it with an attack or a spell. The extra radiant damage equals your level. Once you use this trait, you cannot use it again until you finish a long rest."}], "sk": [], "op": [], "langn": 0}, {"n": "Scourge Aasimar", "ab": {"con": 1}, "tr": [{"n": "Radiant Consumption", "d": "Starting at 3rd level, you can use your action to unleash the divine energy within yourself, causing a searing light to radiate from you, pour out of your eyes and mouth, and threaten to char you. Your transformation lasts for 1 minute or until you end it as a bonus action. During it, you shed bright light in a 10-foot radius and dim light for an additional 10 feet, and at the end of each of your turns, you and each creature within 10 feet of you take radiant damage equal to half your level (rounded up). Once on each of your turns, you can deal extra radiant damage to one target when you deal damage to it with an attack or a spell. The extra radiant damage equals your level. Once you use this trait, you cannot use it again until you finish a long rest."}], "sk": [], "op": [], "langn": 0}, {"n": "Fallen Aasimar", "ab": {"str": 1}, "tr": [{"n": "Necrotic Shroud", "d": "Starting at 3rd level, you can use your action to unleash the divine energy within yourself, causing your eyes to turn into pools of darkness and two skeletal, ghostly, flightless wings to sprout from your back. The instant you transform, other creatures within 10 feet of you that can see you must each succeed on a Charisma saving throw (DC 8 + your proficiency bonus + your Charisma modifier) or become frightened of you until the end of your next turn. Your transformation lasts for 1 minute or until you end it as a bonus action. During it, once on each of your turns, you can deal extra necrotic damage to one target when you deal damage to it with an attack or a spell. The extra necrotic damage equals your level. Once you use this trait, you cannot use it again until you finish a long rest."}], "sk": [], "op": [], "langn": 0}], "age": "", "align": ""},
+  {"n": "Tabaxi", "size": "Medium", "spd": 30, "ab": {"dex": 2, "cha": 1}, "abo": null, "lang": ["Common"], "langn": 1, "sk": ["perception", "stealth"], "op": [], "spo": null, "tr": [{"n": "Darkvision", "d": "You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You see only shades of gray in darkness."}, {"n": "Feline Agility", "d": "Your reflexes and agility allow you to move with a burst of speed. When you move on your turn in combat, you can double your speed until the end of the turn. Once you use this trait, you cannot use it again until you move 0 feet on one of your turns."}, {"n": "Cat's Claws", "d": "Because of your claws, you have a climbing speed of 20 feet. In addition, your claws are natural weapons, which you can use to make unarmed strikes. If you hit with them, you deal slashing damage equal to 1d4 + your Strength modifier, instead of the bludgeoning damage normal for an unarmed strike."}, {"n": "Cat's Talent", "d": "You have proficiency in the Perception and Stealth skills."}], "sub": [], "age": "", "align": ""},
+  {"n": "Tortle", "size": "Medium", "spd": 30, "ab": {"str": 2, "wis": 1}, "abo": null, "lang": ["Common", "Aquan"], "langn": 0, "sk": ["survival"], "op": [], "spo": null, "tr": [{"n": "Claws", "d": "Your claws are natural weapons, which you can use to make unarmed strikes. If you hit with them, you deal slashing damage equal to 1d4 + your Strength modifier."}, {"n": "Hold Breath", "d": "You can hold your breath for up to 1 hour at a time."}, {"n": "Natural Armor", "d": "Your shell gives you a base AC of 17 (your Dexterity modifier does not affect this number). You cannot wear armor, but a shield still adds its bonus as normal."}, {"n": "Shell Defense", "d": "You can withdraw into your shell as an action. Until you emerge, you gain a +4 bonus to AC, and you have advantage on Strength and Constitution saving throws. While in your shell, you are prone, your speed is 0 and cannot increase, you have disadvantage on Dexterity saving throws, you cannot take reactions, and the only action you can take is a bonus action to emerge from your shell."}, {"n": "Survival Instinct", "d": "You have proficiency in the Survival skill."}], "sub": [], "age": "", "align": ""},
+  {"n": "Goblin", "size": "Small", "spd": 30, "ab": {"dex": 2, "con": 1}, "abo": null, "lang": ["Common", "Goblin"], "langn": 0, "sk": [], "op": [], "spo": null, "tr": [{"n": "Darkvision", "d": "You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You see only shades of gray in darkness."}, {"n": "Fury of the Small", "d": "When you damage a creature with an attack or a spell and the creature’s size is larger than yours, you can cause the attack or spell to deal extra damage to the creature. The extra damage equals your level. Once you use this trait, you cannot use it again until you finish a short or long rest."}, {"n": "Nimble Escape", "d": "You can take the Disengage or Hide action as a bonus action on each of your turns."}], "sub": [], "age": "", "align": ""},
+  {"n": "Firbolg", "size": "Medium", "spd": 30, "ab": {"wis": 2, "str": 1}, "abo": null, "lang": ["Common", "Elvish", "Giant"], "langn": 0, "sk": [], "op": [], "spo": null, "tr": [{"n": "Firbolg Magic", "d": "You can cast detect magic and disguise self with this trait, using Wisdom as your spellcasting ability for them. Once you cast either spell, you cannot cast it again with this trait until you finish a short or long rest. When you use this version of disguise self, you can seem up to 3 feet shorter than normal, allowing you to more easily blend in with humans and elves."}, {"n": "Hidden Step", "d": "As a bonus action, you can magically turn invisible until the start of your next turn or until you attack, make a damage roll, or force someone to make a saving throw. Once you use this trait, you cannot use it again until you finish a short or long rest."}, {"n": "Powerful Build", "d": "You count as one size larger when determining your carrying capacity and the weight you can push, drag, or lift."}, {"n": "Speech of Beast and Leaf", "d": "You have the ability to communicate in a limited manner with beasts and plants. They can understand the meaning of your words, though you have no special ability to understand them in return. You have advantage on all Charisma checks you make to influence them."}], "sub": [], "age": "", "align": ""},
+  {"n": "Kenku", "size": "Medium", "spd": 30, "ab": {"dex": 2, "wis": 1}, "abo": null, "lang": ["Common", "Auran"], "langn": 0, "sk": [], "op": [], "spo": null, "tr": [{"n": "Expert Forgery", "d": "You can duplicate other creatures’ handwriting and craftwork. You have advantage on all checks made to produce forgeries or duplicates of existing objects."}, {"n": "Kenku Training", "d": "You are proficient in your choice of two of the following skills: Acrobatics, Deception, Sleight of Hand, and Stealth."}, {"n": "Mimicry", "d": "You can mimic sounds you have heard, including voices. A creature that hears the sounds can tell they are imitations with a successful Wisdom (Insight) check opposed by your Charisma (Deception) check."}], "sub": [], "age": "", "align": "", "sko": {"n": 2, "sk": ["acrobatics", "deception", "sleight_of_hand", "stealth"]}},
+  {"n": "Genasi", "size": "Medium", "spd": 30, "ab": {"con": 2}, "abo": null, "lang": ["Common", "Primordial"], "langn": 0, "sk": [], "op": [], "spo": null, "tr": [], "sub": [{"n": "Air Genasi", "ab": {"dex": 1}, "tr": [{"n": "Unending Breath", "d": "You can hold your breath indefinitely while you are not incapacitated."}, {"n": "Mingle with the Wind", "d": "You can cast the levitate spell once with this trait, requiring no material components, and you regain the ability to cast it this way when you finish a long rest. Constitution is your spellcasting ability for it."}], "sk": [], "op": [], "langn": 0}, {"n": "Earth Genasi", "ab": {"str": 1}, "tr": [{"n": "Earth Walk", "d": "You can move across difficult terrain made of earth or stone without expending extra movement."}, {"n": "Merge with Stone", "d": "You can cast the pass without trace spell once with this trait, requiring no material components, and you regain the ability to cast it this way when you finish a long rest. Constitution is your spellcasting ability for it."}], "sk": [], "op": [], "langn": 0}, {"n": "Fire Genasi", "ab": {"int": 1}, "tr": [{"n": "Darkvision", "d": "You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You see only shades of gray in darkness."}, {"n": "Fire Resistance", "d": "You have resistance to fire damage."}, {"n": "Reach to the Blaze", "d": "You know the produce flame cantrip. Once you reach 3rd level, you can cast the burning hands spell once with this trait as a 1st-level spell, and you regain the ability to cast it this way when you finish a long rest. Constitution is your spellcasting ability for these spells."}], "sk": [], "op": [], "langn": 0}, {"n": "Water Genasi", "ab": {"wis": 1}, "tr": [{"n": "Acid Resistance", "d": "You have resistance to acid damage."}, {"n": "Amphibious", "d": "You can breathe air and water."}, {"n": "Swim", "d": "You have a swimming speed of 30 feet."}, {"n": "Call to the Wave", "d": "You know the shape water cantrip. When you reach 3rd level, you can cast the create or destroy water spell as a 2nd-level spell once with this trait, and you regain the ability to cast it this way when you finish a long rest. Constitution is your spellcasting ability for these spells."}], "sk": [], "op": [], "langn": 0}], "age": "", "align": ""},
+  {"n": "Warforged", "size": "Medium", "spd": 30, "ab": {"con": 2}, "abo": {"n": 1, "b": 1, "from": ["str", "dex", "int", "wis", "cha"]}, "lang": ["Common"], "langn": 1, "sk": [], "op": [], "spo": null, "tr": [{"n": "Constructed Resilience", "d": "You were created to have remarkable fortitude, represented by the following benefits: you have advantage on saving throws against being poisoned, and you have resistance to poison damage; you don’t need to eat, drink, or breathe; you are immune to disease; you don’t need to sleep, and magic can’t put you to sleep."}, {"n": "Sentry's Rest", "d": "When you take a long rest, you must spend at least six hours in an inactive, motionless state, rather than sleeping. In this state, you appear inert, but it doesn’t render you unconscious, and you can see and hear as normal."}, {"n": "Integrated Protection", "d": "Your body has built-in defensive layers, which can be enhanced with armor. You gain a +1 bonus to Armor Class. You can don only armor with which you have proficiency. To don armor, you must incorporate it into your body over the course of 1 hour, during which you remain in contact with the armor. To doff armor, you must spend 1 hour removing it. You can rest while donning or doffing armor in this way. While you live, your armor can’t be removed from your body against your will."}, {"n": "Specialized Design", "d": "You gain one skill proficiency and one tool proficiency of your choice."}], "sub": [], "age": "", "align": "", "sko": {"n": 1}},
+  {"n": "Harengon", "size": "Medium", "spd": 30, "ab": {}, "abo": {"n": 1, "b": 2, "from": ["str", "dex", "con", "int", "wis", "cha"]}, "lang": ["Common"], "langn": 1, "sk": ["perception"], "op": [], "spo": null, "tr": [{"n": "Hare-Trigger", "d": "You can add your proficiency bonus to your initiative rolls."}, {"n": "Leporine Senses", "d": "You have proficiency in the Perception skill."}, {"n": "Lucky Footwork", "d": "When you fail a Dexterity saving throw, you can use your reaction to roll a d4 and add it to the save, potentially turning the failure into a success. You can’t use this reaction if you’re prone or your speed is 0."}, {"n": "Rabbit Hop", "d": "As a bonus action, you can jump a number of feet equal to five times your proficiency bonus, without provoking opportunity attacks. You can use this trait only if your speed is greater than 0. You can use it a number of times equal to your proficiency bonus, and you regain all expended uses when you finish a long rest."}], "sub": [], "age": "", "align": "", "abo2": true}
+];
+function addExtraRaces(R) {
+  if (!R || !R.races || R.racesX) return R;
+  EXTRA_RACES.forEach(function (x) { if (!R.races.some(function (r) { return r.n === x.n; })) R.races.push(JSON.parse(JSON.stringify(x))); });
+  ['Aquan', 'Auran'].forEach(function (l) { if (R.languages && R.languages.indexOf(l) < 0) R.languages.push(l); });
+  R.racesX = true;
+  return R;
+}
 function addPhbBackgrounds(R) {
   if (!R || R.bgAll) return R;
   var aco = R.backgrounds.filter(function (b) { return b.n === 'Acolyte'; })[0];
@@ -2304,7 +2331,7 @@ function bgApply(sheet, newName, o) {
 /* ---------- character builder ---------- */
 var BLD = null;
 function newBuild() {
-  return { step: 0, name: '', player: '', align: '', alignCustom: '', race: '', raceCustom: '', speed: '30', cab2: 'con', cab1: 'dex', rtraits: '', sub: '', subCustom: '', abo: [],
+  return { step: 0, name: '', player: '', align: '', alignCustom: '', race: '', raceCustom: '', speed: '30', cab2: 'con', cab1: 'dex', rtraits: '', sub: '', subCustom: '', abo: [], abo2: '',
     cls: '', clsCustom: '', hd: '8', save1: 'str', save2: 'con', cast: '', cfeat: '', subclass: '', bg: '', bgCustom: '', bgsk1: 'insight', bgsk2: 'perception', bgFeat: '', bgLangn: '0', bgEq: '', bgGold: '10', bgtools: [],
     method: 'array', arr: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, pb: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }, rolls: [], rollAs: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, man: { str: '10', dex: '10', con: '10', int: '10', wis: '10', cha: '10' },
     skills: [], tools: null, langs: [], langCustom: '', eqo: {}, bgeqo: {}, eqCustom: '', cantrips: [], spells: [], cantripsCustom: '', spellsCustom: '', spellsDB: null };
@@ -2316,7 +2343,7 @@ function bBg() { return RULES && RULES.backgrounds.filter(function (b) { return 
 function raceBonus() {
   var out = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, r = bRace(), s = bSub();
   if (BLD.race === '__custom') { out[BLD.cab2] += 2; if (BLD.cab1) out[BLD.cab1] += 1; return out; }
-  if (r) { Object.keys(r.ab).forEach(function (k) { out[k] += r.ab[k]; }); if (r.abo) BLD.abo.forEach(function (k) { out[k] += r.abo.b; }); }
+  if (r) { Object.keys(r.ab).forEach(function (k) { out[k] += r.ab[k]; }); if (r.abo) BLD.abo.forEach(function (k) { out[k] += r.abo.b; }); if (r.abo2 && BLD.abo2 && BLD.abo.indexOf(BLD.abo2) < 0) out[BLD.abo2] += 1; }
   if (s) Object.keys(s.ab).forEach(function (k) { out[k] += s.ab[k]; });
   return out;
 }
@@ -2353,7 +2380,8 @@ function fixedSkills() {
   if (BLD.bg === '__custom') [BLD.bgsk1, BLD.bgsk2].forEach(function (k) { if (k) o[k] = 'background'; });
   return o;
 }
-function anySkillN() { var r = bRace(), n = 0; if (r) n = r.n === 'Half-Elf' ? 2 : (r.spo && r.spo.sk ? r.spo.n : 0); return n + bgRaceOverlapN(); }
+function anySkillN() { var r = bRace(), n = 0; if (r) n = r.n === 'Half-Elf' ? 2 : (r.sko ? r.sko.n : (r.spo && r.spo.sk ? r.spo.n : 0)); return n + bgRaceOverlapN(); }
+function raceSkillFrom() { var r = bRace(); return r && r.sko && r.sko.sk ? r.sko.sk : null; }   // v56: Kenku picks from a short list
 function langNeeded() { var r = bRace(), s = bSub(), b = bBg(); return (r ? r.langn : 0) + (s ? s.langn : 0) + (b ? b.langn : (BLD.bg === '__custom' ? (+BLD.bgLangn || 0) : 0)) + bgExtraLang(); }
 function fixedLangs() { var r = bRace(); return r ? r.lang.slice() : (BLD.race === '__custom' ? ['Common'] : []); }
 function defaultTools() {
@@ -2364,6 +2392,7 @@ function defaultTools() {
   if (other.length) parts.push('Also: ' + other.join(', '));
   if (c && c.tools.length) parts.push('Tools: ' + c.tools.map(function (t) { return t.d; }).join('; '));
   if (r && r.n === 'Dwarf') parts.push('Tools: one of smith\u2019s, brewer\u2019s or mason\u2019s tools');
+  if (r && r.n === 'Warforged') parts.push('Tools: one tool of your choice (Specialized Design)');
   return parts.join('\n');
 }
 function chosenEquipment() {
@@ -2382,6 +2411,7 @@ function spellCounts() {
   if (!c0 && !n) return null;
   return { c: c0, n: n };
 }
+function r0IsHarengon() { var r = bRace(); return !!r && r.n === 'Harengon'; }   // v56: Hare-Trigger adds the proficiency bonus to initiative
 function buildData() {
   var d = {}, ci = clsInfo(), fs = finalScores(), L = BLD.level || 1, pb = (ci && ci.c && ci.c.lv[L - 1]) ? ci.c.lv[L - 1].pb : 2 + Math.floor((L - 1) / 4);
   d.name = BLD.name.trim(); if (BLD.player.trim()) d.player = BLD.player.trim();
@@ -2398,7 +2428,7 @@ function buildData() {
   Object.keys(fx).concat(BLD.skills).forEach(function (k) { have[k] = true; });
   SKILLS.forEach(function (s) { var ab = s[2].toLowerCase(), p = !!have[s[0]]; if (p) d['skill_' + s[0] + '_p'] = true; d['skill_' + s[0] + '_v'] = sgn(mods[ab] + (p ? pb : 0)); });
   d.passive_perception = String(10 + mods.wis + (have.perception ? pb : 0));
-  d.initiative = sgn(mods.dex);
+  d.initiative = sgn(mods.dex + (r0IsHarengon() ? pb : 0));
   var r = bRace(); d.speed = (r ? r.spd : (parseInt(BLD.speed, 10) || 30)) + ' ft.';
   var hp = Math.max(1, ci.hd + mods.con); for (var hl = 2; hl <= L; hl++) hp += Math.max(1, Math.floor(ci.hd / 2) + 1 + mods.con); hp += (BLD.hpPerLevel || 0) * L; d.hp_max = String(hp); d.hp_current = String(hp); d.hd_total = L + 'd' + ci.hd; d.hd_current = L + 'd' + ci.hd;
   var eq = chosenEquipment(), eqTxt = eq.join('\n');
@@ -2410,7 +2440,9 @@ function buildData() {
   });
   if (!armorName && ci.name === 'Monk') ac = 10 + mods.dex + mods.wis;
   if (!armorName && ci.name === 'Barbarian') ac = 10 + mods.dex + mods.con;
+  if (r && r.n === 'Tortle' && !armorName) ac = 17;   // v56: Tortle Natural Armor, base AC 17
   if (/\bshield\b/i.test(eqTxt)) ac += 2;
+  if (r && r.n === 'Warforged') ac += 1;   // v56: Integrated Protection
   d.ac = String(ac);
   // attacks from weapons in the equipment
   var profTxt = ((ci.c ? ci.c.prof.join(', ') : '') + ' ' + (r ? r.op.join(', ') : '') + ' ' + (bSub() ? bSub().op.join(', ') : '')).toLowerCase();
@@ -2499,7 +2531,7 @@ function renderBuild(body) {
 }
 function bValidate(i) {
   if (i === 0 && !BLD.name.trim()) return 'Give your character a name.';
-  if (i === 1) { if (!BLD.race) return 'Pick a race, or Custom.'; if (BLD.race === '__custom' && !BLD.raceCustom.trim()) return 'Type your custom race.'; var r = bRace(); if (r && r.abo && BLD.abo.length !== r.abo.n) return 'Choose ' + r.abo.n + ' abilities for your +' + r.abo.b + ' bonus.'; }
+  if (i === 1) { if (!BLD.race) return 'Pick a race, or Custom.'; if (BLD.race === '__custom' && !BLD.raceCustom.trim()) return 'Type your custom race.'; var r = bRace(); if (r && r.abo && BLD.abo.length !== r.abo.n) return 'Choose ' + r.abo.n + ' abilit' + (r.abo.n === 1 ? 'y' : 'ies') + ' for your +' + r.abo.b + ' bonus.'; if (r && r.abo2 && (!BLD.abo2 || BLD.abo.indexOf(BLD.abo2) >= 0)) return 'Choose a different ability for your +1 bonus.'; }
   if (i === 2) { if (!BLD.cls) return 'Pick a class, or Custom.'; if (BLD.cls === '__custom' && !BLD.clsCustom.trim()) return 'Type your custom class.'; }
   if (i === 3) { if (!BLD.bg) return 'Pick a background, or Custom.'; if (BLD.bg === '__custom' && !BLD.bgCustom.trim()) return 'Type your custom background.'; }
   if (i === 4) {
@@ -2528,7 +2560,7 @@ var STEPR = [
     c.append(el('p', { class: 'phint' }, ['Prefer to fill everything in yourself? ', el('button', { class: 'linkish', id: 'b-blank', text: 'Start a blank sheet instead', onclick: function () { BLD = null; var s = createSheet('character'); if (s) go('#/sheet/' + s.id); } })]));
   },
   function (c, rer) {
-    c.append(el('h3', { text: 'Race' }), fl('Race', sel('b-race', [['', 'Choose\u2026']].concat(RULES.races.map(function (r) { return r.n; })).concat([['__custom', 'Custom race\u2026']]), BLD.race, function (v) { BLD.race = v; BLD.sub = ''; BLD.abo = []; BLD.skills = []; BLD.langs = []; rer(); }, 'Race')));
+    c.append(el('h3', { text: 'Race' }), fl('Race', sel('b-race', [['', 'Choose\u2026']].concat(RULES.races.map(function (r) { return r.n; })).concat([['__custom', 'Custom race\u2026']]), BLD.race, function (v) { BLD.race = v; BLD.sub = ''; BLD.abo = []; BLD.abo2 = ''; BLD.skills = []; BLD.langs = []; rer(); }, 'Race')));
     var r = bRace();
     if (BLD.race === '__custom') {
       c.append(fl('Race name', tin('b-race-custom', BLD.raceCustom, function (v) { BLD.raceCustom = v; }, 'Custom race name', 'e.g. Aasimar')),
@@ -2549,9 +2581,17 @@ var STEPR = [
         r.abo.from.forEach(function (k) {
           var on = BLD.abo.indexOf(k) >= 0;
           box.append(el('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), id: 'b-abo-' + k, text: ABN[k], onclick: function () {
-            if (on) BLD.abo = BLD.abo.filter(function (x) { return x !== k; }); else if (BLD.abo.length < r.abo.n) BLD.abo.push(k); rer(); } }));
+            if (on) BLD.abo = BLD.abo.filter(function (x) { return x !== k; }); else if (BLD.abo.length < r.abo.n) BLD.abo.push(k); if (BLD.abo2 && BLD.abo.indexOf(BLD.abo2) >= 0) BLD.abo2 = ''; rer(); } }));
         });
-        c.append(el('div', { class: 'lbl', text: 'Choose ' + r.abo.n + ' abilities for +' + r.abo.b }), box);
+        c.append(el('div', { class: 'lbl', text: 'Choose ' + r.abo.n + ' abilit' + (r.abo.n === 1 ? 'y' : 'ies') + ' for +' + r.abo.b }), box);
+        if (r.abo2) {
+          var box2 = el('div', { class: 'chips', id: 'b-abo2' });
+          ABIL.forEach(function (a) {
+            var k = a[0], on2 = BLD.abo2 === k, taken = BLD.abo.indexOf(k) >= 0;
+            box2.append(el('button', { type: 'button', class: 'chip' + (on2 ? ' on' : ''), id: 'b-abo2-' + k, disabled: taken, text: ABN[k], onclick: function () { BLD.abo2 = on2 ? '' : k; rer(); } }));
+          });
+          c.append(el('div', { class: 'lbl', text: 'Choose a different ability for +1' }), box2);
+        }
       }
       var rb = raceBonus(), bon = ABIL.filter(function (a) { return rb[a[0]]; }).map(function (a) { return a[1] + ' +' + rb[a[0]]; }).join(', ');
       var s = bSub();
@@ -2649,7 +2689,8 @@ var STEPR = [
     SKILLS.forEach(function (s) {
       var k = s[0], fixed = fx[k], on = !!fixed || BLD.skills.indexOf(k) >= 0, inList = !ci.skFrom || ci.skFrom.indexOf(k) >= 0;
       var c2 = el('input', { type: 'checkbox', id: 'sk-' + k, 'aria-label': s[1] });
-      c2.checked = on; c2.disabled = !!fixed || (!on && (BLD.skills.length >= need || (!inList && !allowAll)));
+      var rfrom = raceSkillFrom(), okRace = !rfrom || bgRaceOverlapN() > 0 || rfrom.indexOf(k) >= 0 || (inList && !!ci.skFrom);
+      c2.checked = on; c2.disabled = !!fixed || (!on && (BLD.skills.length >= need || (!inList && !allowAll) || !okRace));
       c2.addEventListener('change', function () { if (c2.checked) BLD.skills.push(k); else BLD.skills = BLD.skills.filter(function (x) { return x !== k; }); rer(); });
       g.append(el('label', { class: 'skrow' + (inList ? ' inlist' : '') }, [c2, el('span', { text: s[1] + ' ' }), el('small', { text: fixed ? '(' + fixed + (bgRaceOverlapN() && fixed !== 'background' && (bBg() ? bBg().sk : BLD.bg === '__custom' ? [BLD.bgsk1, BLD.bgsk2] : []).indexOf(k) >= 0 ? ' + background' : '') + ')' : s[2] })]));
     });
@@ -3515,7 +3556,7 @@ function lockBanner() {
    so it stores exactly the keys a hand-built character uses.
    ===================================================================== */
 var QC_LAST = { level: 1, race: '', cls: '', scores: 'mix' };
-var QC_RACES = ['Dragonborn', 'Dwarf', 'Elf', 'Gnome', 'Half-Elf', 'Half-Orc', 'Halfling', 'Human', 'Tiefling'];
+var QC_RACES = ['Dragonborn', 'Dwarf', 'Elf', 'Gnome', 'Half-Elf', 'Half-Orc', 'Halfling', 'Human', 'Tiefling', 'Aasimar', 'Firbolg', 'Genasi', 'Goblin', 'Goliath', 'Harengon', 'Kenku', 'Kobold', 'Tabaxi', 'Tortle', 'Warforged'];
 var QC_CLASSES = ['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Warlock', 'Wizard'];
 var QC_PRI = {
   Barbarian: ['str', 'con', 'dex', 'wis', 'cha', 'int'], Bard: ['cha', 'dex', 'con', 'wis', 'int', 'str'], Cleric: ['wis', 'con', 'str', 'cha', 'dex', 'int'],
@@ -3679,6 +3720,7 @@ function qcGenerate(R, allSpells, level, opts) {
     if (BLD.qcDex) pri = ['dex', 'con', 'str', 'wis', 'cha', 'int'];
     BLD.race = race.n; BLD.sub = race.sub.length ? qcPick(race.sub).n : '';
     if (race.abo) BLD.abo = pri.filter(function (k) { return race.abo.from.indexOf(k) >= 0; }).slice(0, race.abo.n);
+    BLD.abo2 = race.abo2 ? (pri.filter(function (k) { return BLD.abo.indexOf(k) < 0; })[0] || '') : '';
     BLD.cls = cls.n; BLD.bg = bg.n; BLD.method = 'manual';
     BLD.bgtools = [];
     (bg.tools || []).forEach(function (t, i) { if (typeof t !== 'string') BLD.bgtools[i] = qcPick(t.o); });
@@ -3699,7 +3741,12 @@ function qcGenerate(R, allSpells, level, opts) {
     function skScore(k) { var s = SKILLS.filter(function (x) { return x[0] === k; })[0]; return mods[s[2].toLowerCase()] * 10 + rnd(15); }
     var chosenSk = cls.sk.sk.filter(function (k) { return !fx[k]; }).sort(function (a, b) { return skScore(b) - skScore(a); }).slice(0, cls.sk.n);
     var extraN = anySkillN();
-    if (extraN) chosenSk = chosenSk.concat(SKILLS.map(function (s) { return s[0]; }).filter(function (k) { return !fx[k] && chosenSk.indexOf(k) < 0; }).sort(function (a, b) { return skScore(b) - skScore(a); }).slice(0, extraN));
+    if (extraN) {
+      var rfrom = raceSkillFrom(), bgN = bgRaceOverlapN();
+      var poolX = SKILLS.map(function (s) { return s[0]; }).filter(function (k) { return !fx[k] && chosenSk.indexOf(k) < 0; }).sort(function (a, b) { return skScore(b) - skScore(a); });
+      if (rfrom && !bgN) poolX = poolX.filter(function (k) { return rfrom.indexOf(k) >= 0; });
+      chosenSk = chosenSk.concat(poolX.slice(0, extraN));
+    }
     BLD.skills = chosenSk;
     // languages
     var need = langNeeded(), fixedL = fixedLangs(), std = R.languages.slice(0, 8), exo = R.languages.slice(8);
