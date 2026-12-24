@@ -778,3 +778,27 @@ h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > 
 /* v53: iPhone Safari - tapping or long-pressing the map to ping must not select the map canvas (no blue selection / callout). Only the map canvases, their overlays and the tight canvas wrappers. */
 #map-canvas, #pm-canvas, #td-canvas, #ld-canvas, canvas.fxoverlay, canvas.pingoverlay, .mapbox, .pmbox{
   -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent}
+
+/* v55: any-mini picker for Add NPC, Add monster and placed NPC / monster tokens */
+.anyminipop { width: min(94vw, 520px); max-width: min(94vw, 520px); }
+.anymsearch { display: block; width: 100%; box-sizing: border-box; min-height: 40px; margin: 0 0 6px; padding: 6px 10px; font: inherit; font-size: 16px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+.anymtabs { display: flex; flex-wrap: wrap; }
+.anymtabs .segb { flex: 1 1 auto; min-height: 36px; padding: 0 8px; }
+.anymfilters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 6px; }
+.anymfilters[hidden] { display: none; }
+.anymsel { min-height: 36px; flex: 1 1 120px; max-width: 100%; }
+.anymsex .segb { min-height: 34px; }
+.anyminipop .minipopbody { max-height: min(56vh, 440px); -webkit-overflow-scrolling: touch; }
+.anyminipop .minipick { min-height: 84px; }
+.anymautoic { display: flex; align-items: center; justify-content: center; width: 56px; height: 64px; font-size: 30px; opacity: .7; }
+.anymback { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.45); }
+.anymmodal { position: fixed !important; z-index: 81; left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); width: min(96vw, 520px); max-width: min(96vw, 520px); max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column; }
+.anymmodal .minipopbody { flex: 1 1 auto; max-height: none; min-height: 120px; }
+.anymchip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 4px; border: 1.5px solid var(--accent, #7a1f1f); border-radius: 999px; background: rgba(122,31,31,.07); font-size: 13px; max-width: 100%; }
+.anymchip[hidden] { display: none; }
+.anymchip img { width: 28px; height: 32px; object-fit: contain; }
+.anymchipx { border: 0; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; min-width: 32px; min-height: 32px; }
+.anypickbtn { min-height: 32px; }
+.anymautoimg { width: 56px; height: 64px; object-fit: contain; opacity: .55; }
+.minipick .anymautoic { position: absolute; font-size: 22px; margin-top: -18px; text-shadow: 0 0 4px #fff, 0 0 4px #fff; }
+.anyminauto { position: relative; }

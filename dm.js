@@ -725,12 +725,19 @@
   function addNamedMonster() {
     var inp = document.getElementById('map-monster-pick'), sz = document.getElementById('map-monster-size');
     var name = (inp && inp.value.trim()) || '';
+    var pick = minisMaster() ? monAddMini : '';
+    if (!name && pick) name = anyMiniName(pick, 'm').slice(0, 20);   // v55: blank name -> name from the chosen mini
     if (!name) { toast('Type or pick a monster name.'); return; }
     var size = sz && sz.value && sz.value !== 'auto' ? sz.value : (monsterSize(name) || 'Medium');
     var n = M.tokens.filter(function (x) { return x.kind === 'monster'; }).length;
     var same = M.tokens.filter(function (x) { return x.kind === 'monster' && String(x.name).replace(/\s+\d+$/, '') === name.slice(0, 20); }).length;
     var label = (same ? name + ' ' + (same + 1) : name).slice(0, 20);
     M.tokens.push({ id: 'm-' + uid(), kind: 'monster', name: label, color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: 0.12 + (n % 4) * 0.25, y: 0.2 + (Math.floor(n / 4) % 3) * 0.27, hidden: false, size: window.CSMap.normSize(size), monster: true });
+    if (pick) {
+      var mt = M.tokens[M.tokens.length - 1];
+      mt.mini = pick;
+      if (/-(m|f)$/.test(pick) && !/^fam-/.test(pick)) mt.sex = /-f$/.test(pick) ? 'f' : 'm';
+    }
     if (inp) inp.value = '';
     if (sz) sz.value = 'auto';
     saveMap(); drawMap(); broadcastMap(); renderTokenList();
@@ -743,7 +750,8 @@
     inp.addEventListener('input', function () { var z = monsterSize(inp.value); sz.options[0].textContent = z ? 'Size: ' + z : 'Size: by name'; });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addNamedMonster(); } });
     return el('div', { class: 'maprow mapmonsterrow', id: 'map-monster-add' }, [inp, dl, sz,
-      el('button', { type: 'button', class: 'btn small', id: 'map-add-named-monster', text: 'Add monster', onclick: addNamedMonster })]);
+      el('button', { type: 'button', class: 'btn small', id: 'map-add-named-monster', text: 'Add monster', onclick: addNamedMonster })].concat(
+      minisMaster() ? [anyPickBtn('monster'), anyChip('monster')] : []));
   }
   /* =====================================================================
      v46: bundled sculpted 3D minis (minis/*.webp) replace v44's painted standee art.
@@ -756,6 +764,7 @@
     if (typeof t.miniRace === 'string' && window.CSMap.MINI_RACE_KEYS.indexOf(t.miniRace) >= 0) o.miniRace = t.miniRace;
     if (typeof t.mini === 'string' && (window.CSMap.MINI_META[t.mini] || window.CSMap.MINI_META[t.mini + '-m'])) o.mini = t.mini;
     if (t.npc === true) o.npc = true;
+    if (t.anyMini === true) o.anyMini = true;   // v55
     if (typeof t.ftype === 'string' && t.ftype) o.ftype = t.ftype.slice(0, 40);
     return o;
   }
@@ -783,7 +792,7 @@
   function isNpcToken(t) {
     if (!t || t.kind !== 'monster') return false;
     if (typeof t.mini === 'string' && /^npc-/.test(t.mini)) return true;
-    if (t.npc === true && !(typeof t.mini === 'string' && t.mini && !/^npc-/.test(t.mini))) return true;
+    if (t.npc === true && (t.anyMini === true || !(typeof t.mini === 'string' && t.mini && !/^npc-/.test(t.mini)))) return true;   // v55: NPCs with an "any mini" pick stay NPCs
     return !t.monster && !t.mini && (!window.CSMap.monsterKey(t.name) && !!window.CSMap.npcKey(t.name));
   }
   function miniOpts(t) {   // [key, label, image key] for this token's Mini menu
@@ -796,69 +805,213 @@
   }
   function miniLabel(t) {
     var C = window.CSMap, key = C.miniKey(t);
+    if (t.anyMini === true && t.mini) return anyMiniLabel(t.mini);
     if (/^npc-/.test(key)) return C.npcLabel(key) + (t.mini ? '' : ' (auto)');
     var o = miniOpts(t).filter(function (x) { return x[2] === key; })[0];
     return (o ? o[1] : key) + (t.mini ? '' : ' (auto)');
   }
-  function closeMiniPop() { var p = document.getElementById('tok-mini-pop'); if (p) p.remove(); }
+  function closeMiniPop() { var p = document.getElementById('tok-mini-pop'); if (p) p.remove(); var b = document.getElementById('tok-mini-back'); if (b) b.remove(); }
+  /* v55: any bundled sculpted mini (NPCs, Heroes = 20 races x 12 classes x M/F, Monsters, Familiars). */
+  function anyMiniCatalog() {
+    var C = window.CSMap, out = { npcs: [], heroes: [], monsters: [], fams: [] };
+    C.MINI_NPC_GROUPS.forEach(function (g) { g[1].forEach(function (r) { out.npcs.push({ v: 'npc-' + r[0], label: r[1], short: r[2], group: g[0], cat: 'npcs' }); }); });
+    C.MINI_RACES.forEach(function (r) { C.MINI_CLASSES.forEach(function (c) { ['m', 'f'].forEach(function (sx) {
+      var k = r[0] + '-' + c + '-' + sx;
+      if (C.MINI_META[k]) out.heroes.push({ v: k, label: r[1] + ' ' + C.capName(c), race: r[0], cls: c, sex: sx, cat: 'heroes' });
+    }); }); });
+    MONSTERS_2014.forEach(function (m) { var k = m[0].toLowerCase().replace(/\s+/g, '-'); out.monsters.push({ v: k, label: m[0], size: m[1], cat: 'monsters' }); });
+    out.monsters.push({ v: 'monster', label: 'Generic monster', cat: 'monsters' });
+    C.MINI_FAMILIARS.forEach(function (f) { out.fams.push({ v: 'fam-' + f[0], label: f[1], cat: 'familiars' }); });
+    return out;
+  }
+  function anyMiniInfo(v) {
+    if (!v) return null;
+    var cat = anyMiniCatalog(), all = cat.npcs.concat(cat.heroes, cat.monsters, cat.fams), i;
+    for (i = 0; i < all.length; i++) if (all[i].v === v) return all[i];
+    // gendered NPC key saved in full, or a legacy class key
+    var m = /^(npc-.+)-(m|f)$/.exec(v);
+    if (m) { for (i = 0; i < cat.npcs.length; i++) if (cat.npcs[i].v === m[1]) return { v: v, label: cat.npcs[i].label, short: cat.npcs[i].short, sex: m[2], cat: 'npcs' }; }
+    return { v: v, label: window.CSMap.capName(String(v).replace(/-/g, ' ')), cat: '' };
+  }
+  function anyMiniImg(v, sex) {
+    if (/^npc-/.test(v) && !/-(m|f)$/.test(v)) return v + '-' + (sex === 'f' ? 'f' : 'm');
+    return v;
+  }
+  function anyMiniLabel(v, sex) {
+    var o = anyMiniInfo(v); if (!o) return 'Auto / Default';
+    if (o.cat === 'heroes') return o.label + ' (' + (o.sex === 'f' ? 'F' : 'M') + ')';
+    if (o.cat === 'npcs') return (o.short || o.label) + ' (' + ((o.sex || sex) === 'f' ? 'F' : 'M') + ')';
+    return o.label;
+  }
+  function anyMiniName(v, sex) {   // short name used to auto-name a token
+    var o = anyMiniInfo(v); if (!o) return '';
+    return o.cat === 'npcs' ? (o.short || o.label) : o.label;
+  }
+  function swapSex(v, sex) {   // gendered hero / full NPC key follows Male / Female
+    if (typeof v !== 'string' || !/-(m|f)$/.test(v) || /^fam-/.test(v)) return v;
+    var k = v.replace(/-(m|f)$/, '-' + (sex === 'f' ? 'f' : 'm'));
+    return window.CSMap.MINI_META[k] ? k : v;
+  }
+  function normQ(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function openAnyMiniPicker(opts) {
+    // opts: { title, tab, cur, sex, anchor, modal, pick(v) }
+    closeMiniPop(); closeColorPop();
+    var C = window.CSMap, cat = anyMiniCatalog();
+    var tab = opts.tab || 'npcs', sex = opts.sex === 'f' ? 'f' : 'm', q = '';
+    var race = 'all', cls = 'all', hsex = 'all';
+    var cur = opts.cur || '';
+    var curBase = cur.replace(/^(npc-.+)-(m|f)$/, '$1');
+    var TABS = [['npcs', 'NPCs'], ['heroes', 'Heroes'], ['monsters', 'Monsters'], ['familiars', 'Familiars']];
+    var body = el('div', { class: 'minipopbody anymbody' });
+    var tabsEl = el('div', { class: 'seg tokseg minitabs anymtabs', role: 'tablist', 'aria-label': 'Mini category' });
+    var search = el('input', { type: 'search', class: 'anymsearch', id: 'anym-search', placeholder: 'Search all minis (e.g. goblin fighter)', 'aria-label': 'Search all minis', autocomplete: 'off' });
+    var filters = el('div', { class: 'anymfilters', id: 'anym-filters' });
+    function choose(v) { closeMiniPop(); opts.pick(v); }
+    function btn(o, imgKey, label, group) {
+      var on = o.v === cur || o.v === curBase;
+      return el('button', { type: 'button', class: 'minipick' + (on ? ' on' : ''), 'data-mini': o.v, 'data-cat': o.cat, title: label,
+        'aria-label': label + (group ? ', ' + group : ''), onclick: function () { choose(o.v); } }, [
+        el('img', { src: C.miniSrc(imgKey), alt: '', loading: 'lazy', draggable: 'false' }),
+        el('span', { text: label })]);
+    }
+    function autoBtn() {
+      return el('button', { type: 'button', class: 'minipick anyminauto' + (cur ? '' : ' on'), 'data-mini': '', title: 'Auto / Default',
+        'aria-label': 'Auto / Default (pick the mini from the name, role or class)', onclick: function () { choose(''); } }, [
+        el('img', { class: 'anymautoimg', src: C.miniSrc(opts.autoKey || 'monster'), alt: '', draggable: 'false' }),
+        el('span', { class: 'anymautoic', 'aria-hidden': 'true', text: '\u21ba' }), el('span', { text: 'Auto / Default' })]);
+    }
+    function itemBtn(o) {
+      if (o.cat === 'npcs') return btn(o, o.v + '-' + sex, (o.short || o.label) + ' (' + (sex === 'f' ? 'F' : 'M') + ')');
+      if (o.cat === 'heroes') return btn(o, o.v, o.label + ' (' + (o.sex === 'f' ? 'F' : 'M') + ')');
+      return btn(o, o.v, o.label);
+    }
+    function matches(o, words) {
+      var hay = normQ(o.label + ' ' + (o.short || '') + ' ' + o.v.replace(/-/g, ' ') + ' ' + (o.cat === 'familiars' ? 'familiar ' : o.cat === 'heroes' ? 'hero ' + (o.sex === 'f' ? 'female' : 'male') + ' ' : o.cat === 'npcs' ? 'npc ' : 'monster '));
+      if (o.cat === 'npcs') hay += ' male female m f';
+      return words.every(function (w) { return (' ' + hay + ' ').indexOf(' ' + w) >= 0 || hay.indexOf(w) >= 0; });
+    }
+    function sel(id, label, options, val, onset) {
+      var s = el('select', { id: id, class: 'mapsizesel anymsel', 'aria-label': label }, options.map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+      s.value = val; s.addEventListener('change', function () { onset(s.value); paint(); });
+      return s;
+    }
+    function paintFilters() {
+      if (tab !== 'heroes' || q) { filters.replaceChildren(); filters.hidden = true; return; }
+      filters.hidden = false;
+      var sxBox = el('div', { class: 'seg tokseg anymsex', role: 'radiogroup', 'aria-label': 'Hero minis: male, female or both' }, [['all', 'Both'], ['m', 'Male'], ['f', 'Female']].map(function (o) {
+        return el('button', { type: 'button', class: 'segb' + (hsex === o[0] ? ' on' : ''), role: 'radio', 'aria-checked': String(hsex === o[0]), 'data-sex': o[0], text: o[1],
+          onclick: function () { hsex = o[0]; paint(); } });
+      }));
+      filters.replaceChildren(
+        sel('anym-race', 'Hero race', [['all', 'Race: All']].concat(C.MINI_RACES.map(function (r) { return [r[0], r[1]]; })), race, function (v) { race = v; }),
+        sel('anym-class', 'Hero class', [['all', 'Class: All']].concat(C.MINI_CLASSES.map(function (c) { return [c, C.capName(c)]; })), cls, function (v) { cls = v; }),
+        sxBox);
+    }
+    function grid(items) { return el('div', { class: 'minipicks' }, items); }
+    function paint() {
+      Array.prototype.forEach.call(tabsEl.children, function (b) {
+        var on = b.getAttribute('data-tab') === tab && !q;
+        b.className = 'segb' + (on ? ' on' : ''); b.setAttribute('aria-selected', String(on));
+      });
+      paintFilters();
+      var nodes = [];
+      if (q) {
+        var words = normQ(q).split(' ').filter(Boolean);
+        nodes.push(el('div', { class: 'minipicks' }, [autoBtn()]));
+        var total = 0;
+        [['npcs', 'NPCs', cat.npcs], ['heroes', 'Heroes', cat.heroes], ['monsters', 'Monsters', cat.monsters], ['familiars', 'Familiars', cat.fams]].forEach(function (g) {
+          var hits = g[2].filter(function (o) { return matches(o, words); });
+          if (!hits.length) return;
+          total += hits.length;
+          nodes.push(el('div', { class: 'minigroup', 'data-group': g[0], text: g[1] + ' (' + hits.length + ')' }));
+          nodes.push(grid(hits.map(itemBtn)));
+        });
+        if (!total) nodes.push(el('p', { class: 'phint anymnone', text: 'No minis match \u201c' + q + '\u201d.' }));
+      } else if (tab === 'npcs') {
+        nodes.push(el('div', { class: 'minipicks' }, [autoBtn()]));
+        C.MINI_NPC_GROUPS.forEach(function (g) {
+          nodes.push(el('div', { class: 'minigroup', text: g[0] }));
+          nodes.push(grid(cat.npcs.filter(function (o) { return o.group === g[0]; }).map(itemBtn)));
+        });
+      } else if (tab === 'heroes') {
+        var hs = cat.heroes.filter(function (o) { return (race === 'all' || o.race === race) && (cls === 'all' || o.cls === cls) && (hsex === 'all' || o.sex === hsex); });
+        nodes.push(el('div', { class: 'minipicks' }, [autoBtn()]));
+        nodes.push(el('div', { class: 'minigroup anymcount', text: 'Heroes (' + hs.length + ')' }));
+        nodes.push(grid(hs.map(itemBtn)));
+      } else if (tab === 'monsters') {
+        nodes.push(el('div', { class: 'minipicks' }, [autoBtn()].concat(cat.monsters.map(itemBtn))));
+      } else {
+        nodes.push(el('div', { class: 'minipicks' }, [autoBtn()].concat(cat.fams.map(itemBtn))));
+      }
+      var st = body.scrollTop;
+      body.replaceChildren.apply(body, nodes);
+      body.scrollTop = st;
+    }
+    TABS.forEach(function (o) {
+      tabsEl.append(el('button', { type: 'button', role: 'tab', class: 'segb', 'data-tab': o[0], text: o[1], onclick: function () { tab = o[0]; if (q) { q = ''; search.value = ''; } body.scrollTop = 0; paint(); } }));
+    });
+    search.addEventListener('input', function () { q = search.value.trim(); body.scrollTop = 0; paint(); });
+    var pop = el('div', { class: 'tokpop minipop anyminipop' + (opts.modal ? ' anymmodal' : ''), id: 'tok-mini-pop', role: 'dialog', 'aria-label': opts.title }, [
+      el('div', { class: 'tokpophd' }, [el('span', { text: opts.title }),
+        el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close mini picker', text: '\u00d7', onclick: closeMiniPop })]),
+      search, tabsEl, filters, body]);
+    pop.addEventListener('click', function (e) { e.stopPropagation(); });   // inner re-renders detach the clicked button; don't treat that as an outside click
+    paint();
+    if (opts.modal) {
+      var back = el('div', { class: 'anymback', id: 'tok-mini-back', onclick: closeMiniPop });
+      document.body.append(back);
+      document.body.append(pop);
+      return;
+    }
+    document.body.append(pop);
+    var a = opts.anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    var left = Math.max(6, Math.min(window.innerWidth - pw - 6, a.right - pw));
+    var top = a.bottom + 6 + ph > window.innerHeight && a.top - ph - 6 > 0 ? a.top - ph - 6 : a.bottom + 6;
+    if (top + ph > window.innerHeight + window.scrollY) top = Math.max(6, window.innerHeight - ph - 6);
+    pop.style.left = Math.round(left + window.scrollX) + 'px'; pop.style.top = Math.round(Math.max(6 + window.scrollY, top + window.scrollY)) + 'px';
+  }
   function openMiniPop(t, anchor) {
     var was = document.getElementById('tok-mini-pop'), same = was && was.getAttribute('data-token') === t.id;
-    closeMiniPop(); closeColorPop();
+    closeMiniPop();
     if (same) return;
     var C = window.CSMap;
+    if (t.kind === 'monster') {
+      openAnyMiniPicker({ title: 'Mini of ' + t.name, tab: isNpcToken(t) ? 'npcs' : 'monsters', cur: typeof t.mini === 'string' ? t.mini : '', autoKey: C.miniKey({ kind: t.kind, fam: t.fam, npc: t.npc, name: t.name, cls: t.cls, race: t.race, miniRace: t.miniRace, ftype: t.ftype, sex: t.sex }),
+        sex: t.sex, anchor: anchor, modal: window.innerWidth < 700, pick: function (v) {
+          var npc = isNpcToken(t);
+          if (v) {
+            t.mini = v;
+            var gendered = /-(m|f)$/.test(v) && !/^fam-/.test(v);
+            if (/^npc-/.test(v)) { t.npc = true; delete t.monster; delete t.anyMini; if (t.sex !== 'm' && t.sex !== 'f') t.sex = 'm'; }
+            else if (npc) { t.npc = true; t.anyMini = true; }
+            else { delete t.npc; delete t.anyMini; t.monster = true; }
+            if (gendered) t.sex = /-f$/.test(v) ? 'f' : 'm';
+          } else { delete t.mini; delete t.anyMini; }
+          miniChanged();
+        } });
+      var p0 = document.getElementById('tok-mini-pop'); if (p0) p0.setAttribute('data-token', t.id);
+      return;
+    }
+    // characters and familiars keep their own class / familiar-form picker
     var cur = typeof t.mini === 'string' ? t.mini : '';
-    function choose(v, asNpc) {
+    function choose(v) {
       closeMiniPop();
-      if (v) {
-        t.mini = v;
-        if (asNpc === true) { t.npc = true; delete t.monster; if (t.sex !== 'm' && t.sex !== 'f') t.sex = 'm'; }
-        else if (asNpc === false) { delete t.npc; t.monster = true; }
-      } else { delete t.mini; }
+      if (v) t.mini = v; else delete t.mini;
       miniChanged();
     }
     var auto = C.miniKey({ kind: t.kind, fam: t.fam, npc: t.npc, name: t.name, cls: t.cls, race: t.race, miniRace: t.miniRace, ftype: t.ftype, sex: t.sex });
-    var body = el('div', { class: 'minipopbody' });
-    function makeBtn(o, asNpc) {
+    function makeBtn(o) {
       return el('button', { type: 'button', class: 'minipick' + (cur === o[0] ? ' on' : ''), 'data-mini': o[0], title: o[1],
-        'aria-label': o[1] + (o[0] ? '' : ' (from ' + (t.kind === 'monster' ? 'the name' : t.fam ? 'the familiar\u2019s Type' : 'the class') + ')'),
-        onclick: function () { choose(o[0], asNpc); } }, [
+        'aria-label': o[1] + (o[0] ? '' : ' (from ' + (t.fam ? 'the familiar\u2019s Type' : 'the class') + ')'),
+        onclick: function () { choose(o[0]); } }, [
         el('img', { src: C.miniSrc(o[2]), alt: '', loading: 'lazy', draggable: 'false' }),
         el('span', { text: o[1] })]);
     }
-    function renderStandard() {
-      var items = [['', 'Auto', auto]].concat(miniOpts(t)).map(function (o) { return makeBtn(o, t.kind === 'monster' ? false : undefined); });
-      body.replaceChildren(el('div', { class: 'minipicks' }, items));
-    }
-    function renderNpcGroups() {
-      var sx = t.sex === 'f' ? '-f' : '-m';
-      var nodes = [el('div', { class: 'minipicks' }, [makeBtn(['', 'Auto', auto], undefined)])];
-      C.MINI_NPC_GROUPS.forEach(function (g) {
-        nodes.push(el('div', { class: 'minigroup', text: g[0] }));
-        nodes.push(el('div', { class: 'minipicks' }, g[1].map(function (r) {
-          var base = 'npc-' + r[0];
-          return makeBtn([base, r[2], base + sx], true);
-        })));
-      });
-      body.replaceChildren.apply(body, nodes);
-    }
-    var head = [el('div', { class: 'tokpophd' }, [el('span', { text: 'Mini of ' + t.name }),
-      el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close mini picker', text: '\u00d7', onclick: closeMiniPop })])];
-    if (t.kind === 'monster') {
-      var tab = isNpcToken(t) ? 'npcs' : 'monsters';
-      var bNpc, bMon;
-      function paintTabs() {
-        bNpc.className = 'segb' + (tab === 'npcs' ? ' on' : ''); bNpc.setAttribute('aria-selected', String(tab === 'npcs'));
-        bMon.className = 'segb' + (tab === 'monsters' ? ' on' : ''); bMon.setAttribute('aria-selected', String(tab === 'monsters'));
-        if (tab === 'npcs') renderNpcGroups(); else renderStandard();
-      }
-      bNpc = el('button', { type: 'button', role: 'tab', class: 'segb', 'data-tab': 'npcs', text: 'NPCs', onclick: function () { tab = 'npcs'; paintTabs(); } });
-      bMon = el('button', { type: 'button', role: 'tab', class: 'segb', 'data-tab': 'monsters', text: 'Monsters', onclick: function () { tab = 'monsters'; paintTabs(); } });
-      head.push(el('div', { class: 'seg tokseg minitabs', role: 'tablist', 'aria-label': 'Mini category' }, [bNpc, bMon]));
-      paintTabs();
-    } else {
-      renderStandard();
-    }
-    var pop = el('div', { class: 'tokpop minipop', id: 'tok-mini-pop', role: 'dialog', 'aria-label': 'Mini of ' + t.name, 'data-token': t.id }, head.concat([body]));
+    var items = [['', 'Auto', auto]].concat(miniOpts(t)).map(makeBtn);
+    var body = el('div', { class: 'minipopbody' }, [el('div', { class: 'minipicks' }, items)]);
+    var pop = el('div', { class: 'tokpop minipop', id: 'tok-mini-pop', role: 'dialog', 'aria-label': 'Mini of ' + t.name, 'data-token': t.id }, [
+      el('div', { class: 'tokpophd' }, [el('span', { text: 'Mini of ' + t.name }),
+        el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close mini picker', text: '\u00d7', onclick: closeMiniPop })]), body]);
     document.body.append(pop);
     var a = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
     var left = Math.max(6, Math.min(window.innerWidth - pw - 6, a.left));
@@ -867,7 +1020,7 @@
   }
   document.addEventListener('click', function (e) {
     var p = document.getElementById('tok-mini-pop');
-    if (p && !p.contains(e.target) && !(e.target.closest && e.target.closest('.tokmini'))) closeMiniPop();
+    if (p && !p.contains(e.target) && !(e.target.closest && e.target.closest('.tokmini, .anypickbtn'))) closeMiniPop();
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMiniPop(); });
   function miniPickFor(t) {
@@ -880,7 +1033,7 @@
     var cur = t.sex === 'f' ? 'f' : 'm';
     return el('div', { class: 'seg tokseg toksex', role: 'radiogroup', 'aria-label': 'Mini of ' + t.name + ': male or female', 'data-token': t.id }, [['m', 'Male'], ['f', 'Female']].map(function (o) {
       return el('button', { type: 'button', class: 'segb' + (cur === o[0] ? ' on' : ''), role: 'radio', 'aria-checked': String(cur === o[0]), 'data-sex': o[0], 'data-token': t.id, text: o[1],
-        onclick: function () { if (t.sex === o[0]) return; t.sex = o[0]; miniChanged(); } });
+        onclick: function () { if (t.sex === o[0]) return; t.sex = o[0]; if (t.kind === 'monster' && typeof t.mini === 'string') t.mini = swapSex(t.mini, o[0]); miniChanged(); } });
     }));
   }
   function miniControls(t) {
@@ -899,7 +1052,7 @@
       rsel.value = typeof t.miniRace === 'string' && C.MINI_RACE_KEYS.indexOf(t.miniRace) >= 0 ? t.miniRace : '';
       rsel.addEventListener('change', function () { if (rsel.value) t.miniRace = rsel.value; else delete t.miniRace; miniChanged(); });
       kids.push(rsel, sexSeg(t));
-    } else if (isNpcToken(t)) {
+    } else if (isNpcToken(t) || (t.kind === 'monster' && typeof t.mini === 'string' && /-(m|f)$/.test(t.mini) && !/^fam-/.test(t.mini) && window.CSMap.MINI_META[t.mini])) {
       kids.push(sexSeg(t));
     }
     kids.push(miniPickFor(t));
@@ -907,6 +1060,51 @@
   }
 
   var npcAddSex = 'm';
+  /* v55: "Pick mini…" on the Add NPC and Add monster rows: choose any bundled mini. */
+  var npcAddMini = '', monAddMini = '';
+  function anyPickBtn(which) {
+    return el('button', { type: 'button', class: 'btn alt small anypickbtn', id: which === 'npc' ? 'map-npc-pick-mini' : 'map-monster-pick-mini',
+      'aria-haspopup': 'dialog', text: 'Pick mini…', title: 'Use any mini in the app (NPCs, Heroes, Monsters, Familiars)',
+      onclick: function (e) {
+        e.stopPropagation();
+        var anchor = e.currentTarget;
+        openAnyMiniPicker({ title: which === 'npc' ? 'Mini for the new NPC' : 'Mini for the new monster', tab: which === 'npc' ? 'npcs' : 'monsters',
+          cur: which === 'npc' ? npcAddMini : monAddMini, sex: which === 'npc' ? npcAddSex : 'm', anchor: anchor, modal: window.innerWidth < 700,
+          pick: function (v) {
+            if (which === 'npc') {
+              npcAddMini = v;
+              if (v) { var rs = document.getElementById('map-npc-role'); if (rs) rs.value = ''; }
+              if (/-(m|f)$/.test(v) && !/^fam-/.test(v)) setNpcAddSex(/-f$/.test(v) ? 'f' : 'm');
+            } else monAddMini = v;
+            refreshAnyChips();
+          } });
+      } });
+  }
+  function setNpcAddSex(sx) {
+    npcAddSex = sx === 'f' ? 'f' : 'm';
+    var box = document.getElementById('map-npc-sex'); if (!box) return;
+    Array.prototype.forEach.call(box.querySelectorAll('.segb'), function (b) {
+      var on = b.getAttribute('data-sex') === npcAddSex;
+      b.className = 'segb' + (on ? ' on' : ''); b.setAttribute('aria-checked', String(on));
+    });
+  }
+  function anyChip(which) {
+    return el('span', { class: 'anymchip', id: which === 'npc' ? 'map-npc-mini-chip' : 'map-monster-mini-chip', hidden: true });
+  }
+  function refreshAnyChips() {
+    [['npc', npcAddMini], ['monster', monAddMini]].forEach(function (p) {
+      var c = document.getElementById(p[0] === 'npc' ? 'map-npc-mini-chip' : 'map-monster-mini-chip'); if (!c) return;
+      var v = p[1];
+      if (!v) { c.hidden = true; c.replaceChildren(); return; }
+      var sx = p[0] === 'npc' ? npcAddSex : 'm';
+      c.hidden = false;
+      c.replaceChildren(
+        el('img', { src: window.CSMap.miniSrc(anyMiniImg(v, sx)), alt: '', draggable: 'false' }),
+        el('span', { class: 'anymchiplbl', text: anyMiniLabel(v, sx) }),
+        el('button', { type: 'button', class: 'anymchipx', 'aria-label': 'Clear chosen mini (back to ' + (p[0] === 'npc' ? 'Role / Auto' : 'Auto') + ')', title: 'Clear', text: '×',
+          onclick: function () { if (p[0] === 'npc') npcAddMini = ''; else monAddMini = ''; refreshAnyChips(); } }));
+    });
+  }
   function npcAddRow() {
     var inp = el('input', { type: 'text', id: 'map-monster-name', placeholder: 'NPC name', maxlength: '20', 'aria-label': 'NPC name', class: 'mapmonster' });
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addMonster(); } });
@@ -924,14 +1122,17 @@
       return el('button', { type: 'button', class: 'segb' + (npcAddSex === o[0] ? ' on' : ''), role: 'radio', 'aria-checked': String(npcAddSex === o[0]), 'data-sex': o[0], text: o[1],
         onclick: function () {
           npcAddSex = o[0];
+          if (npcAddMini) npcAddMini = swapSex(npcAddMini, npcAddSex);   // v55
           Array.prototype.forEach.call(sexBox.querySelectorAll('.segb'), function (b) {
             var on = b.getAttribute('data-sex') === npcAddSex;
             b.className = 'segb' + (on ? ' on' : '');
             b.setAttribute('aria-checked', String(on));
           });
+          refreshAnyChips();
         } });
     }));
-    return el('div', { class: 'maprow mapnpcrow', id: 'map-npc-add' }, [inp, roleSel, sexBox, btn]);
+    roleSel.addEventListener('change', function () { if (npcAddMini) { npcAddMini = ''; refreshAnyChips(); } });   // v55: choosing a Role clears an "any mini" pick
+    return el('div', { class: 'maprow mapnpcrow', id: 'map-npc-add' }, [inp, roleSel, sexBox, anyPickBtn('npc'), anyChip('npc'), btn]);
   }
 
   function addMonster() {
@@ -941,7 +1142,19 @@
     var name = (inp && inp.value.trim()) || '';
     var n = M.tokens.filter(function (x) { return x.kind === 'monster'; }).length;
     var tok = { id: 'm-' + uid(), kind: 'monster', name: '', color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: 0.5 + ((n % 5) - 2) * 0.06, y: 0.15 + (Math.floor(n / 5) % 3) * 0.18, hidden: false };
-    if (role && minisMaster()) {
+    if (npcAddMini && minisMaster()) {
+      var pickN = npcAddMini;
+      var bn = name || anyMiniName(pickN, npcAddSex) || 'NPC';
+      if (!name) {
+        var sameN = M.tokens.filter(function (x) { return x.kind === 'monster' && String(x.name).replace(/\s+\d+$/, '') === bn.slice(0, 20); }).length;
+        tok.name = (sameN ? bn + ' ' + (sameN + 1) : bn).slice(0, 20);
+      } else tok.name = bn.slice(0, 20);
+      tok.npc = true;
+      tok.mini = pickN;
+      if (!/^npc-/.test(pickN)) tok.anyMini = true;
+      if (/-(m|f)$/.test(pickN) && !/^fam-/.test(pickN)) tok.sex = /-f$/.test(pickN) ? 'f' : 'm';
+      else tok.sex = npcAddSex === 'f' ? 'f' : 'm';
+    } else if (role && minisMaster()) {
       var info = window.CSMap.MINI_NPCS.filter(function (r) { return r[0] === role; })[0];
       var baseName = name || (info ? info[2] : 'NPC');
       if (!name) {
@@ -1255,6 +1468,7 @@
         el('button', { type: 'button', class: 'btn alt small danger', id: 'map-clear-table', text: 'Clear this table\u2026', onclick: clearDialog })])
     ]));
     renderMapTools(); renderTokenList(); drawMap();
+    refreshAnyChips();   // v55
     setupFolds();   // v51
   }
   function setTab(t) {
