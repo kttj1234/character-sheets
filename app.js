@@ -4446,14 +4446,14 @@ function tableSummary(s) {
    sculpted 3D mini of its 2014 class (Male or Female) and each familiar as its Find Familiar form.
    Saved on the sheet (mini_sex, mini_class, mini_fam) and sent in the table summary. Locked sheets can't change it. */
 var MINI_CLASS_KEYS = ['barbarian', 'bard', 'cleric', 'druid', 'fighter', 'monk', 'paladin', 'ranger', 'rogue', 'sorcerer', 'warlock', 'wizard'];
-var MINI_RACES = [['human', 'Human'], ['elf', 'Elf'], ['dwarf', 'Dwarf'], ['halfling', 'Halfling'], ['dragonborn', 'Dragonborn'], ['gnome', 'Gnome'], ['half-elf', 'Half-Elf'], ['half-orc', 'Half-Orc'], ['tiefling', 'Tiefling'], ['kobold', 'Kobold']];
+var MINI_RACES = [['human', 'Human'], ['elf', 'Elf'], ['dwarf', 'Dwarf'], ['halfling', 'Halfling'], ['dragonborn', 'Dragonborn'], ['gnome', 'Gnome'], ['half-elf', 'Half-Elf'], ['half-orc', 'Half-Orc'], ['tiefling', 'Tiefling'], ['kobold', 'Kobold'], ['goliath', 'Goliath'], ['aasimar', 'Aasimar'], ['tabaxi', 'Tabaxi'], ['tortle', 'Tortle'], ['goblin', 'Goblin'], ['firbolg', 'Firbolg'], ['kenku', 'Kenku'], ['genasi', 'Genasi'], ['warforged', 'Warforged'], ['harengon', 'Harengon']];
 var MINI_RACE_KEYS = MINI_RACES.map(function (r) { return r[0]; });
 function miniRaceLabel(k) { for (var i = 0; i < MINI_RACES.length; i++) if (MINI_RACES[i][0] === k) return MINI_RACES[i][1]; return miniCap(String(k || '')); }
 function miniRaceOf(txt) {
   var s = String(txt || '').toLowerCase();
   if (/\bhalf[\s-]?elf\b/.test(s)) return 'half-elf';
   if (/\bhalf[\s-]?orc\b/.test(s)) return 'half-orc';
-  var order = ['dragonborn', 'tiefling', 'halfling', 'kobold', 'dwarf', 'gnome', 'elf', 'human'];
+  var order = ['dragonborn', 'warforged', 'tiefling', 'halfling', 'harengon', 'goliath', 'aasimar', 'firbolg', 'tabaxi', 'tortle', 'goblin', 'genasi', 'kobold', 'dwarf', 'gnome', 'kenku', 'human', 'elf'];
   for (var i = 0; i < order.length; i++) if (new RegExp('\\b' + order[i] + '\\b').test(s)) return order[i];
   return '';
 }
