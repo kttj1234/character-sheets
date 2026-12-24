@@ -670,26 +670,59 @@
     }, function () { toast('Could not read that picture.'); });
   }
   /* =====================================================================
-     v57: Map library. Master switch Settings > Table & DM > Map add-ons > "Map library" (off by default).
-     Bundles 13 original maps (Icewind Dale region + 7 towns + 5 classic battle maps) and stores
-     the user's own reusable uploaded maps in IndexedDB ('cs-map', key 'maplib'). */
+     v57/v58: Map library. Master switch Settings > Table & DM > Map add-ons > "Map library" (off by default).
+     Bundles 33 original maps (Icewind Dale region + labeled Ten-Towns map + all 10 Ten-Towns + 21 battle maps
+     across Arctic, Town, Dungeons and Wilderness packs) and stores custom uploaded maps in IndexedDB ('cs-map', key 'maplib'). */
   var MAPLIB_KEY = 'maplib';
+  var BATTLE_PACKS = [
+    { id: 'all', label: 'All' },
+    { id: 'arctic', label: 'Arctic' },
+    { id: 'town', label: 'Town' },
+    { id: 'dungeons', label: 'Dungeons' },
+    { id: 'wilderness', label: 'Wilderness' }
+  ];
   var BUNDLED_MAPS = [
+    // Icewind Dale (12)
     { slug: 'icewind-dale-region', name: 'Icewind Dale (Full Region)', cat: 'icewind', tag: 'Regional', desc: 'Frozen tundra valley, Ten-Towns lakes, Kelvin’s Cairn, Spine of the World & Reghed Glacier.' },
+    { slug: 'icewind-dale-labeled', name: 'Icewind Dale (Labeled)', cat: 'icewind', tag: 'Regional', desc: 'Full Icewind Dale regional map with all Ten-Towns, lakes, Kelvin’s Cairn and Spine of the World clearly labeled.' },
     { slug: 'bryn-shander', name: 'Bryn Shander', cat: 'icewind', tag: 'Town', desc: 'Walled circular hilltop trade town with radiating snowy streets and central market.' },
     { slug: 'easthaven', name: 'Easthaven', cat: 'icewind', tag: 'Town', desc: 'Lakeside frontier town with ferry docks, town hall plaza and timber palisade.' },
     { slug: 'targos', name: 'Targos', cat: 'icewind', tag: 'Town', desc: 'Fortified crescent harbor fishing town with shipyard and long fishing piers.' },
     { slug: 'bremen', name: 'Bremen', cat: 'icewind', tag: 'Town', desc: 'Quiet snowy fishing village where a frozen winding river meets the icy lake.' },
     { slug: 'termalaine', name: 'Termalaine', cat: 'icewind', tag: 'Town', desc: 'Scenic lakeside mining and fishing town backed by snow-laden pines and a hillside mine.' },
+    { slug: 'lonelywood', name: 'Lonelywood', cat: 'icewind', tag: 'Town', desc: 'Snowy logging and fishing town nestled against dark pine forest on Maer Dualdon.' },
+    { slug: 'caer-dineval', name: 'Caer-Dineval', cat: 'icewind', tag: 'Town', desc: 'Lakeside cliff town crowned by a weathered stone keep overlooking Lac Dinneshere and harbor.' },
     { slug: 'caer-konig', name: 'Caer-Konig', cat: 'icewind', tag: 'Town', desc: 'Rugged lakeside outpost with a ruined stone keep overlooking terraced snowy cabins.' },
     { slug: 'good-mead', name: 'Good Mead', cat: 'icewind', tag: 'Town', desc: 'Cozy woodland village with a glowing timber mead hall, apiary sheds and icy dock.' },
-    { slug: 'snowy-tundra-road', name: 'Snowy Tundra Road', cat: 'battle', tag: 'Battle', desc: 'Winding snow-packed road, frozen creek with wooden footbridge, pines and boulders.' },
-    { slug: 'frozen-lake-cavern', name: 'Frozen Lake & Ice Cavern', cat: 'battle', tag: 'Battle', desc: 'Cracked translucent blue ice shore leading into a glowing crystalline ice cavern.' },
-    { slug: 'cozy-tavern', name: 'Cozy Tavern', cat: 'battle', tag: 'Battle', desc: 'Warm medieval tavern interior with plank floors, bar, hearth, tables, kitchen and booths.' },
-    { slug: 'stone-dungeon-crypt', name: 'Stone Dungeon Crypt', cat: 'battle', tag: 'Battle', desc: 'Weathered flagstone corridors, central pillared chamber, sarcophagi alcoves and braziers.' },
-    { slug: 'forest-clearing-camp', name: 'Forest Clearing & Camp', cat: 'battle', tag: 'Battle', desc: 'Woodland clearing with curving dirt trail, campfire, bedrolls and stepping-stone stream.' }
+    { slug: 'dougans-hole', name: 'Dougan’s Hole', cat: 'icewind', tag: 'Town', desc: 'Small rugged snowy fishing settlement on Redwaters with timber huts, docks and standing stones.' },
+    // Battle maps — Arctic (6)
+    { slug: 'snowy-tundra-road', name: 'Snowy Tundra Road', cat: 'battle', pack: 'arctic', tag: 'Arctic', desc: 'Winding snow-packed road, frozen creek with wooden footbridge, pines and boulders.' },
+    { slug: 'frozen-lake-cavern', name: 'Frozen Lake & Ice Cavern', cat: 'battle', pack: 'arctic', tag: 'Arctic', desc: 'Cracked translucent blue ice shore leading into a glowing crystalline ice cavern.' },
+    { slug: 'yeti-ice-cave', name: 'Yeti & Ice Cave', cat: 'battle', pack: 'arctic', tag: 'Arctic', desc: 'Glacial cavern with jagged blue ice ledges, frozen pool, snowy entrance and scattered bones.' },
+    { slug: 'frozen-river-crossing', name: 'Frozen River Crossing', cat: 'battle', pack: 'arctic', tag: 'Arctic', desc: 'Icy river gorge with cracked blue floes, weathered timber-and-stone bridge and snowbanks.' },
+    { slug: 'mountain-pass-glacier', name: 'Mountain Pass & Glacier', cat: 'battle', pack: 'arctic', tag: 'Arctic', desc: 'Narrow snowy alpine cliff trail winding between towering blue glacial walls and ice bridge.' },
+    { slug: 'snowy-outpost-mine', name: 'Snowy Outpost & Mine', cat: 'battle', pack: 'arctic', tag: 'Arctic', desc: 'Timber palisade frontier fort in deep snow beside a dark mine tunnel entrance and ore carts.' },
+    // Battle maps — Town & Interiors (5)
+    { slug: 'cozy-tavern', name: 'Cozy Tavern', cat: 'battle', pack: 'town', tag: 'Town', desc: 'Warm medieval tavern interior with plank floors, bar, hearth, tables, kitchen and booths.' },
+    { slug: 'town-square-market', name: 'Town Square & Market', cat: 'battle', pack: 'town', tag: 'Town', desc: 'Cobblestone town plaza with central stone fountain, colorful market stalls and alleyways.' },
+    { slug: 'harbor-docks', name: 'Harbor Docks', cat: 'battle', pack: 'town', tag: 'Town', desc: 'Busy wooden piers, moored sailing ships, stacked cargo crates, stone quay and warehouses.' },
+    { slug: 'castle-keep-hall', name: 'Castle Keep & Great Hall', cat: 'battle', pack: 'town', tag: 'Town', desc: 'Stone great hall interior with banquet tables, raised throne dais, pillars and staircases.' },
+    { slug: 'underground-sewers', name: 'Underground Sewers', cat: 'battle', pack: 'town', tag: 'Town', desc: 'Subterranean brick sewer junction with murky green channels, walkways, grates and alcoves.' },
+    // Battle maps — Dungeons & Boss Arenas (5)
+    { slug: 'stone-dungeon-crypt', name: 'Stone Dungeon Crypt', cat: 'battle', pack: 'dungeons', tag: 'Dungeon', desc: 'Weathered flagstone corridors, central pillared chamber, sarcophagi alcoves and braziers.' },
+    { slug: 'ruined-temple', name: 'Ruined Temple', cat: 'battle', pack: 'dungeons', tag: 'Dungeon', desc: 'Crumbling ancient marble temple interior with broken columns, stepped altar dais and vines.' },
+    { slug: 'dragon-boss-lair', name: 'Dragon’s Lair', cat: 'battle', pack: 'dungeons', tag: 'Dungeon', desc: 'Volcanic cavern boss arena with glowing lava fissures, rocky bridge and gleaming treasure hoard.' },
+    { slug: 'underdark-cavern-chasm', name: 'Underdark Cavern Chasm', cat: 'battle', pack: 'dungeons', tag: 'Dungeon', desc: 'Subterranean abyss crossed by narrow stone bridges lit by glowing bioluminescent mushrooms.' },
+    { slug: 'cultist-ritual-chamber', name: 'Ritual Chamber', cat: 'battle', pack: 'dungeons', tag: 'Dungeon', desc: 'Circular subterranean sanctum with glowing arcane runes, central dais, pillars and braziers.' },
+    // Battle maps — Wilderness & Travel (5)
+    { slug: 'forest-clearing-camp', name: 'Forest Clearing & Camp', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Woodland clearing with curving dirt trail, campfire, bedrolls and stepping-stone stream.' },
+    { slug: 'crossroads-ambush', name: 'Crossroads Ambush', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Dirt road crossroads with wooden signpost surrounded by boulders, tall trees and brush cover.' },
+    { slug: 'river-bridge-waterfall', name: 'River Bridge & Waterfall', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Rushing forest river with mossy arched stone bridge, cascading waterfall and rocky plunge pool.' },
+    { slug: 'misty-swamp', name: 'Misty Swamp', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Murky green bog with gnarled cypress trees, winding wooden boardwalks and mossy islets.' },
+    { slug: 'sailing-ship-deck', name: 'Sailing Ship Deck', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Three-masted wooden sailing galleon deck on open ocean water with helm, cannons and cargo hatch.' }
   ];
   var mapLibTab = 'icewind';
+  var mapLibPack = 'all';
   var customMapsCache = null;
   function maplibMaster() { return settings().maplib === true; }
   function cleanCustomMaps(raw) {
@@ -732,8 +765,10 @@
     var pendingFile = null;
     var renamingId = null;
 
-    var tabIce = el('button', { type: 'button', class: 'segb', id: 'map-lib-tab-icewind', role: 'tab', text: 'Icewind Dale (8)' });
-    var tabBat = el('button', { type: 'button', class: 'segb', id: 'map-lib-tab-battle', role: 'tab', text: 'Battle maps (5)' });
+    var iceCount = BUNDLED_MAPS.filter(function (m) { return m.cat === 'icewind'; }).length;
+    var batCount = BUNDLED_MAPS.filter(function (m) { return m.cat === 'battle'; }).length;
+    var tabIce = el('button', { type: 'button', class: 'segb', id: 'map-lib-tab-icewind', role: 'tab', text: 'Icewind Dale (' + iceCount + ')' });
+    var tabBat = el('button', { type: 'button', class: 'segb', id: 'map-lib-tab-battle', role: 'tab', text: 'Battle maps (' + batCount + ')' });
     var tabCus = el('button', { type: 'button', class: 'segb', id: 'map-lib-tab-custom', role: 'tab', text: 'My maps (0)' });
     var body = el('div', { class: 'maplibbody', id: 'map-lib-body' });
 
@@ -869,9 +904,26 @@
     }
 
     function renderBody() {
-      if (activeTab === 'icewind' || activeTab === 'battle') {
-        var items = BUNDLED_MAPS.filter(function (m) { return m.cat === activeTab; });
-        body.replaceChildren(el('div', { class: 'maplibgrid', id: 'map-lib-grid-' + activeTab }, items.map(bundledCard)));
+      if (activeTab === 'icewind') {
+        var iceItems = BUNDLED_MAPS.filter(function (m) { return m.cat === 'icewind'; });
+        body.replaceChildren(el('div', { class: 'maplibgrid', id: 'map-lib-grid-icewind' }, iceItems.map(bundledCard)));
+      } else if (activeTab === 'battle') {
+        var allBattle = BUNDLED_MAPS.filter(function (m) { return m.cat === 'battle'; });
+        var pills = el('div', { class: 'maplibpills', id: 'map-lib-battle-filters', role: 'group', 'aria-label': 'Battle map packs' }, BATTLE_PACKS.map(function (pk) {
+          var cnt = pk.id === 'all' ? allBattle.length : allBattle.filter(function (m) { return m.pack === pk.id; }).length;
+          var on = mapLibPack === pk.id;
+          return el('button', {
+            type: 'button',
+            class: 'maplibpill' + (on ? ' on' : ''),
+            id: 'map-lib-pack-' + pk.id,
+            'data-pack': pk.id,
+            'aria-pressed': String(on),
+            text: pk.label + ' (' + cnt + ')',
+            onclick: function () { mapLibPack = pk.id; renderBody(); }
+          });
+        }));
+        var filtered = mapLibPack === 'all' ? allBattle : allBattle.filter(function (m) { return m.pack === mapLibPack; });
+        body.replaceChildren(pills, el('div', { class: 'maplibgrid', id: 'map-lib-grid-battle' }, filtered.map(bundledCard)));
       } else {
         loadCustomMaps().then(renderCustomTab);
       }

@@ -827,3 +827,6 @@ h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > 
 .maplibpicked{margin:0}
 .maplibren{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .maplibreninp{min-width:120px;flex:1 1 120px;padding:5px 8px;font-size:13px}
+.maplibpills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.maplibpill{appearance:none;border:1px solid var(--line, #b9a77f);background:var(--card, #fbf6ea);color:inherit;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;line-height:1.2}
+.maplibpill.on{background:var(--accent, #7a1f1f);border-color:var(--accent, #7a1f1f);color:#fbf6ea}
