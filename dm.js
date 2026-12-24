@@ -655,15 +655,242 @@
   function selectToken(id) { selectedTok = id; renderTokenList(); }
 
   function setFog(on) { M.fogOn = on; saveMap(); drawMap(); broadcastMap(); renderMapTools(); }
+  function applyMapImage(r) {
+    if (!M || !r || !r.img) return;
+    M.img = r.img; M.w = r.w; M.h = r.h; M.imgId = uid();
+    var rows = window.CSMap.fogRows(48, r.h / r.w * 48);
+    if (rows !== M.fog.rows) M.fog = { cols: 48, rows: rows, cells: window.CSMap.newFog(48, rows, M.fogOn ? 1 : 0) };
+    if (session) Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; });
+    saveMap(); renderMapTab(); broadcastMap();
+  }
   function pickMap(file) {
     if (!file) return;
     window.CSMap.compressMap(file).then(function (r) {
-      M.img = r.img; M.w = r.w; M.h = r.h; M.imgId = uid();
-      var rows = window.CSMap.fogRows(48, r.h / r.w * 48);
-      if (rows !== M.fog.rows) M.fog = { cols: 48, rows: rows, cells: window.CSMap.newFog(48, rows, M.fogOn ? 1 : 0) };
-      if (session) Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; });
-      saveMap(); renderMapTab(); broadcastMap();
+      applyMapImage(r);
     }, function () { toast('Could not read that picture.'); });
+  }
+  /* =====================================================================
+     v57: Map library. Master switch Settings > Table & DM > Map add-ons > "Map library" (off by default).
+     Bundles 13 original maps (Icewind Dale region + 7 towns + 5 classic battle maps) and stores
+     the user's own reusable uploaded maps in IndexedDB ('cs-map', key 'maplib'). */
+  var MAPLIB_KEY = 'maplib';
+  var BUNDLED_MAPS = [
+    { slug: 'icewind-dale-region', name: 'Icewind Dale (Full Region)', cat: 'icewind', tag: 'Regional', desc: 'Frozen tundra valley, Ten-Towns lakes, Kelvin’s Cairn, Spine of the World & Reghed Glacier.' },
+    { slug: 'bryn-shander', name: 'Bryn Shander', cat: 'icewind', tag: 'Town', desc: 'Walled circular hilltop trade town with radiating snowy streets and central market.' },
+    { slug: 'easthaven', name: 'Easthaven', cat: 'icewind', tag: 'Town', desc: 'Lakeside frontier town with ferry docks, town hall plaza and timber palisade.' },
+    { slug: 'targos', name: 'Targos', cat: 'icewind', tag: 'Town', desc: 'Fortified crescent harbor fishing town with shipyard and long fishing piers.' },
+    { slug: 'bremen', name: 'Bremen', cat: 'icewind', tag: 'Town', desc: 'Quiet snowy fishing village where a frozen winding river meets the icy lake.' },
+    { slug: 'termalaine', name: 'Termalaine', cat: 'icewind', tag: 'Town', desc: 'Scenic lakeside mining and fishing town backed by snow-laden pines and a hillside mine.' },
+    { slug: 'caer-konig', name: 'Caer-Konig', cat: 'icewind', tag: 'Town', desc: 'Rugged lakeside outpost with a ruined stone keep overlooking terraced snowy cabins.' },
+    { slug: 'good-mead', name: 'Good Mead', cat: 'icewind', tag: 'Town', desc: 'Cozy woodland village with a glowing timber mead hall, apiary sheds and icy dock.' },
+    { slug: 'snowy-tundra-road', name: 'Snowy Tundra Road', cat: 'battle', tag: 'Battle', desc: 'Winding snow-packed road, frozen creek with wooden footbridge, pines and boulders.' },
+    { slug: 'frozen-lake-cavern', name: 'Frozen Lake & Ice Cavern', cat: 'battle', tag: 'Battle', desc: 'Cracked translucent blue ice shore leading into a glowing crystalline ice cavern.' },
+    { slug: 'cozy-tavern', name: 'Cozy Tavern', cat: 'battle', tag: 'Battle', desc: 'Warm medieval tavern interior with plank floors, bar, hearth, tables, kitchen and booths.' },
+    { slug: 'stone-dungeon-crypt', name: 'Stone Dungeon Crypt', cat: 'battle', tag: 'Battle', desc: 'Weathered flagstone corridors, central pillared chamber, sarcophagi alcoves and braziers.' },
+    { slug: 'forest-clearing-camp', name: 'Forest Clearing & Camp', cat: 'battle', tag: 'Battle', desc: 'Woodland clearing with curving dirt trail, campfire, bedrolls and stepping-stone stream.' }
+  ];
+  var mapLibTab = 'icewind';
+  var customMapsCache = null;
+  function maplibMaster() { return settings().maplib === true; }
+  function cleanCustomMaps(raw) {
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (x) { return x && typeof x.id === 'string' && typeof x.img === 'string' && x.img.indexOf('data:image/') === 0; }).map(function (x) {
+      return { id: x.id, name: String(x.name || 'Saved map').slice(0, 60), img: x.img, w: Number(x.w) || 1200, h: Number(x.h) || 900, added: Number(x.added) || 0 };
+    });
+  }
+  function loadCustomMaps() {
+    if (customMapsCache) return Promise.resolve(customMapsCache);
+    if (!window.CSMap || !window.CSMap.load) return Promise.resolve([]);
+    return window.CSMap.load(MAPLIB_KEY).then(function (raw) {
+      customMapsCache = cleanCustomMaps(raw);
+      return customMapsCache;
+    }, function () { customMapsCache = []; return customMapsCache; });
+  }
+  function saveCustomMaps(list) {
+    customMapsCache = cleanCustomMaps(list);
+    if (!window.CSMap || !window.CSMap.save) return Promise.resolve();
+    return window.CSMap.save(MAPLIB_KEY, customMapsCache);
+  }
+  function useBundledMap(item, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+    return fetch('maps/' + item.slug + '.webp')
+      .then(function (res) { if (!res.ok) throw new Error('fetch'); return res.blob(); })
+      .then(function (blob) { return window.CSMap.compressMap(blob); })
+      .then(function (r) {
+        applyMapImage(r);
+        closeDmDlg('map-lib-modal');
+        toast('Loaded ' + item.name);
+      })
+      .catch(function () {
+        if (btn) { btn.disabled = false; btn.textContent = 'Use map'; }
+        toast('Could not load ' + item.name + '.');
+      });
+  }
+  function openMapLibrary() {
+    closeDmDlg('map-lib-modal');
+    var activeTab = mapLibTab || 'icewind';
+    var pendingFile = null;
+    var renamingId = null;
+
+    var tabIce = el('button', { type: 'button', class: 'segb', id: 'map-lib-tab-icewind', role: 'tab', text: 'Icewind Dale (8)' });
+    var tabBat = el('button', { type: 'button', class: 'segb', id: 'map-lib-tab-battle', role: 'tab', text: 'Battle maps (5)' });
+    var tabCus = el('button', { type: 'button', class: 'segb', id: 'map-lib-tab-custom', role: 'tab', text: 'My maps (0)' });
+    var body = el('div', { class: 'maplibbody', id: 'map-lib-body' });
+
+    function close() { closeDmDlg('map-lib-modal'); document.removeEventListener('keydown', onKey); }
+    function onKey(e) { if (e.key === 'Escape') close(); }
+    document.addEventListener('keydown', onKey);
+
+    function setActiveTab(t) {
+      activeTab = mapLibTab = t;
+      [[tabIce, 'icewind'], [tabBat, 'battle'], [tabCus, 'custom']].forEach(function (pair) {
+        var on = pair[1] === activeTab;
+        pair[0].classList.toggle('on', on);
+        pair[0].setAttribute('aria-selected', String(on));
+      });
+      renderBody();
+    }
+    tabIce.addEventListener('click', function () { setActiveTab('icewind'); });
+    tabBat.addEventListener('click', function () { setActiveTab('battle'); });
+    tabCus.addEventListener('click', function () { setActiveTab('custom'); });
+
+    function updateCustomCount(list) {
+      tabCus.textContent = 'My maps (' + list.length + ')';
+    }
+
+    function bundledCard(item) {
+      var useBtn = el('button', { type: 'button', class: 'btn small maplib-use', 'data-use-bundled': item.slug, text: 'Use map' });
+      useBtn.addEventListener('click', function () { useBundledMap(item, useBtn); });
+      return el('div', { class: 'maplibcard', 'data-map-slug': item.slug }, [
+        el('div', { class: 'maplibthumb' }, [
+          el('img', { src: 'maps/' + item.slug + '.webp', alt: item.name, decoding: 'async' }),
+          el('span', { class: 'maplibtag', text: item.tag })
+        ]),
+        el('div', { class: 'maplibmeta' }, [
+          el('div', { class: 'maplibtitle', text: item.name }),
+          el('p', { class: 'maplibdesc', text: item.desc }),
+          el('div', { class: 'maplibacts' }, [useBtn])
+        ])
+      ]);
+    }
+
+    function renderCustomTab(list) {
+      updateCustomCount(list);
+      var nameInp = el('input', { type: 'text', id: 'map-lib-name', class: 'maplibinp', placeholder: 'Map name (optional)', maxlength: '60', 'aria-label': 'Map name' });
+      var pickedLbl = el('span', { id: 'map-lib-picked', class: 'phint maplibpicked', text: pendingFile ? pendingFile.name : 'No file chosen yet.' });
+      var saveBtn = el('button', { type: 'button', class: 'btn small', id: 'map-lib-save', text: 'Save to My maps' });
+      var fileInp = el('input', { type: 'file', id: 'map-lib-file', accept: 'image/*', hidden: true });
+      fileInp.addEventListener('change', function () {
+        pendingFile = (fileInp.files && fileInp.files[0]) || null;
+        pickedLbl.textContent = pendingFile ? pendingFile.name : 'No file chosen yet.';
+        if (pendingFile && !nameInp.value.trim()) {
+          nameInp.value = pendingFile.name.replace(/.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 60);
+        }
+      });
+      var chooseBtn = el('button', { type: 'button', class: 'btn alt small', id: 'map-lib-choose', text: 'Choose image…', onclick: function () { fileInp.click(); } });
+      saveBtn.addEventListener('click', function () {
+        var f = pendingFile || (fileInp.files && fileInp.files[0]);
+        if (!f) { toast('Choose an image first.'); return; }
+        saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
+        window.CSMap.compressMap(f).then(function (r) {
+          var nm = nameInp.value.trim() || f.name.replace(/.[^.]+$/, '').replace(/[_-]+/g, ' ') || 'Saved map';
+          var entry = { id: 'cmap-' + uid(), name: nm.slice(0, 60), img: r.img, w: r.w, h: r.h, added: Date.now() };
+          var next = [entry].concat(list);
+          pendingFile = null;
+          return saveCustomMaps(next).then(function () {
+            toast('Saved "' + entry.name + '" to My maps');
+            renderBody();
+          });
+        }, function () {
+          saveBtn.disabled = false; saveBtn.textContent = 'Save to My maps';
+          toast('Could not read that picture.');
+        });
+      });
+
+      var saveCurBtn = M && M.img ? el('button', { type: 'button', class: 'btn alt small', id: 'map-lib-save-cur', text: 'Save current table map', onclick: function () {
+        var nm = nameInp.value.trim() || (tableName(TBL.sel) + ' map');
+        var entry = { id: 'cmap-' + uid(), name: nm.slice(0, 60), img: M.img, w: M.w, h: M.h, added: Date.now() };
+        saveCustomMaps([entry].concat(list)).then(function () {
+          toast('Saved "' + entry.name + '" to My maps');
+          renderBody();
+        });
+      } }) : null;
+
+      var upBox = el('div', { class: 'maplibup', id: 'map-lib-upload' }, [
+        el('div', { class: 'maplibuphd', text: 'Upload & save your own map' }),
+        el('div', { class: 'maprow' }, [chooseBtn, fileInp, nameInp, saveBtn]),
+        el('div', { class: 'maprow maplibupfoot' }, [pickedLbl, saveCurBtn])
+      ]);
+
+      var cards = list.map(function (item) {
+        var metaKids = [];
+        if (renamingId === item.id) {
+          var rin = el('input', { type: 'text', class: 'maplibinp maplibreninp', value: item.name, maxlength: '60', 'aria-label': 'New map name' });
+          var rsave = el('button', { type: 'button', class: 'btn small maplib-ren-save', text: 'Save', onclick: function () {
+            var nv = rin.value.trim(); if (!nv) { toast('Enter a name.'); return; }
+            var next = list.map(function (x) { return x.id === item.id ? Object.assign({}, x, { name: nv.slice(0, 60) }) : x; });
+            renamingId = null;
+            saveCustomMaps(next).then(function () { toast('Renamed map'); renderBody(); });
+          } });
+          var rcan = el('button', { type: 'button', class: 'btn alt small maplib-ren-cancel', text: 'Cancel', onclick: function () { renamingId = null; renderBody(); } });
+          metaKids.push(el('div', { class: 'maplibren' }, [rin, rsave, rcan]));
+        } else {
+          metaKids.push(el('div', { class: 'maplibtitle', text: item.name }));
+        }
+        var useBtn = el('button', { type: 'button', class: 'btn small maplib-use', text: 'Use map', onclick: function () {
+          applyMapImage({ img: item.img, w: item.w, h: item.h });
+          close();
+          toast('Loaded ' + item.name);
+        } });
+        var renBtn = el('button', { type: 'button', class: 'btn alt small maplib-ren', text: 'Rename', onclick: function () {
+          renamingId = item.id; renderBody();
+          var boxEl = document.querySelector('[data-custom-id="' + item.id + '"] .maplibreninp');
+          if (boxEl) { boxEl.focus(); boxEl.select(); }
+        } });
+        var delBtn = el('button', { type: 'button', class: 'btn alt small danger maplib-del', text: 'Delete', onclick: function () {
+          var next = list.filter(function (x) { return x.id !== item.id; });
+          if (renamingId === item.id) renamingId = null;
+          saveCustomMaps(next).then(function () { toast('Deleted "' + item.name + '"'); renderBody(); });
+        } });
+        metaKids.push(el('div', { class: 'maplibacts' }, [useBtn, renBtn, delBtn]));
+        return el('div', { class: 'maplibcard', 'data-custom-id': item.id }, [
+          el('div', { class: 'maplibthumb' }, [
+            el('img', { src: item.img, alt: item.name, decoding: 'async' }),
+            el('span', { class: 'maplibtag', text: 'Custom' })
+          ]),
+          el('div', { class: 'maplibmeta' }, metaKids)
+        ]);
+      });
+
+      var listEl = cards.length
+        ? el('div', { class: 'maplibgrid', id: 'map-lib-custom-grid' }, cards)
+        : el('p', { class: 'phint', id: 'map-lib-empty', text: 'No saved maps yet. Upload an image above (or save the map currently on this table) to reuse it anytime.' });
+      body.replaceChildren(upBox, listEl);
+    }
+
+    function renderBody() {
+      if (activeTab === 'icewind' || activeTab === 'battle') {
+        var items = BUNDLED_MAPS.filter(function (m) { return m.cat === activeTab; });
+        body.replaceChildren(el('div', { class: 'maplibgrid', id: 'map-lib-grid-' + activeTab }, items.map(bundledCard)));
+      } else {
+        loadCustomMaps().then(renderCustomTab);
+      }
+    }
+
+    var dlg = el('div', { class: 'dmoverlay', id: 'map-lib-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Map library' }, [
+      el('div', { class: 'dmoverlaybox pcard maplibbox' }, [
+        el('div', { class: 'maplibhd' }, [
+          el('h2', { text: 'Map library' }),
+          el('button', { type: 'button', class: 'btn alt small', id: 'map-lib-close', text: 'Close', onclick: close })
+        ]),
+        el('div', { class: 'seg maplibtabs', role: 'tablist', 'aria-label': 'Map library categories' }, [tabIce, tabBat, tabCus]),
+        body
+      ])
+    ]);
+    dlg.addEventListener('click', function (e) { if (e.target === dlg) close(); });
+    document.body.append(dlg);
+    loadCustomMaps().then(updateCustomCount);
+    setActiveTab(activeTab);
   }
   /* =====================================================================
      v44: mini-style tokens. Master switch Settings > Table & DM > Map add-ons > "Mini-style tokens" (off by default).
@@ -1435,6 +1662,7 @@
       el('div', { class: 'pcard mapcard' }, [
         el('div', { class: 'maprow' }, [
           el('button', { type: 'button', class: 'btn small', id: 'map-pick', text: M.img ? 'Change map image' : 'Choose map image', onclick: function () { file.click(); } }), file,
+          maplibMaster() ? el('button', { type: 'button', class: 'btn alt small', id: 'map-lib-btn', text: 'Map library…', onclick: openMapLibrary }) : null,
           M.img ? el('button', { type: 'button', class: 'btn alt small', id: 'map-remove', text: 'Remove image', onclick: function () { M.img = ''; M.imgId = ''; saveMap(); renderMapTab(); broadcastMap(); } }) : null]),
         el('p', { class: 'phint', text: 'The map picture is kept on this device only. Players and the table display get a copy while they are connected.' }),
         mapBox,

@@ -5,6 +5,7 @@ const CACHE_VERSION = 'sheets-v' + APP_VERSION;
 // v46: the bundled 3D minis (minis/*.webp) are cached on first use in their own cache, kept across versions,
 // so installing an update stays fast and minis already seen work offline.
 const MINI_CACHE = 'sheets-minis-1';
+const MAP_CACHE = 'sheets-maps-1';
 const FILES = [
   './',
   'index.html',
@@ -45,7 +46,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== 'sheets-ambience' && k !== MINI_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION && k !== 'sheets-ambience' && k !== MINI_CACHE && k !== MAP_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -60,6 +61,17 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.indexOf('/minis/') !== -1 && /\.webp$/.test(url.pathname)) {
     e.respondWith(
       caches.open(MINI_CACHE).then((cache) =>
+        cache.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
+          if (res && res.ok) cache.put(req, res.clone());
+          return res;
+        }))
+      )
+    );
+    return;
+  }
+  if (url.pathname.indexOf('/maps/') !== -1 && /\.webp$/.test(url.pathname)) {
+    e.respondWith(
+      caches.open(MAP_CACHE).then((cache) =>
         cache.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
           if (res && res.ok) cache.put(req, res.clone());
           return res;

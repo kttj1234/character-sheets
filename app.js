@@ -1142,7 +1142,7 @@ function normSettings(s) {
   return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, notesBtn: s.notesBtn === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true,
-    snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true, props: s.props === true, wildlife: s.wildlife === true };   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
+    snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true, props: s.props === true, wildlife: s.wildlife === true, maplib: s.maplib === true };   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -1678,7 +1678,7 @@ var SETTINGS_SECTIONS = [
   { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink'] },
   { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button', keys: ['play', 'dice', 'lock', 'notesBtn'] },
   { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
-  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife'] },
+  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife', 'maplib'] },
   { id: 'backup', title: 'Backup & data', desc: 'Export all / Import, Back up all / Restore', keys: [] }
 ];
 function openSettings() { SETTINGS_VIEW = 'menu'; SETTINGS_QUERY = ''; renderSettings(); }
@@ -1716,6 +1716,7 @@ function renderSettings() {
     'set-ping': function () { return sw('set-ping', 'ping', 'Map ping', 'DM map add-on: point at a spot on the map with a pulsing ring that fades after a moment, shown on the DM map, the table display and players’ maps. On the DM page’s Map tab you turn it on for each table and choose DM only or Everyone.'); },
     'set-props': function () { return sw('set-props', 'props', 'Map props', 'DM map add-on: 27 sculpted 3D tabletop scatter props (campfire, tent, wagon, treasure chests, doors, barrels, trees, bushes and more) with no stand underneath, only a soft shadow. On the DM page’s Map tab a “Map props” section lets you add, resize, drag, lock and delete props on each table.'); },
     'set-wildlife': function () { return sw('set-wildlife', 'wildlife', 'Peeking wildlife', 'DM map add-on: every so often a wild animal (fox, arctic fox, rabbit, deer, owl, raccoon or squirrel) pops its head out from behind a bush, tree, rock or other prop, looks around, and ducks back in. On the DM page’s Map tab you turn it Off or On for each table.'); },
+    'set-maplib': function () { return sw('set-maplib', 'maplib', 'Map library', 'DM map add-on: adds a “Map library…” button on the DM page’s Map tab with 13 built-in maps (Icewind Dale full region, 7 Icewind Dale towns and 5 classic battle maps) plus a “My maps” tab where you can upload, name, rename and reuse your own saved maps.'); },
     'set-minis': function () { return sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up as sculpted 3D tabletop minis on round stands in the token color, with shadows. Characters show their 2014 class mini (Male or Female, chosen on the sheet), monsters their 2014 Monster Manual mini. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73, Gargantuan 4\u00d74). Off: plain colored circle tokens.'); },
     'set-dm': function () { return sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'); },
   };
@@ -1784,6 +1785,7 @@ function renderSettings() {
     sw('set-ping', 'ping', 'Map ping', 'DM map add-on: point at a spot on the map with a pulsing ring that fades after a moment, shown on the DM map, the table display and players’ maps. On the DM page’s Map tab you turn it on for each table and choose DM only or Everyone.'),
     sw('set-props', 'props', 'Map props', 'DM map add-on: 27 sculpted 3D tabletop scatter props (campfire, tent, wagon, treasure chests, doors, barrels, trees, bushes and more) with no stand underneath, only a soft shadow. On the DM page’s Map tab a “Map props” section lets you add, resize, drag, lock and delete props on each table.'),
     sw('set-wildlife', 'wildlife', 'Peeking wildlife', 'DM map add-on: every so often a wild animal (fox, arctic fox, rabbit, deer, owl, raccoon or squirrel) pops its head out from behind a bush, tree, rock or other prop, looks around, and ducks back in. On the DM page’s Map tab you turn it Off or On for each table.'),
+    sw('set-maplib', 'maplib', 'Map library', 'DM map add-on: adds a “Map library…” button on the DM page’s Map tab with 13 built-in maps (Icewind Dale full region, 7 Icewind Dale towns and 5 classic battle maps) plus a “My maps” tab where you can upload, name, rename and reuse your own saved maps.'),
     ];
     if (id === 'backup') return [backupBlock()];
     return [];
@@ -1809,7 +1811,7 @@ function renderSettings() {
           if ('backup data export all import back up restore'.indexOf(q) >= 0 || sec.title.toLowerCase().indexOf(q) >= 0) hits.push(el('h3', { class: 'setsub', text: 'Backup & data' }), backupBlock());
           return;
         }
-        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife'] }[sec.id];
+        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib'] }[sec.id];
         ids.forEach(function (sid) {
           var row = sid === 'set-amb' ? ambSettingsBlock()[0] : SW[sid]();
           var txt = (row.textContent || '').toLowerCase();
