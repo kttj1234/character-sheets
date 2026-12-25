@@ -871,3 +871,9 @@ h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > 
 .dmmonstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .dmmontraits { font-size: 13.5px; line-height: 1.45; margin: 0 0 12px; }
 .dmmonfoot { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* v62 */
+.hpbig .bloodied{display:inline-block;font-size:14px;font-family:var(--sans);font-weight:700;letter-spacing:.02em;background:#9a1f18;color:#fff;border-radius:99px;padding:3px 10px;margin-left:8px;vertical-align:middle}
+.pick24{margin:8px 0 4px}
+.srdfoot{margin:4px auto 10px;max-width:640px;text-align:center;font-size:10.5px;line-height:1.4;color:var(--muted);opacity:.75;padding:0 12px}
+.newchoose .ruleset-bar{margin-bottom:10px}

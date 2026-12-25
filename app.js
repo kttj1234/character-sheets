@@ -848,18 +848,24 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 
 /* v20: "New character" opens a chooser (blank sheet / step by step / quick character),
    honouring the Builder and Quick character switches. With both off it makes a blank sheet directly. */
-function newBlankCharacter() { var s = createSheet('character'); if (s) go('#/sheet/' + s.id); }
+/* v62: the New character / New familiar choosers carry a default-visible 2014 | 2024 switch (default 2014),
+   so a Blank sheet can be locked to 2024. Build / Quick opened from a 2024 chooser start in 2024. */
+var NEW_CHAR_RS = '2014', NEW_FAM_RS = '2014';
+function newBlankCharacter(ruleset) { var s = createSheet('character'); if (!s) return; if (ruleset === '2024') { s.ruleset = '2024'; save(s); } go('#/sheet/' + s.id); }
 function newChoice(id, icon, title, sub, fn) {
   return el('button', { type: 'button', class: 'newopt', id: id, onclick: function () { closeModal(); fn(); } }, [
     el('span', { class: 'newoptic', 'aria-hidden': 'true', text: icon }),
     el('span', { class: 'newoptt' }, [el('b', { text: title }), el('small', { text: sub })])
   ]);
 }
-function newCharacterStart() {
-  if (!ST.build && !ST.quick) { newBlankCharacter(); return; }
-  var kids = [newChoice('new-blank', '\uD83D\uDCC4', 'Blank sheet', 'Start from an empty character sheet and fill it in yourself.', newBlankCharacter)];
-  if (ST.build) kids.push(newChoice('build-character', '\u2728', 'Step by step', 'Choose race, class, background and more, one step at a time.', function () { BLD = null; go('#/build'); }));
-  if (ST.quick) kids.push(newChoice('quick-character', '\uD83C\uDFB2', 'Quick character', 'Pick a level and get a ready-to-play character.', quickCharacter));
+function newCharacterStart(keep) {
+  if (!ST.build && !ST.quick) { NEW_CHAR_RS = '2014'; newBlankCharacter(); return; }
+  if (keep !== true) NEW_CHAR_RS = '2014';
+  var rs = NEW_CHAR_RS === '2024' ? '2024' : '2014';
+  var kids = [rulesetSwitchEl('nc-rules', rs, function (m) { NEW_CHAR_RS = m; newCharacterStart(true); }, 'Locked to this character once created. Blank sheets use the ruleset picked here.')];
+  kids.push(newChoice('new-blank', '\uD83D\uDCC4', 'Blank sheet', 'Start from an empty character sheet and fill it in yourself.', function () { newBlankCharacter(rs); }));
+  if (ST.build) kids.push(newChoice('build-character', '\u2728', 'Step by step', 'Choose race, class, background and more, one step at a time.', function () { BLD = null; if (rs === '2024') { BLD = newBuild(); bSwitchRuleset('2024'); } go('#/build'); }));
+  if (ST.quick) kids.push(newChoice('quick-character', '\uD83C\uDFB2', 'Quick character', 'Pick a level and get a ready-to-play character.', function () { if (rs === '2024') QC_LAST.ruleset = '2024'; quickCharacter(); }));
   kids.push(el('button', { type: 'button', class: 'btn alt', id: 'new-cancel', text: 'Cancel', onclick: closeModal }));
   openModal('New character', kids);
   if (modalEl) modalEl.classList.add('newchoose');
@@ -918,6 +924,7 @@ function viewList() {
     fileIn, restIn
   ]));
   home.append(el('p', { class: 'appver', id: 'app-version', text: 'Version ' + APP_VERSION }));
+  home.append(el('p', { class: 'srdfoot', id: 'srd-attrib', text: 'This work includes material taken from the System Reference Document 5.1 (\u201cSRD 5.1\u201d) and the System Reference Document 5.2 (\u201cSRD 5.2\u201d) by Wizards of the Coast LLC. The SRD 5.1 and SRD 5.2 are licensed under the Creative Commons Attribution 4.0 International License (CC-BY-4.0).' }));
   app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), dmLinkRow() || '', tableDisplayBtn(), helpBtn(), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
   if (ST.table) { tablePaintIndicators(); tableResume(); }
   window.scrollTo(0, 0);
@@ -1492,17 +1499,29 @@ var CONDITIONS = [
 ];
 var EXHAUSTION = ['None', 'Disadvantage on ability checks', 'Speed halved', 'Disadvantage on attacks and saves', 'Hit point maximum halved', 'Speed 0', 'Death'];
 function concDC(dmg) { return Math.max(10, Math.floor(dmg / 2)); }
+/* v62: 2024 condition list = the usual conditions plus Surprised, with 2024 wording for changed conditions. */
+var COND_2024_TEXT = {
+  grappled: 'Speed 0; Disadvantage on attacks against targets other than the grappler.',
+  incapacitated: 'No actions, bonus actions, or reactions; Concentration ends; Disadvantage on Initiative.',
+  surprised: 'Disadvantage on Initiative rolls (2024 rule; does not skip your first turn).'
+};
+var SURPRISED_2024 = ['surprised', 'Surprised', COND_2024_TEXT.surprised];
+function conditionsFor(sheet) {
+  if (!is2024Sheet(sheet)) return CONDITIONS;
+  return CONDITIONS.map(function (c) { return COND_2024_TEXT[c[0]] ? [c[0], c[1], COND_2024_TEXT[c[0]]] : c; }).concat([SURPRISED_2024]);
+}
 function conditionsBlock(sheet, onExChange) {
   var d = sheet.data, r24 = is2024Sheet(sheet), box = el('div', { class: 'conds' });
+  var CL = conditionsFor(sheet);
   var active = el('div', { class: 'cactive', id: 'cond-active' });
   function drawActive() {
-    var on = CONDITIONS.filter(function (c) { return d['cond_' + c[0]]; });
+    var on = CL.filter(function (c) { return d['cond_' + c[0]]; });
     var ex = num(d.cond_exhaustion) || 0;
     var kids = on.map(function (c) { return el('p', {}, [el('b', { text: c[1] + ': ' }), c[2]]); });
     if (ex > 0) kids.push(el('p', { id: 'exh-active' }, [el('b', { text: 'Exhaustion ' + ex + ': ' }), (r24 ? exh24Summary(ex) : EXHAUSTION.slice(1, ex + 1).join('; ')) + '.']));
     active.replaceChildren.apply(active, kids.length ? kids : [el('p', { class: 'mmsg', text: 'No conditions.' })]);
   }
-  var chips = el('div', { class: 'chips' }, CONDITIONS.map(function (c) {
+  var chips = el('div', { class: 'chips' }, CL.map(function (c) {
     var b = el('button', { type: 'button', class: 'chip' + (d['cond_' + c[0]] ? ' on' : ''), id: 'cond-' + c[0], 'aria-pressed': String(!!d['cond_' + c[0]]), text: c[1],
       onclick: function () { var v = !d['cond_' + c[0]]; setVal(sheet, 'cond_' + c[0], v); b.classList.toggle('on', v); b.setAttribute('aria-pressed', String(v)); touch(sheet); drawActive(); } });
     return b;
@@ -1513,7 +1532,8 @@ function conditionsBlock(sheet, onExChange) {
     el('button', { type: 'button', class: 'sgn', id: 'exh-minus', text: '\u2212', onclick: function () { setEx((num(d.cond_exhaustion) || 0) - 1); } }), exOut,
     el('button', { type: 'button', class: 'sgn', id: 'exh-plus', text: '+', onclick: function () { setEx((num(d.cond_exhaustion) || 0) + 1); } }),
     r24 ? el('small', { class: 'exh24hint', text: '\u22122 D20 Tests, \u22125 ft Speed / lv' }) : null]);
-  var help = el('details', { class: 'chelp' }, [el('summary', { text: 'What do the conditions do?' })].concat(CONDITIONS.map(function (c) { return el('p', {}, [el('b', { text: c[1] + ': ' }), c[2]]); })));
+  var help = el('details', { class: 'chelp' }, [el('summary', { text: 'What do the conditions do?' })].concat(CL.map(function (c) { return el('p', {}, [el('b', { text: c[1] + ': ' }), c[2]]); }))
+    .concat(r24 ? [el('p', { id: 'cond-exh-help' }, [el('b', { text: 'Exhaustion: ' }), '\u22122 to all D20 Tests and \u22125 ft. Speed per level (death at level 6).'])] : []));
   var conc = el('input', { type: 'text', id: 'conc-spell', 'aria-label': 'Concentrating on (spell)', placeholder: 'Not concentrating', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'done' });
   conc.value = d.conc_spell || '';
   reg('conc_spell', conc);
@@ -1594,7 +1614,8 @@ function renderPlay(sheet, panel) {
   function amount() { var n = num(amt.value); if (!isFinite(n) || n <= 0) { toast('Type an amount first.'); return 0; } return n; }
   kids.push(card('Hit points', [
     el('div', { class: 'hpbig' }, [el('span', { id: 'hp-cur', class: cur <= 0 ? 'down' : '', text: String(cur) }), el('small', { id: 'hp-max', text: ' / ' + (isFinite(max) ? max : '?') }),
-      temp ? el('span', { class: 'tmp', id: 'hp-temp', text: '+' + temp + ' temp' }) : null]),
+      temp ? el('span', { class: 'tmp', id: 'hp-temp', text: '+' + temp + ' temp' }) : null,
+      (r24 && cur > 0 && isFinite(max) && max > 0 && cur <= Math.floor(max / 2)) ? el('span', { class: 'bloodied', id: 'hp-bloodied', title: 'At half HP or less (2024 rule).', text: 'Bloodied' }) : null]),
     el('div', { class: 'hpctl' }, [amt,
       el('button', { class: 'btn danger small', id: 'hp-damage', text: 'Damage', onclick: function () {
         var n = amount(); if (!n) return;
@@ -2447,7 +2468,7 @@ function bgApply(sheet, newName, o) {
 var BLD = null;
 function newBuild() {
   return { step: 0, ruleset: '2014', name: '', player: '', align: '', alignCustom: '', race: '', raceCustom: '', speed: '30', cab2: 'con', cab1: 'dex', rtraits: '', sub: '', subCustom: '', abo: [], abo2: '', humanFeat: '',
-    cls: '', clsCustom: '', hd: '8', save1: 'str', save2: 'con', cast: '', cfeat: '', subclass: '', masteries: [], bg: '', bgCustom: '', bgsk1: 'insight', bgsk2: 'perception', bgFeat: '', bgLangn: '0', bgEq: '', bgGold: '10', bgtools: [], bgAbMode: '21', bgAb2: '', bgAb1: '',
+    cls: '', clsCustom: '', hd: '8', save1: 'str', save2: 'con', cast: '', cfeat: '', subclass: '', masteries: [], fightStyle: '', divineOrder: '', primalOrder: '', invocation: '', bg: '', bgCustom: '', bgsk1: 'insight', bgsk2: 'perception', bgFeat: '', bgLangn: '0', bgEq: '', bgGold: '10', bgtools: [], bgAbMode: '21', bgAb2: '', bgAb1: '',
     method: 'array', arr: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, pb: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }, rolls: [], rollAs: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, man: { str: '10', dex: '10', con: '10', int: '10', wis: '10', cha: '10' },
     skills: [], tools: null, langs: [], langCustom: '', eqo: {}, bgeqo: {}, eqCustom: '', cantrips: [], spells: [], cantripsCustom: '', spellsCustom: '', spellsDB: null };
 }
@@ -2538,9 +2559,38 @@ function anySkillN() { var r = bRace(), n = 0; if (r) n = r.n === 'Half-Elf' ? 2
 function raceSkillFrom() { var r = bRace(); return r && r.sko && r.sko.sk ? r.sko.sk : null; }   // v56: Kenku picks from a short list
 function langNeeded() { var r = bRace(), s = bSub(), b = bBg(); return (r ? r.langn : 0) + (s ? s.langn : 0) + (b ? b.langn : (BLD.bg === '__custom' ? (+BLD.bgLangn || 0) : 0)) + bgExtraLang(); }
 function fixedLangs() { var r = bRace(); return r ? r.lang.slice() : (BLD.race === '__custom' ? ['Common'] : []); }
+function bOrderChoice() {
+  if (!BLD) return '';
+  if (BLD.cls === 'Cleric') return BLD.divineOrder || 'Protector';
+  if (BLD.cls === 'Druid') return BLD.primalOrder || 'Warden';
+  return '';
+}
+function bFightStyleOn() {
+  if (!bIs2024() || !BLD.cls) return false;
+  var L = BLD.level || 1;
+  return BLD.cls === 'Fighter' ? L >= 1 : ((BLD.cls === 'Paladin' || BLD.cls === 'Ranger') && L >= 2);
+}
+/* v62: 2024 class choice pickers on the builder's Class step (2024 only). */
+function bPick24(c, rer, id, label, list, key, dflt) {
+  if (!BLD[key] || !list.some(function (x) { return x.n === BLD[key]; })) BLD[key] = dflt;
+  var cur = list.filter(function (x) { return x.n === BLD[key]; })[0];
+  var box = el('div', { class: 'pick24', id: id + '-box' }, [
+    fl(label, sel(id, list.map(function (x) { return [x.n, x.n]; }), BLD[key], function (v) { BLD[key] = v; rer(); }, label)),
+    cur ? el('p', { class: 'phint', id: id + '-desc', text: cur.d }) : null
+  ]);
+  c.append(box);
+}
+function bClassPickers24(c, rer, cl) {
+  var r = rules24(); if (!r || !cl) return;
+  if (bFightStyleOn() && r.fightingStyles) bPick24(c, rer, 'b-fighting-style', 'Fighting Style feat', r.fightingStyles, 'fightStyle', 'Defense');
+  if (cl.n === 'Cleric' && r.divineOrders) bPick24(c, rer, 'b-divine-order', 'Divine Order', r.divineOrders, 'divineOrder', 'Protector');
+  if (cl.n === 'Druid' && r.primalOrders) bPick24(c, rer, 'b-primal-order', 'Primal Order', r.primalOrders, 'primalOrder', 'Warden');
+  if (cl.n === 'Warlock' && r.invocationsL1) bPick24(c, rer, 'b-invocation', 'Eldritch Invocation (level 1)', r.invocationsL1, 'invocation', 'Pact of the Tome');
+}
 function defaultTools() {
   var c = bCls(), r = bRace(), s = bSub(), b = bBg(), parts = [];
-  var arm = c ? c.prof : [];
+  var arm = c ? c.prof.slice() : [];
+  if (c && bIs2024() && rules24() && rules24().orderProfs) rules24().orderProfs(c.n, bOrderChoice()).forEach(function (x) { if (arm.indexOf(x) < 0) arm.push(x); });
   if (arm.length) parts.push('Armor & weapons: ' + arm.join(', '));
   var other = [].concat(r ? r.op : [], s ? s.op : [], (b && b.op) || [], bgToolText());
   if (other.length) parts.push('Also: ' + other.join(', '));
@@ -2581,6 +2631,11 @@ function buildData() {
   var fx = fixedSkills(), have = {};
   Object.keys(fx).concat(BLD.skills).forEach(function (k) { have[k] = true; });
   SKILLS.forEach(function (s) { var ab = s[2].toLowerCase(), p = !!have[s[0]]; if (p) d['skill_' + s[0] + '_p'] = true; d['skill_' + s[0] + '_v'] = sgn(mods[ab] + (p ? pb : 0)); });
+  if (bIs2024() && rules24()) {   // v62: Thaumaturge / Magician add the Wisdom modifier (minimum +1) to two skills
+    var ordB = ci.name === 'Cleric' ? (BLD.divineOrder || 'Protector') : ci.name === 'Druid' ? (BLD.primalOrder || 'Warden') : '';
+    var ordSk = ordB === 'Thaumaturge' ? ['arcana', 'religion'] : ordB === 'Magician' ? ['arcana', 'nature'] : [];
+    ordSk.forEach(function (k) { var sk = SKILLS.filter(function (x) { return x[0] === k; })[0]; var ab = sk[2].toLowerCase(); d['skill_' + k + '_v'] = sgn(mods[ab] + (have[k] ? pb : 0) + Math.max(1, mods.wis)); });
+  }
   d.passive_perception = String(10 + mods.wis + (have.perception ? pb : 0));
   d.initiative = sgn(mods.dex + ((r0IsHarengon() || bHasFeat('Alert')) ? pb : 0));
   var r = bRace(), subSp = bSub(); d.speed = ((subSp && subSp.spd) || (r ? r.spd : (parseInt(BLD.speed, 10) || 30))) + ' ft.';
@@ -2598,6 +2653,7 @@ function buildData() {
   if (r && r.n === 'Tortle' && !armorName) ac = 17;   // v56: Tortle Natural Armor, base AC 17
   if (/\bshield\b/i.test(eqTxt)) ac += 2;
   if (r && r.n === 'Warforged') ac += 1;   // v56: Integrated Protection
+  if (bFightStyleOn() && (BLD.fightStyle || 'Defense') === 'Defense' && armorName) ac += 1;   // v62: 2024 Defense Fighting Style
   d.ac = String(ac);
   // attacks from weapons in the equipment
   var profTxt = ((ci.c ? ci.c.prof.join(', ') : '') + ' ' + (r ? r.op.join(', ') : '') + ' ' + (bSub() ? bSub().op.join(', ') : '')).toLowerCase();
@@ -2641,6 +2697,23 @@ function buildData() {
     if (BLD.masteries && BLD.masteries.length) {
       var mList = BLD.masteries.map(function (w) { var p = r24d.weaponMasteries[w]; return p ? w + ' (' + p + ')' : w; });
       feats.push('Weapon Mastery: ' + mList.join(', ') + '.');
+    }
+    // v62: 2024 class choices
+    if (bFightStyleOn() && r24d.fightingStyles) {
+      var fsn = BLD.fightStyle || 'Defense', fsd = r24d.fightingStyles.filter(function (x) { return x.n === fsn; })[0];
+      if (fsd) feats.push('Fighting Style: ' + fsd.n + '. ' + fsd.d + (fsd.n === 'Defense' && armorName ? ' (+1 AC counted.)' : ''));
+    }
+    if (ci.name === 'Cleric' && r24d.divineOrders) {
+      var dvn = BLD.divineOrder || 'Protector', dvo = r24d.divineOrders.filter(function (x) { return x.n === dvn; })[0];
+      if (dvo) feats.push('Divine Order: ' + dvo.n + '. ' + dvo.d);
+    }
+    if (ci.name === 'Druid' && r24d.primalOrders) {
+      var prn = BLD.primalOrder || 'Warden', pro = r24d.primalOrders.filter(function (x) { return x.n === prn; })[0];
+      if (pro) feats.push('Primal Order: ' + pro.n + '. ' + pro.d);
+    }
+    if (ci.name === 'Warlock' && r24d.invocationsL1) {
+      var ivn = BLD.invocation || 'Pact of the Tome', ivo = r24d.invocationsL1.filter(function (x) { return x.n === ivn; })[0];
+      if (ivo) feats.push('Eldritch Invocation: ' + ivo.n + '. ' + ivo.d);
     }
   } else if (b) {
     feats.push(b.feat.n + ' (background). ' + firstSentence(b.feat.d));
@@ -2744,7 +2817,7 @@ var STEPR = [
       fl('Player name (optional)', tin('b-player', BLD.player, function (v) { BLD.player = v; }, 'Player name')),
       fl('Alignment (optional)', sel('b-align', [['', '\u2014']].concat(ALIGNMENTS).concat([['__custom', 'Custom\u2026']]), BLD.align, function (v) { BLD.align = v; route(); }, 'Alignment')));
     if (BLD.align === '__custom') c.append(fl('Custom alignment', tin('b-align-custom', BLD.alignCustom, function (v) { BLD.alignCustom = v; }, 'Custom alignment')));
-    c.append(el('p', { class: 'phint' }, ['Prefer to fill everything in yourself? ', el('button', { class: 'linkish', id: 'b-blank', text: 'Start a blank sheet instead', onclick: function () { BLD = null; var s = createSheet('character'); if (s) go('#/sheet/' + s.id); } })]));
+    c.append(el('p', { class: 'phint' }, ['Prefer to fill everything in yourself? ', el('button', { class: 'linkish', id: 'b-blank', text: 'Start a blank sheet instead', onclick: function () { var rs = bIs2024() ? '2024' : '2014'; BLD = null; newBlankCharacter(rs); } })]));
   },
   function (c, rer) {
     var r24 = bIs2024(), rLab = r24 ? 'Species' : 'Race';
@@ -2799,7 +2872,7 @@ var STEPR = [
   },
   function (c, rer) {
     var r24 = bIs2024();
-    c.append(el('h3', { text: 'Class (level 1)' }), fl('Class', sel('b-class', [['', 'Choose\u2026']].concat(RULES.classes.map(function (x) { return x.n; })).concat([['__custom', 'Custom class\u2026']]), BLD.cls, function (v) { BLD.cls = v; BLD.subclass = ''; BLD.masteries = (r24 && rules24() && rules24().masteryDefaults[v]) ? rules24().masteryDefaults[v].slice() : []; BLD.skills = []; BLD.eqo = {}; BLD.cantrips = []; BLD.spells = []; BLD.tools = null; rer(); }, 'Class')));
+    c.append(el('h3', { text: 'Class (level 1)' }), fl('Class', sel('b-class', [['', 'Choose\u2026']].concat(RULES.classes.map(function (x) { return x.n; })).concat([['__custom', 'Custom class\u2026']]), BLD.cls, function (v) { BLD.cls = v; BLD.subclass = ''; BLD.fightStyle = ''; BLD.divineOrder = ''; BLD.primalOrder = ''; BLD.invocation = ''; BLD.masteries = (r24 && rules24() && rules24().masteryDefaults[v]) ? rules24().masteryDefaults[v].slice() : []; BLD.skills = []; BLD.eqo = {}; BLD.cantrips = []; BLD.spells = []; BLD.tools = null; rer(); }, 'Class')));
     var cl = bCls();
     if (BLD.cls === '__custom') {
       var abo = ABIL.map(function (a) { return [a[0], a[2]]; });
@@ -2840,6 +2913,7 @@ var STEPR = [
           c.append(el('p', { class: 'phint', text: usedP.map(function (p) { return p + ': ' + wmProps[p]; }).join(' ') }));
         }
       }
+      if (r24 && rules24()) bClassPickers24(c, rer, cl);
       if (l1.f.length) c.append(el('div', { class: 'lbl', text: 'Level 1 features' }), el('div', {}, l1.f.map(function (fi) { var f = (r24 && rules24() && rules24().feature(fi)) || RULES.features[fi]; return f ? el('details', { class: 'chelp' }, [el('summary', { text: f.n }), el('p', { class: 'sptext', text: f.d })]) : null; })));
     }
   },
@@ -4080,6 +4154,9 @@ function qcGenerate(R, allSpells, level, opts) {
       BLD.bgAb2 = rankedBg[0] || bg.ab[0];
       BLD.bgAb1 = rankedBg[1] || bg.ab.filter(function (k) { return k !== BLD.bgAb2; })[0];
       if (rules24().masteryDefaults[cls.n]) BLD.masteries = rules24().masteryDefaults[cls.n].slice();
+      // v62: sensible 2024 class choice defaults
+      BLD.fightStyle = (BLD.qcDex || cls.n === 'Ranger') ? 'Archery' : 'Defense';
+      BLD.divineOrder = 'Protector'; BLD.primalOrder = 'Warden'; BLD.invocation = 'Pact of the Tome';
     }
     BLD.cls = cls.n; BLD.bg = bg.n; BLD.method = 'manual';
     BLD.bgtools = [];
@@ -4136,10 +4213,10 @@ function qcGenerate(R, allSpells, level, opts) {
     // fighting style, expertise and other choices the SRD leaves to the player
     var style = null;
     if ((cls.n === 'Fighter') || (cls.n === 'Paladin' && level >= 2) || (cls.n === 'Ranger' && level >= 2)) style = (BLD.qcDex || cls.n === 'Ranger') ? 'Archery' : 'Defense';
-    if (style === 'Defense') { d.ac = String(num(d.ac) + 1); feats.push('Fighting Style: Defense. +1 AC while wearing armor (already counted).'); }
+    if (style === 'Defense') { if (!r24) d.ac = String(num(d.ac) + 1); if (!r24 || !feats.some(function (x) { return x.indexOf('Fighting Style: Defense') === 0; })) feats.push('Fighting Style: Defense. +1 AC while wearing armor (already counted).'); }
     if (style === 'Archery') {
       for (var ai = 1; ai <= 3; ai++) { var an = d['attack_' + ai + '_name']; if (an && RULES.weapons[an] && RULES.weapons[an].r === 'Ranged') d['attack_' + ai + '_bonus'] = sgn(num(d['attack_' + ai + '_bonus']) + 2); }
-      feats.push('Fighting Style: Archery. +2 to attack rolls with ranged weapons (already counted).');
+      if (!r24 || !feats.some(function (x) { return x.indexOf('Fighting Style: Archery') === 0; })) feats.push('Fighting Style: Archery. +2 to attack rolls with ranged weapons (already counted).');
     }
     if (cls.n === 'Sorcerer') { d.ac = String(13 + mods.dex); var dr = qcPick(QC_DRAGONS); feats.push('Draconic Ancestry: ' + dr[0] + ' dragon (' + dr[1] + ' damage). Draconic Resilience: +1 HP per level (counted) and AC 13 + Dex while unarmored (counted).'); }
     if (cls.n === 'Monk') {
@@ -4678,18 +4755,22 @@ function famSheetSpiritRow(sheet) {
 }
 
 /* ----- chooser ----- */
-function newBlankFamiliar(ownerId) {
+function newBlankFamiliar(ownerId, ruleset) {
   var s = createSheet('familiar'); if (!s) return;
+  if (ruleset === '2024') s.ruleset = '2024';
   s.famnew = true; save(s);   // brand-new blank familiar: its first Type pick may fill stats (only while it has none)
   if (ownerId) setOwner(s, ownerId);
   go('#/sheet/' + s.id);
 }
-function newFamiliarStart(ownerId) {
+function newFamiliarStart(ownerId, keep) {
   if (ownerId && !famLinkOn()) ownerId = '';
-  if (!ST.build && !ST.quick) { newBlankFamiliar(ownerId); return; }
-  var kids = [newChoice('new-fam-blank', '\uD83D\uDCC4', 'Blank sheet', 'Start from an empty familiar sheet and fill it in yourself.', function () { newBlankFamiliar(ownerId); })];
-  if (ST.build) kids.push(newChoice('build-familiar', '\u2728', 'Step by step', 'Choose a type, spirit, owner and portrait, one step at a time.', function () { FBLD = { step: 0, ruleset: '2014', name: '', form: '', typed: '', spirit: '', owner: ownerId || '', portrait: '' }; go('#/familiar'); }));
-  if (ST.quick) kids.push(newChoice('quick-familiar', '\uD83C\uDFB2', 'Quick familiar', 'Pick a type and spirit and get a ready-to-play familiar.', function () { quickFamiliar(ownerId); }));
+  if (!ST.build && !ST.quick) { NEW_FAM_RS = '2014'; newBlankFamiliar(ownerId); return; }
+  if (keep !== true) NEW_FAM_RS = '2014';
+  var rs = NEW_FAM_RS === '2024' ? '2024' : '2014';
+  var kids = [rulesetSwitchEl('nf-rules', rs, function (m) { NEW_FAM_RS = m; newFamiliarStart(ownerId, true); }, 'Locked to this familiar once created. Blank sheets use the ruleset picked here.')];
+  kids.push(newChoice('new-fam-blank', '\uD83D\uDCC4', 'Blank sheet', 'Start from an empty familiar sheet and fill it in yourself.', function () { newBlankFamiliar(ownerId, rs); }));
+  if (ST.build) kids.push(newChoice('build-familiar', '\u2728', 'Step by step', 'Choose a type, spirit, owner and portrait, one step at a time.', function () { FBLD = { step: 0, ruleset: rs, name: '', form: '', typed: '', spirit: '', owner: ownerId || '', portrait: '' }; go('#/familiar'); }));
+  if (ST.quick) kids.push(newChoice('quick-familiar', '\uD83C\uDFB2', 'Quick familiar', 'Pick a type and spirit and get a ready-to-play familiar.', function () { quickFamiliar(ownerId, rs); }));
   kids.push(el('button', { type: 'button', class: 'btn alt', id: 'new-fam-cancel', text: 'Cancel', onclick: closeModal }));
   openModal('New familiar', kids);
   if (modalEl) modalEl.classList.add('newchoose');
@@ -4724,8 +4805,8 @@ function famCreate(o) {
 }
 
 /* ----- quick familiar ----- */
-function quickFamiliar(ownerId) {
-  var st = { ruleset: '2014', form: '', typed: '', spirit: '' };
+function quickFamiliar(ownerId, ruleset) {
+  var st = { ruleset: ruleset === '2024' ? '2024' : '2014', form: '', typed: '', spirit: '' };
   var comboOpts = { ruleset: st.ruleset };
   var combo = famTypeCombo('', function (f) { st.form = f.k; st.typed = ''; prev(); }, function (v) { st.typed = v; st.form = (famFormByNameFor(v, st.ruleset === '2024') || {}).k || ''; prev(); }, false, 'qf-type', comboOpts);
   var spirit = famSpiritSelect('', function (v) { st.spirit = v; prev(); }, false, 'qf-spirit');
@@ -4881,7 +4962,7 @@ function tableSummary(s) {
   out.hpMax = hpMax != null ? String(hpMax) : '';
   out.hpTemp = d.hp_temp ? String(d.hp_temp) : '';
   out.ac = d.ac != null ? String(d.ac) : '';
-  var conds = CONDITIONS.filter(function (c) { return d['cond_' + c[0]]; }).map(function (c) { return c[1]; });
+  var conds = conditionsFor(s).filter(function (c) { return d['cond_' + c[0]]; }).map(function (c) { return c[1]; });
   var ex = num(d.cond_exhaustion) || 0; if (ex > 0) conds.push('Exhaustion ' + ex);
   out.conditions = conds;
   out.slots = [];

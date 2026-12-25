@@ -781,6 +781,48 @@ window.RULES_2024 = (function () {
     { n: 'Boon of Truesight', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). Gain Truesight out to a range of 60 feet.' }
   ];
 
+  // v62: 2024 class choices made at level 1 (Fighting Style feat, Divine Order, Primal Order, level-1 Eldritch Invocation).
+  var FIGHTING_STYLES_24 = [
+    { n: 'Archery', d: '+2 bonus to attack rolls you make with Ranged weapons.' },
+    { n: 'Blind Fighting', d: 'You have Blindsight with a range of 10 feet.' },
+    { n: 'Defense', d: '+1 bonus to Armor Class while you\u2019re wearing Light, Medium, or Heavy armor.' },
+    { n: 'Dueling', d: '+2 bonus to damage rolls with a melee weapon held in one hand while you hold no other weapon.' },
+    { n: 'Great Weapon Fighting', d: 'With a Two-Handed or Versatile melee weapon held in two hands, treat a 1 or 2 on a damage die as a 3.' },
+    { n: 'Interception', d: 'Reaction when a creature you can see hits another creature within 5 feet: reduce the damage by 1d10 + your Proficiency Bonus (must hold a Shield or a Simple or Martial weapon).' },
+    { n: 'Protection', d: 'Reaction when a creature you can see attacks a target other than you within 5 feet: impose Disadvantage on the attack (must be wielding a Shield).' },
+    { n: 'Thrown Weapon Fighting', d: 'Draw a thrown weapon as part of the attack; +2 bonus to damage rolls with thrown weapon attacks.' },
+    { n: 'Two-Weapon Fighting', d: 'Add your ability modifier to the damage of the extra attack made with a different Light weapon.' },
+    { n: 'Unarmed Fighting', d: 'Unarmed Strikes deal 1d6 + Str bludgeoning (1d8 if not holding a weapon or Shield); deal 1d4 bludgeoning to a creature you grapple at the start of your turn.' }
+  ];
+  var DIVINE_ORDERS_24 = [
+    { n: 'Protector', d: 'Trained for battle: proficiency with Martial weapons and Heavy armor.' },
+    { n: 'Thaumaturge', d: 'Know one extra Cleric cantrip; add your Wisdom modifier (minimum +1) to Intelligence (Arcana or Religion) checks.' }
+  ];
+  var PRIMAL_ORDERS_24 = [
+    { n: 'Warden', d: 'Trained for battle: proficiency with Martial weapons and Medium armor.' },
+    { n: 'Magician', d: 'Know one extra Druid cantrip; add your Wisdom modifier (minimum +1) to Intelligence (Arcana or Nature) checks.' }
+  ];
+  var INVOCATIONS_L1_24 = [
+    { n: 'Pact of the Blade', d: 'Bonus Action to conjure a pact weapon or bond with a magic weapon; use it with proficiency and use Charisma for its attack and damage rolls.' },
+    { n: 'Pact of the Chain', d: 'Learn Find Familiar and cast it as a Magic action; the familiar can take special forms such as Imp, Pseudodragon, Quasit, Sprite, Skeleton, Slaad Tadpole, Sphinx of Wonder, or Venomous Snake.' },
+    { n: 'Pact of the Tome', d: 'Conjure a Book of Shadows after a Short or Long Rest with three cantrips and two level 1 ritual spells of your choice, which count as Warlock spells.' },
+    { n: 'Agonizing Blast', d: 'Choose a damaging Warlock cantrip; add your Charisma modifier to its damage rolls.' },
+    { n: 'Armor of Shadows', d: 'Cast Mage Armor on yourself at will, without expending a spell slot.' },
+    { n: 'Devil\u2019s Sight', d: 'See normally in Dim Light and Darkness, both magical and nonmagical, within 120 feet.' },
+    { n: 'Eldritch Mind', d: 'Advantage on Constitution saving throws to maintain Concentration.' },
+    { n: 'Fiendish Vigor', d: 'Cast False Life on yourself at will without a spell slot, and take the maximum roll for its Temporary Hit Points.' },
+    { n: 'Lessons of the First Ones', d: 'Gain one Origin feat of your choice (repeatable, choosing a different feat each time).' },
+    { n: 'Mask of Many Faces', d: 'Cast Disguise Self at will, without expending a spell slot.' },
+    { n: 'Misty Visions', d: 'Cast Silent Image at will, without expending a spell slot.' },
+    { n: 'Otherworldly Leap', d: 'Cast Jump on yourself at will, without expending a spell slot.' },
+    { n: 'Repelling Blast', d: 'Choose a damaging Warlock cantrip; when you hit a Large or smaller creature with it, push it up to 10 feet straight away from you.' }
+  ];
+  function orderProfs(clsName, order) {
+    if (clsName === 'Cleric' && order === 'Protector') return ['Martial Weapons', 'Heavy Armor'];
+    if (clsName === 'Druid' && order === 'Warden') return ['Martial Weapons', 'Medium Armor'];
+    return [];
+  }
+
   function feature(id) {
     return FEATURES[id] || null;
   }
@@ -796,6 +838,11 @@ window.RULES_2024 = (function () {
     weaponMasteries: WEAPON_MASTERIES,
     masteryCount: MASTERY_COUNT,
     masteryDefaults: MASTERY_DEFAULTS,
+    fightingStyles: FIGHTING_STYLES_24,
+    divineOrders: DIVINE_ORDERS_24,
+    primalOrders: PRIMAL_ORDERS_24,
+    invocationsL1: INVOCATIONS_L1_24,
+    orderProfs: orderProfs,
     features: FEATURES,
     class2024: class2024,
     feature: feature
