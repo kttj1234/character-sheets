@@ -836,5 +836,6 @@
     _views: function () { return views.length; },
     __birds: function () { return views.some(function (v) { return v.birds.some(function (b) { return b.x > 0.2 && b.x < 0.8; }); }); },
     __dragons: function () { return views.reduce(function (n, v) { return n + v.dragons.length; }, 0); },
+    __placeDragons: function (list) { views.forEach(function (v) { if (!v.fx || !v.fx.dragons) return; v.dragons = (list || []).map(function (d) { return { x: d.x, y: d.y, vx: d.vx == null ? 0.08 : d.vx, vy: d.vy == null ? 0.02 : d.vy, style: d.style || 'red', ph: d.ph == null ? 0.4 : d.ph, glidePh: d.glidePh == null ? 0.2 : d.glidePh, scale: d.scale == null ? 1.35 : d.scale }; }); v.nextDragon = 999; v.frame(0); }); },
     __spawnDragon: function (color) { views.forEach(function (v) { if (v.fx && v.fx.dragons) { v.spawnDragon(color || 'red'); v.frame(0); } }); return views.reduce(function (n, v) { return n + v.dragons.length; }, 0); } };
 })();

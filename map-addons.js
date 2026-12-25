@@ -402,26 +402,7 @@
       var x = h.x * W, y = h.y * H, R = (h.ft / 5) * cell;
       ctx.save();
       if (h.kind === 'fire') {
-        // glowing charred base + flickering flame tongues
-        var g = ctx.createRadialGradient(x, y, R * 0.1, x, y, R);
-        g.addColorStop(0, 'rgba(255, 190, 40, 0.58)');
-        g.addColorStop(0.55, 'rgba(240, 78, 18, 0.42)');
-        g.addColorStop(0.88, 'rgba(90, 20, 8, 0.25)');
-        g.addColorStop(1, 'rgba(60, 12, 5, 0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
-        for (var f = 0; f < 9; f++) {
-          var ang = f * 0.7 + i * 1.1;
-          var dist = R * (0.18 + 0.52 * ((f * 37) % 10) / 10);
-          var fx = x + Math.cos(ang) * dist, fy = y + Math.sin(ang) * dist;
-          var flk = 0.75 + 0.25 * Math.sin(t * 7.5 + f * 1.9);
-          var fh = R * 0.28 * flk, fw = R * 0.13;
-          ctx.fillStyle = f % 2 ? 'rgba(255, 145, 25, 0.65)' : 'rgba(255, 220, 75, 0.72)';
-          ctx.beginPath();
-          ctx.moveTo(fx - fw, fy);
-          ctx.quadraticCurveTo(fx - fw * 0.4, fy - fh * 0.7, fx + Math.sin(t * 9 + f) * fw * 0.35, fy - fh);
-          ctx.quadraticCurveTo(fx + fw * 0.4, fy - fh * 0.7, fx + fw, fy);
-          ctx.closePath(); ctx.fill();
-        }
+        drawFirePatch(ctx, x, y, R, t, i);
       } else if (h.kind === 'poison') {
         var pg = ctx.createRadialGradient(x, y, 0, x, y, R);
         pg.addColorStop(0, 'rgba(84, 210, 62, 0.44)');
@@ -497,42 +478,221 @@
   var DRAGON_STYLES = {
     white: {
       name: 'White Dragon',
-      body: '#e8f4fc', bodyDark: '#9bc4e2', belly: '#ffffff',
-      wing: '#cde7f7', wingEdge: '#7caed4', horn: '#d6ecff',
-      crest: 'jagged', tailTip: 'frost', wingShape: 'broad'
+      body: '#e7f3fb', bodyMid: '#c5dff0', bodyDark: '#7eabc8', belly: '#ffffff',
+      wing: '#d5ebf8', wingDeep: '#8eb9d6', wingEdge: '#6a9cbe', membrane: '#eaf6fd',
+      horn: '#f4fbff', hornDark: '#b7d4e8', eye: '#5ad4ff', scale: '#ffffff',
+      crest: 'jagged', tailTip: 'frost'
     },
     red: {
       name: 'Red Dragon',
-      body: '#c62828', bodyDark: '#7f1010', belly: '#f5b841',
-      wing: '#9e1c1c', wingEdge: '#520909', horn: '#f4c542',
-      crest: 'swept', tailTip: 'spade', wingShape: 'bat'
+      body: '#c4332a', bodyMid: '#a3221c', bodyDark: '#6a100e', belly: '#e8b04a',
+      wing: '#b52a22', wingDeep: '#7a1612', wingEdge: '#4a0c0a', membrane: '#d4543a',
+      horn: '#f0d080', hornDark: '#b88838', eye: '#ffe08a', scale: '#f0c060',
+      crest: 'swept', tailTip: 'spade'
     },
     black: {
       name: 'Black Dragon',
-      body: '#25262b', bodyDark: '#0f1014', belly: '#3f454f',
-      wing: '#1c3b2e', wingEdge: '#43d17a', horn: '#c5ccd6',
-      crest: 'forward', tailTip: 'barbed', wingShape: 'tattered'
+      body: '#2c2e34', bodyMid: '#1c1e24', bodyDark: '#0c0d10', belly: '#4a5160',
+      wing: '#1a3328', wingDeep: '#10241c', wingEdge: '#0a1812', membrane: '#2f6a48',
+      horn: '#d5dbe4', hornDark: '#8d96a4', eye: '#7dffb0', scale: '#6a7380',
+      crest: 'forward', tailTip: 'barbed'
     },
     blue: {
       name: 'Blue Dragon',
-      body: '#1e57b8', bodyDark: '#102e6b', belly: '#87c5ff',
-      wing: '#2669d4', wingEdge: '#7ce0ff', horn: '#e6f2ff',
-      crest: 'nasal', tailTip: 'bolt', wingShape: 'frilled'
+      body: '#2a62c4', bodyMid: '#1c4aa0', bodyDark: '#102e6e', belly: '#9fd0ff',
+      wing: '#2f6fd0', wingDeep: '#1a4a9a', wingEdge: '#123878', membrane: '#6aa8f0',
+      horn: '#e8f4ff', hornDark: '#9bb8d8', eye: '#d6f4ff', scale: '#b7dcff',
+      crest: 'nasal', tailTip: 'bolt'
     },
     gold: {
       name: 'Gold Dragon',
-      body: '#d89b1c', bodyDark: '#8c5a08', belly: '#ffe680',
-      wing: '#e6b432', wingEdge: '#a86f0a', horn: '#fff2b2',
-      crest: 'whiskers', tailTip: 'sail', wingShape: 'sail'
+      body: '#e0a824', bodyMid: '#c48a14', bodyDark: '#8a5c08', belly: '#ffe9a0',
+      wing: '#ecc04a', wingDeep: '#c4921c', wingEdge: '#9a7010', membrane: '#f6dc78',
+      horn: '#fff4c8', hornDark: '#d4b060', eye: '#fff6c0', scale: '#fff1b0',
+      crest: 'whiskers', tailTip: 'sail'
     },
     green: {
       name: 'Green Dragon',
-      body: '#267d3e', bodyDark: '#124520', belly: '#9be070',
-      wing: '#2f964c', wingEdge: '#155226', horn: '#d6f0b2',
-      crest: 'fin', tailTip: 'barbed', wingShape: 'bat'
+      body: '#2e8a46', bodyMid: '#1f6c34', bodyDark: '#114820', belly: '#b6e888',
+      wing: '#348f4c', wingDeep: '#1c6230', wingEdge: '#124820', membrane: '#6cbc6a',
+      horn: '#e4f4c4', hornDark: '#a8c888', eye: '#f2ffb0', scale: '#c8ee96',
+      crest: 'fin', tailTip: 'barbed'
     }
   };
   var DRAGON_KEYS = ['white', 'red', 'black', 'blue', 'gold', 'green'];
+
+  function hash01(n) {
+    var x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  }
+
+  /* v64: realistic top-down fire patch */
+  function flameTongue(ctx, x, y, w, h, sway, alpha) {
+    var tipX = x + sway, tipY = y - h;
+    function path(sw, sh, lean) {
+      var tx = x + sway * lean, ty = y - h * sh;
+      ctx.beginPath();
+      ctx.moveTo(x - w * sw, y);
+      ctx.bezierCurveTo(x - w * sw * 1.05, y - h * sh * 0.42, tx - w * sw * 0.55, ty + h * sh * 0.28, tx, ty);
+      ctx.bezierCurveTo(tx + w * sw * 0.35, ty + h * sh * 0.22, x + w * sw * 1.15, y - h * sh * 0.38, x + w * sw * 0.85, y);
+      ctx.quadraticCurveTo(x, y + h * 0.05, x - w * sw, y);
+      ctx.closePath();
+    }
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    var g1 = ctx.createLinearGradient(x, y, tipX, tipY);
+    g1.addColorStop(0, 'rgba(90, 12, 4, 0.15)');
+    g1.addColorStop(0.25, 'rgba(190, 36, 6, 0.85)');
+    g1.addColorStop(0.7, 'rgba(230, 70, 8, 0.55)');
+    g1.addColorStop(1, 'rgba(255, 120, 20, 0)');
+    path(1.05, 1, 1);
+    ctx.fillStyle = g1; ctx.fill();
+
+    var g2 = ctx.createLinearGradient(x, y, tipX, y - h * 0.78);
+    g2.addColorStop(0, 'rgba(255, 110, 16, 0.2)');
+    g2.addColorStop(0.35, 'rgba(255, 140, 24, 0.95)');
+    g2.addColorStop(0.8, 'rgba(255, 190, 50, 0.45)');
+    g2.addColorStop(1, 'rgba(255, 210, 80, 0)');
+    path(0.62, 0.78, 0.85);
+    ctx.fillStyle = g2; ctx.fill();
+
+    var g3 = ctx.createLinearGradient(x, y, x + sway * 0.4, y - h * 0.48);
+    g3.addColorStop(0, 'rgba(255, 230, 140, 0.95)');
+    g3.addColorStop(0.55, 'rgba(255, 210, 80, 0.7)');
+    g3.addColorStop(1, 'rgba(255, 240, 180, 0)');
+    path(0.30, 0.48, 0.55);
+    ctx.fillStyle = g3; ctx.fill();
+    ctx.restore();
+  }
+
+  function smoothBlob(ctx, x, y, R, seed, sx, sy) {
+    var n = 18, pts = [];
+    for (var i = 0; i < n; i++) {
+      var a = (i / n) * Math.PI * 2;
+      var wob = 0.88 + 0.10 * Math.sin(a * 3 + seed) + 0.06 * Math.sin(a * 5 + seed * 1.7) + 0.035 * Math.sin(a * 8 + seed * 0.6);
+      pts.push([x + Math.cos(a) * R * wob * sx, y + Math.sin(a) * R * wob * sy]);
+    }
+    ctx.beginPath();
+    ctx.moveTo((pts[0][0] + pts[n - 1][0]) / 2, (pts[0][1] + pts[n - 1][1]) / 2);
+    for (var j = 0; j < n; j++) {
+      var p = pts[j], q = pts[(j + 1) % n];
+      ctx.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+    }
+    ctx.closePath();
+  }
+
+  function drawFirePatch(ctx, x, y, R, t, seed) {
+    seed = (seed || 0) + 1;
+    ctx.save();
+    // soft irregular scorched ground
+    smoothBlob(ctx, x, y, R * 1.02, seed, 1, 0.94);
+    var ash = ctx.createRadialGradient(x, y, R * 0.1, x, y, R * 1.05);
+    ash.addColorStop(0, 'rgba(36, 16, 10, 0.55)');
+    ash.addColorStop(0.45, 'rgba(22, 14, 11, 0.78)');
+    ash.addColorStop(0.78, 'rgba(14, 10, 8, 0.55)');
+    ash.addColorStop(1, 'rgba(10, 8, 6, 0)');
+    ctx.fillStyle = ash;
+    ctx.fill();
+
+    // ash flecks
+    for (var af = 0; af < 22; af++) {
+      var aa = hash01(seed * 3 + af) * Math.PI * 2;
+      var ad = R * (0.62 + 0.34 * hash01(seed + af * 2.2));
+      ctx.fillStyle = 'rgba(12, 9, 8, ' + (0.18 + 0.28 * hash01(af + seed)).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.ellipse(x + Math.cos(aa) * ad, y + Math.sin(aa) * ad * 0.9, R * (0.03 + 0.04 * hash01(af)), R * 0.02, aa, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // ember bed
+    var pulse = 0.84 + 0.16 * Math.sin(t * 2.8 + seed);
+    var bed = ctx.createRadialGradient(x, y + R * 0.04, 0, x, y, R * 0.7);
+    bed.addColorStop(0, 'rgba(255, 176, 48, ' + (0.55 * pulse).toFixed(3) + ')');
+    bed.addColorStop(0.32, 'rgba(214, 64, 12, ' + (0.62 * pulse).toFixed(3) + ')');
+    bed.addColorStop(0.62, 'rgba(120, 24, 8, 0.55)');
+    bed.addColorStop(1, 'rgba(40, 12, 6, 0)');
+    ctx.fillStyle = bed;
+    ctx.beginPath(); ctx.ellipse(x, y, R * 0.68, R * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+
+    // glowing coals
+    for (var k = 0; k < 26; k++) {
+      var ka = hash01(seed * 5 + k * 2.7) * Math.PI * 2;
+      var kd = R * 0.52 * Math.sqrt(hash01(k * 3.3 + seed));
+      var kg = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 4.4 + k * 1.1));
+      var cr = R * (0.025 + 0.03 * hash01(k + 4));
+      var cg = ctx.createRadialGradient(x + Math.cos(ka) * kd, y + Math.sin(ka) * kd * 0.86, 0, x + Math.cos(ka) * kd, y + Math.sin(ka) * kd * 0.86, cr * 2.2);
+      cg.addColorStop(0, 'rgba(255, ' + Math.round(170 + 60 * kg) + ', 60, ' + (0.75 * kg).toFixed(2) + ')');
+      cg.addColorStop(0.45, 'rgba(230, 70, 12, ' + (0.55 * kg).toFixed(2) + ')');
+      cg.addColorStop(1, 'rgba(80, 16, 6, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath(); ctx.arc(x + Math.cos(ka) * kd, y + Math.sin(ka) * kd * 0.86, cr * 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+    // short cracks
+    ctx.lineCap = 'round';
+    for (var c = 0; c < 10; c++) {
+      var ca = hash01(seed + c * 4.1) * Math.PI * 2;
+      var cd = R * (0.08 + 0.4 * hash01(seed * 2 + c * 1.9));
+      var cx = x + Math.cos(ca) * cd, cy = y + Math.sin(ca) * cd * 0.88;
+      var glow = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 3.8 + c));
+      ctx.strokeStyle = 'rgba(255, ' + Math.round(110 + 70 * glow) + ', 28, ' + (0.35 + 0.3 * glow).toFixed(2) + ')';
+      ctx.lineWidth = Math.max(1, R * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(ca + 1.1) * R * 0.09, cy + Math.sin(ca + 1.1) * R * 0.06);
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var bloom = ctx.createRadialGradient(x, y, 0, x, y, R * 0.85);
+    bloom.addColorStop(0, 'rgba(255, 130, 28, ' + (0.28 * pulse).toFixed(3) + ')');
+    bloom.addColorStop(0.5, 'rgba(255, 70, 8, ' + (0.12 * pulse).toFixed(3) + ')');
+    bloom.addColorStop(1, 'rgba(255, 40, 0, 0)');
+    ctx.fillStyle = bloom;
+    ctx.beginPath(); ctx.arc(x, y, R * 0.85, 0, Math.PI * 2); ctx.fill();
+
+    var flames = 16;
+    var order = [];
+    for (var f = 0; f < flames; f++) {
+      var fa = hash01(seed * 2.4 + f * 6.1) * Math.PI * 2;
+      var fd = R * 0.5 * Math.sqrt(hash01(seed + f * 3.7));
+      order.push({ f: f, fx: x + Math.cos(fa) * fd, fy: y + Math.sin(fa) * fd * 0.78 + R * 0.06 });
+    }
+    order.sort(function (p, q) { return p.fy - q.fy; });
+    for (var oi = 0; oi < order.length; oi++) {
+      f = order[oi].f;
+      var sway = Math.sin(t * 5.2 + f * 1.5) * R * 0.055 + Math.sin(t * 8.6 + f * 0.7) * R * 0.02;
+      var flick = 0.74 + 0.26 * Math.sin(t * 7.4 + f * 1.9);
+      var fh = R * (0.28 + 0.30 * hash01(f * 1.7 + seed)) * flick;
+      var fw = R * (0.06 + 0.05 * hash01(f * 2.9 + seed));
+      flameTongue(ctx, order[oi].fx, order[oi].fy, fw, fh, sway, 0.92);
+    }
+
+    for (var s = 0; s < 14; s++) {
+      var life = (t * 0.42 + hash01(s * 5 + seed)) % 1;
+      var sa = hash01(s * 8.3 + seed) * Math.PI * 2;
+      var sx = x + Math.cos(sa) * R * (0.06 + life * 0.5) + Math.sin(t * 2.4 + s) * R * 0.025;
+      var sy = y - life * R * 0.85 + Math.sin(sa) * R * 0.08;
+      var saA = (1 - life) * 0.8;
+      if (saA < 0.05) continue;
+      ctx.fillStyle = 'rgba(255, ' + Math.round(180 + 50 * (1 - life)) + ', 70, ' + saA.toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(sx, sy, Math.max(0.6, R * 0.012 * (1.2 - life)), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+
+    for (var m = 0; m < 5; m++) {
+      var ml = (t * 0.16 + m * 0.19) % 1;
+      var mx = x + Math.sin(t * 0.55 + m * 1.3) * R * 0.18 + (m - 2) * R * 0.08;
+      var my = y - R * (0.28 + ml * 0.9);
+      var mr = R * (0.16 + ml * 0.28);
+      var mg = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
+      mg.addColorStop(0, 'rgba(24, 20, 18, ' + (0.22 * (1 - ml)).toFixed(3) + ')');
+      mg.addColorStop(1, 'rgba(24, 20, 18, 0)');
+      ctx.fillStyle = mg;
+      ctx.beginPath(); ctx.ellipse(mx, my, mr * 1.2, mr * 0.75, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
 
   /* Procedural top-down animated dragon renderer.
      (x, y): center in px; size: body/wingspan scale in px (small dragon monster size);
@@ -540,155 +700,512 @@
      styleKey: one of DRAGON_KEYS; shadowOnly: boolean */
   function drawDragon(ctx, x, y, size, heading, phase, glide, styleKey, shadowOnly) {
     var st = DRAGON_STYLES[styleKey] || DRAGON_STYLES.red;
-    // Wingbeat cycle: smooth flap blended with gliding pauses
-    var flapRaw = Math.sin(phase * 4.8);
-    var flap = flapRaw * (1 - glide * 0.82);
-    // Downstroke extends wings forward & wider; upstroke sweeps slightly back & narrower
-    var wingSpan = size * (1.28 + flap * 0.22);
-    var wingSweep = -size * (0.18 + flap * 0.24);
-    var tailWave = Math.sin(phase * 3.6);
-    var neckWave = Math.sin(phase * 3.6 + 1.1) * 0.14;
+    var flapRaw = Math.sin(phase * 4.6);
+    var flap = flapRaw * (1 - glide * 0.75);
+    var ext = 1 + flap * 0.10;
+    var sweep = flap * 0.06;
+    var neckWave = Math.sin(phase * 3.2 + 0.6) * 0.08;
+    var tailPhase = phase * 3.6;
 
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(heading);
-
     if (shadowOnly) {
-      ctx.fillStyle = 'rgba(12, 10, 20, 0.28)';
-      ctx.strokeStyle = 'rgba(12, 10, 20, 0.28)';
+      ctx.fillStyle = 'rgba(10, 8, 16, 0.32)';
+      ctx.strokeStyle = 'rgba(10, 8, 16, 0.28)';
+      try { ctx.filter = 'blur(' + Math.max(1.4, size * 0.05).toFixed(1) + 'px)'; } catch (e) {}
     }
 
-    // --- 1. Sinuous undulating tail (drawn from torso backwards along -X) ---
-    var tailLen = size * (st.wingShape === 'sail' ? 1.55 : 1.32);
-    var segs = 10;
-    ctx.beginPath();
-    var leftPts = [], rightPts = [];
+    function polyFill(fill) {
+      if (shadowOnly) { ctx.fill(); return; }
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+
+    // ----- tail: thick at hips, tapering, segmented -----
+    var tailLen = size * (st.tailTip === 'sail' ? 1.55 : 1.38);
+    var segs = 16;
+    var spine = [];
     for (var i = 0; i <= segs; i++) {
       var u = i / segs;
-      var tx = -size * 0.25 - u * tailLen;
-      var ty = Math.sin(phase * 4.2 - u * 4.6) * size * (0.08 + u * 0.22) + tailWave * size * 0.04 * u;
-      var tw = size * 0.14 * Math.pow(1 - u, 0.78) + 1.2;
-      leftPts.push([tx, ty - tw]);
-      rightPts.push([tx, ty + tw]);
+      spine.push({
+        x: -size * 0.34 - u * tailLen,
+        y: Math.sin(tailPhase - u * 4.8) * size * (0.04 + u * 0.22),
+        w: size * (0.145 * Math.pow(1 - u, 0.62) + 0.018),
+        u: u
+      });
     }
-    ctx.moveTo(leftPts[0][0], leftPts[0][1]);
-    for (var li = 1; li < leftPts.length; li++) ctx.lineTo(leftPts[li][0], leftPts[li][1]);
-    for (var ri = rightPts.length - 1; ri >= 0; ri--) ctx.lineTo(rightPts[ri][0], rightPts[ri][1]);
+    ctx.beginPath();
+    ctx.moveTo(spine[0].x, spine[0].y - spine[0].w);
+    for (i = 1; i < spine.length; i++) {
+      var pm = spine[i - 1], pc = spine[i];
+      ctx.quadraticCurveTo(pm.x, pm.y - pm.w, (pm.x + pc.x) / 2, (pm.y + pc.y) / 2 - (pm.w + pc.w) / 2);
+    }
+    ctx.lineTo(spine[segs].x, spine[segs].y - spine[segs].w);
+    for (i = segs; i >= 1; i--) {
+      pm = spine[i]; pc = spine[i - 1];
+      ctx.quadraticCurveTo(pm.x, pm.y + pm.w, (pm.x + pc.x) / 2, (pm.y + pc.y) / 2 + (pm.w + pc.w) / 2);
+    }
     ctx.closePath();
-    if (!shadowOnly) ctx.fillStyle = st.bodyDark;
-    ctx.fill();
-
-    // Tail tip ornament
-    var tip = leftPts[leftPts.length - 1];
-    if (!shadowOnly) {
-      ctx.fillStyle = st.wingEdge;
+    if (shadowOnly) ctx.fill();
+    else {
+      var tgr = ctx.createLinearGradient(spine[0].x, spine[0].y - size * 0.16, spine[0].x, spine[0].y + size * 0.16);
+      tgr.addColorStop(0, st.bodyDark);
+      tgr.addColorStop(0.42, st.body);
+      tgr.addColorStop(0.62, st.bodyMid);
+      tgr.addColorStop(1, st.bodyDark);
+      ctx.fillStyle = tgr; ctx.fill();
+      // scale chevrons
+      ctx.save();
+      ctx.clip();
+      for (i = 1; i < segs; i++) {
+        var sg = spine[i];
+        ctx.strokeStyle = i % 2 ? st.scale : st.bodyDark;
+        ctx.globalAlpha = 0.28;
+        ctx.lineWidth = Math.max(0.6, size * 0.012);
+        ctx.beginPath();
+        ctx.moveTo(sg.x + size * 0.03, sg.y - sg.w);
+        ctx.lineTo(sg.x - size * 0.015, sg.y);
+        ctx.lineTo(sg.x + size * 0.03, sg.y + sg.w);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = st.belly;
+      ctx.globalAlpha = 0.35;
+      ctx.lineWidth = Math.max(0.7, size * 0.016);
       ctx.beginPath();
-      if (st.tailTip === 'sail') {
-        ctx.ellipse(tip[0] - size * 0.08, tip[1], size * 0.18, size * 0.07, 0, 0, Math.PI * 2);
-      } else {
-        ctx.moveTo(tip[0] - size * 0.16, tip[1]);
-        ctx.lineTo(tip[0] + size * 0.06, tip[1] - size * 0.09);
-        ctx.lineTo(tip[0] + size * 0.02, tip[1]);
-        ctx.lineTo(tip[0] + size * 0.06, tip[1] + size * 0.09);
+      ctx.moveTo(spine[0].x, spine[0].y);
+      for (i = 1; i < spine.length; i++) ctx.lineTo(spine[i].x, spine[i].y);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    var tip = spine[segs], prev = spine[segs - 1];
+    ctx.save();
+    ctx.translate(tip.x, tip.y);
+    ctx.rotate(Math.atan2(tip.y - prev.y, tip.x - prev.x));
+    if (!shadowOnly) ctx.fillStyle = st.hornDark;
+    ctx.beginPath();
+    if (st.tailTip === 'sail') {
+      ctx.moveTo(size * 0.04, 0);
+      ctx.quadraticCurveTo(-size * 0.06, -size * 0.18, -size * 0.30, -size * 0.04);
+      ctx.quadraticCurveTo(-size * 0.14, 0, -size * 0.30, size * 0.04);
+      ctx.quadraticCurveTo(-size * 0.06, size * 0.18, size * 0.04, 0);
+    } else if (st.tailTip === 'spade') {
+      ctx.moveTo(size * 0.03, 0);
+      ctx.quadraticCurveTo(-size * 0.04, -size * 0.11, -size * 0.16, -size * 0.02);
+      ctx.lineTo(-size * 0.22, 0);
+      ctx.lineTo(-size * 0.16, size * 0.02);
+      ctx.quadraticCurveTo(-size * 0.04, size * 0.11, size * 0.03, 0);
+    } else if (st.tailTip === 'frost') {
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-size * 0.08, -size * 0.09);
+      ctx.lineTo(-size * 0.05, -size * 0.02);
+      ctx.lineTo(-size * 0.20, 0);
+      ctx.lineTo(-size * 0.05, size * 0.02);
+      ctx.lineTo(-size * 0.08, size * 0.09);
+      ctx.closePath();
+    } else if (st.tailTip === 'bolt') {
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-size * 0.07, -size * 0.06);
+      ctx.lineTo(-size * 0.04, 0);
+      ctx.lineTo(-size * 0.16, -size * 0.03);
+      ctx.lineTo(-size * 0.22, 0);
+      ctx.lineTo(-size * 0.16, size * 0.03);
+      ctx.lineTo(-size * 0.04, 0);
+      ctx.lineTo(-size * 0.07, size * 0.06);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(size * 0.02, 0);
+      ctx.lineTo(-size * 0.05, -size * 0.09);
+      ctx.lineTo(-size * 0.03, -size * 0.02);
+      ctx.lineTo(-size * 0.18, 0);
+      ctx.lineTo(-size * 0.03, size * 0.02);
+      ctx.lineTo(-size * 0.05, size * 0.09);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.restore();
+
+    // ----- wings -----
+    for (var side = -1; side <= 1; side += 2) {
+      var shx = size * 0.10, shy = side * size * 0.14;
+      var elx = size * (0.34 + sweep), ely = side * size * 0.62 * ext;
+      var wrx = size * (0.22 + sweep), wry = side * size * 1.02 * ext;
+      var tpx = -size * (0.16 - sweep * 0.4), tpy = side * size * 1.52 * ext;
+      // trailing finger tips, well behind the leading edge so the wing is a broad bat wing
+      var g1x = -size * 0.55, g1y = side * size * 1.28 * ext;
+      var g2x = -size * 0.86, g2y = side * size * 0.96 * ext;
+      var g3x = -size * 0.98, g3y = side * size * 0.58 * ext;
+      var g4x = -size * 0.72, g4y = side * size * 0.30;
+      var rtx = -size * 0.38, rty = side * size * 0.14;
+
+      function wingPath() {
+        ctx.beginPath();
+        ctx.moveTo(shx, shy);
+        ctx.bezierCurveTo(size * 0.28, side * size * 0.28, elx + size * 0.06, ely - side * size * 0.04, elx, ely);
+        ctx.bezierCurveTo(elx + size * 0.02, (ely + wry) / 2, wrx + size * 0.08, (ely + wry) / 2, wrx, wry);
+        ctx.bezierCurveTo(wrx - size * 0.02, (wry + tpy) / 2, tpx + size * 0.06, (wry + tpy) / 2, tpx, tpy);
+        // scallops: curve inward toward the wrist between finger tips
+        ctx.quadraticCurveTo((tpx + g1x) / 2 + size * 0.22, (tpy + g1y) / 2, g1x, g1y);
+        ctx.quadraticCurveTo((g1x + g2x) / 2 + size * 0.24, (g1y + g2y) / 2, g2x, g2y);
+        ctx.quadraticCurveTo((g2x + g3x) / 2 + size * 0.22, (g2y + g3y) / 2, g3x, g3y);
+        ctx.quadraticCurveTo((g3x + g4x) / 2 + size * 0.16, (g3y + g4y) / 2, g4x, g4y);
+        ctx.quadraticCurveTo((g4x + rtx) / 2 + size * 0.04, (g4y + rty) / 2, rtx, rty);
+        ctx.quadraticCurveTo(-size * 0.08, side * size * 0.16, shx, shy);
         ctx.closePath();
       }
-      ctx.fill();
-    }
-
-    // --- 2. Articulated wings (both sides: s = -1 left, +1 right) ---
-    for (var side = -1; side <= 1; side += 2) {
-      var shX = size * 0.18, shY = side * size * 0.12;
-      var elbX = size * 0.36 + wingSweep * 0.45, elbY = side * wingSpan * 0.52;
-      var tipX = size * 0.12 + wingSweep, tipY = side * wingSpan;
-      var mid1X = -size * 0.24 + wingSweep * 0.5, mid1Y = side * wingSpan * 0.72;
-      var mid2X = -size * 0.36 + wingSweep * 0.25, mid2Y = side * wingSpan * 0.38;
-      var rootX = -size * 0.28, rootY = side * size * 0.12;
-
-      ctx.beginPath();
-      ctx.moveTo(shX, shY);
-      ctx.quadraticCurveTo((shX + elbX) * 0.5 + size * 0.08, (shY + elbY) * 0.5, elbX, elbY);
-      ctx.quadraticCurveTo((elbX + tipX) * 0.5 + size * 0.05, (elbY + tipY) * 0.5, tipX, tipY);
-      // scalloped trailing edge
-      ctx.quadraticCurveTo((tipX + mid1X) * 0.5 + size * 0.09, (tipY + mid1Y) * 0.5, mid1X, mid1Y);
-      ctx.quadraticCurveTo((mid1X + mid2X) * 0.5 + size * 0.08, (mid1Y + mid2Y) * 0.5, mid2X, mid2Y);
-      ctx.quadraticCurveTo((mid2X + rootX) * 0.5 + size * 0.06, (mid2Y + rootY) * 0.5, rootX, rootY);
-      ctx.closePath();
-
-      if (!shadowOnly) {
-        var wg = ctx.createLinearGradient(0, 0, 0, side * wingSpan);
-        wg.addColorStop(0, st.body);
-        wg.addColorStop(0.55, st.wing);
-        wg.addColorStop(1, st.wingEdge);
+      wingPath();
+      if (shadowOnly) {
+        ctx.fill();
+      } else {
+        var wg = ctx.createLinearGradient(shx, shy, (tpx + g3x) / 2, (tpy + g3y) / 2);
+        wg.addColorStop(0, st.bodyMid);
+        wg.addColorStop(0.28, st.wing);
+        wg.addColorStop(0.62, st.membrane);
+        wg.addColorStop(1, st.wingDeep);
         ctx.fillStyle = wg;
         ctx.fill();
-        ctx.strokeStyle = st.bodyDark;
-        ctx.lineWidth = Math.max(1.2, size * 0.032);
+
+        // membrane panels, slightly different tone, clipped to wing
+        ctx.save();
+        wingPath();
+        ctx.clip();
+        var fingers = [[tpx, tpy], [g1x, g1y], [g2x, g2y], [g3x, g3y], [g4x, g4y]];
+        for (var fi = 0; fi < fingers.length - 1; fi++) {
+          ctx.beginPath();
+          ctx.moveTo(wrx, wry);
+          ctx.lineTo(fingers[fi][0], fingers[fi][1]);
+          ctx.lineTo(fingers[fi + 1][0], fingers[fi + 1][1]);
+          ctx.closePath();
+          ctx.fillStyle = fi % 2 ? st.wing : st.membrane;
+          ctx.globalAlpha = 0.28;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        // underside shade on the upstroke
+        if (flap < 0) {
+          ctx.fillStyle = st.wingDeep;
+          ctx.globalAlpha = 0.16 * (-flap);
+          ctx.fillRect(-size * 1.2, -size * 2, size * 2.6, size * 4);
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+
+        wingPath();
+        ctx.strokeStyle = st.wingEdge;
+        ctx.lineWidth = Math.max(1, size * 0.018);
         ctx.stroke();
 
-        // Wing arm & finger ribs
+        // leading arm
         ctx.strokeStyle = st.bodyDark;
-        ctx.lineWidth = Math.max(1.5, size * 0.045);
-        ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(elbX, elbY); ctx.lineTo(tipX, tipY); ctx.stroke();
-        ctx.lineWidth = Math.max(1, size * 0.025);
-        ctx.beginPath(); ctx.moveTo(elbX, elbY); ctx.lineTo(mid1X, mid1Y); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(elbX, elbY); ctx.lineTo(mid2X, mid2Y); ctx.stroke();
-      } else {
+        ctx.lineWidth = Math.max(1.6, size * 0.038);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(shx, shy);
+        ctx.quadraticCurveTo(size * 0.30, side * size * 0.34, elx, ely);
+        ctx.quadraticCurveTo(size * 0.30 + sweep, side * size * 0.84 * ext, wrx, wry);
+        ctx.quadraticCurveTo(wrx - size * 0.04, side * size * 1.24 * ext, tpx, tpy);
+        ctx.stroke();
+        ctx.strokeStyle = st.scale;
+        ctx.globalAlpha = 0.4;
+        ctx.lineWidth = Math.max(0.6, size * 0.012);
+        ctx.beginPath();
+        ctx.moveTo(shx, shy);
+        ctx.quadraticCurveTo(size * 0.28, side * size * 0.34, elx, ely);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        // finger bones
+        ctx.strokeStyle = st.bodyDark;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = Math.max(0.9, size * 0.02);
+        for (fi = 0; fi < fingers.length; fi++) {
+          ctx.beginPath();
+          ctx.moveTo(wrx, wry);
+          ctx.quadraticCurveTo((wrx + fingers[fi][0]) / 2 + size * 0.02, (wry + fingers[fi][1]) / 2, fingers[fi][0], fingers[fi][1]);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        // fine veins
+        ctx.strokeStyle = st.wingEdge;
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = Math.max(0.5, size * 0.008);
+        for (fi = 0; fi < fingers.length - 1; fi++) {
+          var vx = (fingers[fi][0] + fingers[fi + 1][0]) / 2;
+          var vy = (fingers[fi][1] + fingers[fi + 1][1]) / 2;
+          ctx.beginPath();
+          ctx.moveTo((wrx * 2 + vx) / 3, (wry * 2 + vy) / 3);
+          ctx.lineTo(vx, vy);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
+        // thumb claw
+        ctx.fillStyle = st.horn;
+        ctx.beginPath();
+        ctx.moveTo(wrx + size * 0.01, wry);
+        ctx.quadraticCurveTo(wrx + size * 0.12, wry - side * size * 0.01, wrx + size * 0.14, wry + side * size * 0.03);
+        ctx.quadraticCurveTo(wrx + size * 0.06, wry + side * size * 0.04, wrx, wry + side * size * 0.02);
+        ctx.closePath();
         ctx.fill();
       }
     }
 
-    // --- 3. Torso ---
-    ctx.beginPath();
-    ctx.ellipse(0, 0, size * 0.38, size * 0.17, 0, 0, Math.PI * 2);
-    if (!shadowOnly) {
-      ctx.fillStyle = st.body; ctx.fill();
-      ctx.strokeStyle = st.bodyDark; ctx.lineWidth = Math.max(1, size * 0.028); ctx.stroke();
-      // Spine ridge highlight
-      ctx.strokeStyle = st.belly;
-      ctx.lineWidth = Math.max(1.2, size * 0.035);
-      ctx.beginPath(); ctx.moveTo(-size * 0.28, 0); ctx.lineTo(size * 0.28, 0); ctx.stroke();
-    } else {
-      ctx.fill();
+    // ----- hind legs -----
+    for (var hs = -1; hs <= 1; hs += 2) {
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.08, hs * size * 0.12);
+      ctx.bezierCurveTo(-size * 0.16, hs * size * 0.26, -size * 0.30, hs * size * 0.28, -size * 0.40, hs * size * 0.20);
+      ctx.bezierCurveTo(-size * 0.30, hs * size * 0.18, -size * 0.20, hs * size * 0.16, -size * 0.12, hs * size * 0.10);
+      ctx.closePath();
+      if (shadowOnly) ctx.fill();
+      else {
+        ctx.fillStyle = st.bodyMid; ctx.fill();
+        ctx.strokeStyle = st.bodyDark; ctx.lineWidth = Math.max(0.6, size * 0.012); ctx.stroke();
+        ctx.strokeStyle = st.horn;
+        ctx.lineWidth = Math.max(0.8, size * 0.016);
+        ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-size * 0.39, hs * size * 0.20); ctx.lineTo(-size * 0.47, hs * size * 0.24); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-size * 0.38, hs * size * 0.19); ctx.lineTo(-size * 0.46, hs * size * 0.16); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-size * 0.37, hs * size * 0.21); ctx.lineTo(-size * 0.44, hs * size * 0.27); ctx.stroke();
+      }
     }
 
-    // --- 4. Sinuous neck & horned head (+X) ---
-    var nx = size * 0.56, ny = neckWave * size;
+    // ----- torso -----
     ctx.beginPath();
-    ctx.moveTo(size * 0.24, -size * 0.10);
-    ctx.quadraticCurveTo(size * 0.42, ny * 0.5 - size * 0.08, nx, ny - size * 0.075);
-    ctx.lineTo(nx + size * 0.26, ny);
-    ctx.lineTo(nx, ny + size * 0.075);
-    ctx.quadraticCurveTo(size * 0.42, ny * 0.5 + size * 0.08, size * 0.24, size * 0.10);
+    ctx.moveTo(size * 0.34, 0);
+    ctx.bezierCurveTo(size * 0.32, -size * 0.18, size * 0.10, -size * 0.24, -size * 0.08, -size * 0.20);
+    ctx.bezierCurveTo(-size * 0.26, -size * 0.16, -size * 0.36, -size * 0.10, -size * 0.34, 0);
+    ctx.bezierCurveTo(-size * 0.36, size * 0.10, -size * 0.26, size * 0.16, -size * 0.08, size * 0.20);
+    ctx.bezierCurveTo(size * 0.10, size * 0.24, size * 0.32, size * 0.18, size * 0.34, 0);
     ctx.closePath();
-    if (!shadowOnly) { ctx.fillStyle = st.body; ctx.fill(); } else { ctx.fill(); }
-
-    if (!shadowOnly) {
-      // Head crest / horns per color style
-      ctx.strokeStyle = st.horn;
-      ctx.lineWidth = Math.max(1.3, size * 0.036);
-      ctx.lineCap = 'round';
-      if (st.crest === 'forward') {
-        // Black dragon forward-curved horns
-        ctx.beginPath(); ctx.moveTo(nx + size * 0.02, ny - size * 0.06); ctx.quadraticCurveTo(nx + size * 0.14, ny - size * 0.16, nx + size * 0.22, ny - size * 0.10); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(nx + size * 0.02, ny + size * 0.06); ctx.quadraticCurveTo(nx + size * 0.14, ny + size * 0.16, nx + size * 0.22, ny + size * 0.10); ctx.stroke();
-      } else if (st.crest === 'nasal') {
-        // Blue dragon prominent nasal horn + swept ears
-        ctx.beginPath(); ctx.moveTo(nx + size * 0.18, ny); ctx.lineTo(nx + size * 0.34, ny); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(nx, ny - size * 0.06); ctx.lineTo(nx - size * 0.14, ny - size * 0.15); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(nx, ny + size * 0.06); ctx.lineTo(nx - size * 0.14, ny + size * 0.15); ctx.stroke();
-      } else if (st.crest === 'whiskers') {
-        // Gold dragon metallic whiskers
-        ctx.beginPath(); ctx.moveTo(nx + size * 0.18, ny - size * 0.04); ctx.quadraticCurveTo(nx + size * 0.05, ny - size * 0.20, nx - size * 0.12, ny - size * 0.16); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(nx + size * 0.18, ny + size * 0.04); ctx.quadraticCurveTo(nx + size * 0.05, ny + size * 0.20, nx - size * 0.12, ny + size * 0.16); ctx.stroke();
-      } else {
-        // Swept horns (Red, White, Green)
-        ctx.beginPath(); ctx.moveTo(nx + size * 0.02, ny - size * 0.06); ctx.lineTo(nx - size * 0.16, ny - size * 0.16); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(nx + size * 0.02, ny + size * 0.06); ctx.lineTo(nx - size * 0.16, ny + size * 0.16); ctx.stroke();
+    if (shadowOnly) ctx.fill();
+    else {
+      var bg = ctx.createRadialGradient(size * 0.02, -size * 0.05, size * 0.02, 0, 0, size * 0.40);
+      bg.addColorStop(0, st.belly);
+      bg.addColorStop(0.22, st.body);
+      bg.addColorStop(0.7, st.bodyMid);
+      bg.addColorStop(1, st.bodyDark);
+      ctx.fillStyle = bg; ctx.fill();
+      ctx.save();
+      ctx.clip();
+      // overlapping scale rows
+      for (var row = -3; row <= 3; row++) {
+        for (var col = -3; col <= 3; col++) {
+          var scx = col * size * 0.09 + (row % 2) * size * 0.04;
+          var scy = row * size * 0.055;
+          ctx.beginPath();
+          ctx.ellipse(scx, scy, size * 0.045, size * 0.028, 0, 0, Math.PI * 2);
+          ctx.strokeStyle = st.bodyDark;
+          ctx.globalAlpha = 0.22;
+          ctx.lineWidth = Math.max(0.5, size * 0.008);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
       }
-      // Bright glowing eyes
-      ctx.fillStyle = styleKey === 'white' ? '#60e0ff' : styleKey === 'black' ? '#6bff95' : '#fff3a0';
-      ctx.beginPath(); ctx.arc(nx + size * 0.10, ny - size * 0.04, Math.max(1.2, size * 0.025), 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(nx + size * 0.10, ny + size * 0.04, Math.max(1.2, size * 0.025), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      // spine ridge
+      ctx.strokeStyle = st.scale;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = Math.max(1, size * 0.02);
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.28, 0);
+      ctx.quadraticCurveTo(0, -size * 0.01, size * 0.26, 0);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      // dorsal spikes
+      ctx.fillStyle = st.hornDark;
+      for (var sp = 0; sp < 5; sp++) {
+        var spx = size * 0.18 - sp * size * 0.10;
+        ctx.beginPath();
+        ctx.moveTo(spx, -size * 0.012);
+        ctx.lineTo(spx - size * 0.025, 0);
+        ctx.lineTo(spx, size * 0.012);
+        ctx.lineTo(spx + size * 0.02, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // forelimbs
+    for (var fsd = -1; fsd <= 1; fsd += 2) {
+      ctx.beginPath();
+      ctx.ellipse(size * 0.18, fsd * size * 0.16, size * 0.11, size * 0.05, fsd * 0.7, 0, Math.PI * 2);
+      if (shadowOnly) ctx.fill();
+      else {
+        ctx.fillStyle = st.bodyMid; ctx.fill();
+        ctx.strokeStyle = st.horn;
+        ctx.lineWidth = Math.max(0.7, size * 0.014);
+        ctx.beginPath(); ctx.moveTo(size * 0.26, fsd * size * 0.18); ctx.lineTo(size * 0.33, fsd * size * 0.22); ctx.stroke();
+      }
+    }
+
+    // ----- neck -----
+    var nx = size * 0.70, ny = neckWave * size;
+    ctx.beginPath();
+    ctx.moveTo(size * 0.26, -size * 0.11);
+    ctx.bezierCurveTo(size * 0.42, -size * 0.13 + ny * 0.3, size * 0.54, ny - size * 0.10, nx - size * 0.02, ny - size * 0.075);
+    ctx.lineTo(nx + size * 0.02, ny + size * 0.075);
+    ctx.bezierCurveTo(size * 0.54, ny + size * 0.10, size * 0.42, size * 0.13 + ny * 0.3, size * 0.26, size * 0.11);
+    ctx.closePath();
+    if (shadowOnly) ctx.fill();
+    else {
+      var ng = ctx.createLinearGradient(0, ny - size * 0.12, 0, ny + size * 0.12);
+      ng.addColorStop(0, st.bodyDark);
+      ng.addColorStop(0.45, st.body);
+      ng.addColorStop(1, st.bodyDark);
+      ctx.fillStyle = ng; ctx.fill();
+      ctx.strokeStyle = st.scale;
+      ctx.globalAlpha = 0.3;
+      ctx.lineWidth = Math.max(0.6, size * 0.012);
+      for (var nk = 0; nk < 4; nk++) {
+        var nkx = size * (0.36 + nk * 0.08);
+        ctx.beginPath();
+        ctx.moveTo(nkx, ny - size * 0.07);
+        ctx.quadraticCurveTo(nkx - size * 0.02, ny, nkx, ny + size * 0.07);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // ----- head -----
+    ctx.beginPath();
+    ctx.moveTo(nx - size * 0.04, ny - size * 0.09);
+    ctx.bezierCurveTo(nx + size * 0.08, ny - size * 0.13, nx + size * 0.20, ny - size * 0.08, nx + size * 0.30, ny - size * 0.045);
+    ctx.quadraticCurveTo(nx + size * 0.42, ny - size * 0.02, nx + size * 0.44, ny);
+    ctx.quadraticCurveTo(nx + size * 0.42, ny + size * 0.02, nx + size * 0.30, ny + size * 0.045);
+    ctx.bezierCurveTo(nx + size * 0.20, ny + size * 0.08, nx + size * 0.08, ny + size * 0.13, nx - size * 0.04, ny + size * 0.09);
+    ctx.closePath();
+    if (shadowOnly) ctx.fill();
+    else {
+      var hg = ctx.createLinearGradient(nx, ny - size * 0.12, nx, ny + size * 0.12);
+      hg.addColorStop(0, st.bodyMid);
+      hg.addColorStop(0.5, st.body);
+      hg.addColorStop(1, st.bodyDark);
+      ctx.fillStyle = hg; ctx.fill();
+      ctx.strokeStyle = st.bodyDark;
+      ctx.lineWidth = Math.max(0.7, size * 0.014);
+      ctx.stroke();
+      // brow ridges
+      ctx.strokeStyle = st.bodyDark;
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath(); ctx.moveTo(nx + size * 0.06, ny - size * 0.07); ctx.quadraticCurveTo(nx + size * 0.14, ny - size * 0.09, nx + size * 0.20, ny - size * 0.05); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(nx + size * 0.06, ny + size * 0.07); ctx.quadraticCurveTo(nx + size * 0.14, ny + size * 0.09, nx + size * 0.20, ny + size * 0.05); ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      function hornPair(drawOne) {
+        for (var sd = -1; sd <= 1; sd += 2) {
+          ctx.save();
+          ctx.translate(nx, ny);
+          ctx.scale(1, sd);
+          drawOne();
+          ctx.restore();
+        }
+      }
+      function fillHorn(pathFn, fill) {
+        ctx.beginPath(); pathFn();
+        ctx.fillStyle = fill || st.horn;
+        ctx.fill();
+        ctx.strokeStyle = st.hornDark;
+        ctx.lineWidth = Math.max(0.8, size * 0.012);
+        ctx.stroke();
+      }
+      if (st.crest === 'forward') {
+        hornPair(function () {
+          fillHorn(function () {
+            ctx.moveTo(size * 0.02, size * 0.05);
+            ctx.bezierCurveTo(size * 0.10, size * 0.16, size * 0.26, size * 0.22, size * 0.40, size * 0.10);
+            ctx.bezierCurveTo(size * 0.24, size * 0.14, size * 0.12, size * 0.10, size * 0.04, size * 0.02);
+            ctx.closePath();
+          });
+        });
+      } else if (st.crest === 'nasal') {
+        fillHorn(function () {
+          ctx.moveTo(size * 0.22, -size * 0.025);
+          ctx.lineTo(size * 0.52, 0);
+          ctx.lineTo(size * 0.22, size * 0.025);
+          ctx.closePath();
+        });
+        hornPair(function () {
+          fillHorn(function () {
+            ctx.moveTo(size * 0.02, size * 0.05);
+            ctx.quadraticCurveTo(-size * 0.10, size * 0.18, -size * 0.30, size * 0.20);
+            ctx.quadraticCurveTo(-size * 0.12, size * 0.10, size * 0.00, size * 0.02);
+            ctx.closePath();
+          });
+        });
+      } else if (st.crest === 'whiskers') {
+        hornPair(function () {
+          ctx.strokeStyle = st.horn;
+          ctx.lineWidth = Math.max(1.2, size * 0.022);
+          ctx.beginPath();
+          ctx.moveTo(size * 0.16, size * 0.03);
+          ctx.bezierCurveTo(size * 0.04, size * 0.22, -size * 0.12, size * 0.30, -size * 0.28, size * 0.18);
+          ctx.stroke();
+          fillHorn(function () {
+            ctx.moveTo(0, size * 0.05);
+            ctx.quadraticCurveTo(-size * 0.10, size * 0.16, -size * 0.24, size * 0.18);
+            ctx.quadraticCurveTo(-size * 0.10, size * 0.09, size * 0.02, size * 0.02);
+            ctx.closePath();
+          });
+        });
+      } else if (st.crest === 'jagged') {
+        hornPair(function () {
+          fillHorn(function () {
+            ctx.moveTo(size * 0.04, size * 0.04);
+            ctx.lineTo(-size * 0.02, size * 0.16);
+            ctx.lineTo(-size * 0.06, size * 0.10);
+            ctx.lineTo(-size * 0.12, size * 0.24);
+            ctx.lineTo(-size * 0.14, size * 0.12);
+            ctx.lineTo(-size * 0.24, size * 0.20);
+            ctx.lineTo(-size * 0.16, size * 0.06);
+            ctx.lineTo(-size * 0.04, size * 0.02);
+            ctx.closePath();
+          }, st.horn);
+        });
+      } else if (st.crest === 'fin') {
+        ctx.fillStyle = st.hornDark;
+        ctx.beginPath();
+        ctx.moveTo(size * 0.10, 0);
+        ctx.quadraticCurveTo(-size * 0.02, -size * 0.24, -size * 0.28, -size * 0.08);
+        ctx.quadraticCurveTo(-size * 0.10, 0, -size * 0.28, size * 0.08);
+        ctx.quadraticCurveTo(-size * 0.02, size * 0.24, size * 0.10, 0);
+        ctx.fill();
+        hornPair(function () {
+          fillHorn(function () {
+            ctx.moveTo(size * 0.02, size * 0.04);
+            ctx.quadraticCurveTo(-size * 0.08, size * 0.16, -size * 0.24, size * 0.16);
+            ctx.quadraticCurveTo(-size * 0.08, size * 0.08, size * 0.02, size * 0.015);
+            ctx.closePath();
+          });
+        });
+      } else {
+        hornPair(function () {
+          fillHorn(function () {
+            ctx.moveTo(size * 0.04, size * 0.045);
+            ctx.bezierCurveTo(-size * 0.04, size * 0.14, -size * 0.16, size * 0.24, -size * 0.34, size * 0.22);
+            ctx.bezierCurveTo(-size * 0.16, size * 0.16, -size * 0.06, size * 0.08, size * 0.02, size * 0.015);
+            ctx.closePath();
+          });
+        });
+      }
+
+      // eyes
+      ctx.fillStyle = '#1a1208';
+      ctx.beginPath(); ctx.ellipse(nx + size * 0.14, ny - size * 0.045, size * 0.038, size * 0.024, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(nx + size * 0.14, ny + size * 0.045, size * 0.038, size * 0.024, 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = st.eye;
+      ctx.beginPath(); ctx.ellipse(nx + size * 0.145, ny - size * 0.045, size * 0.026, size * 0.016, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(nx + size * 0.145, ny + size * 0.045, size * 0.026, size * 0.016, 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#140c06';
+      ctx.fillRect(nx + size * 0.140, ny - size * 0.060, Math.max(0.7, size * 0.008), size * 0.030);
+      ctx.fillRect(nx + size * 0.140, ny + size * 0.030, Math.max(0.7, size * 0.008), size * 0.030);
+
+      ctx.fillStyle = st.bodyDark;
+      ctx.beginPath(); ctx.ellipse(nx + size * 0.34, ny - size * 0.014, size * 0.014, size * 0.008, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(nx + size * 0.34, ny + size * 0.014, size * 0.014, size * 0.008, 0, 0, Math.PI * 2); ctx.fill();
     }
 
     ctx.restore();
