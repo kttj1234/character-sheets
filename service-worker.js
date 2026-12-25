@@ -12,6 +12,7 @@ const FILES = [
   'version.js',
   'rules-2024.js',
   'spells-2024.js',
+  'familiars-2024.js',
   'monsters-2024.js',
   'app.js',
   'styles.css',

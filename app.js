@@ -339,6 +339,7 @@ function sheetRuleset(s) { return s && s.ruleset === '2024' ? '2024' : '2014'; }
 function is2024Sheet(s) { return sheetRuleset(s) === '2024'; }
 function rules24() { return window.RULES_2024 || null; }
 function spells24() { return window.SPELLS_2024 || null; }
+function fam24() { return window.FAMILIARS_2024 || null; }
 function exh24Summary(ex) {
   if (ex >= 6) return 'Death (Exhaustion level 6)';
   return '\u2212' + (ex * 2) + ' to D20 Tests, \u2212' + (ex * 5) + ' ft Speed';
@@ -381,14 +382,14 @@ function sheetHasTough(d) { return /(?:^|\n)(?:Origin Feat|Versatile Origin Feat
 function sheetHasAlert(d) { return /(?:^|\n)(?:Origin Feat|Versatile Origin Feat|Feat \(level \d+\)):\s*Alert\b/i.test(String((d && d.features) || '')); }
 function sheetIsDwarf(d) { return /\bdwarf\b/i.test(String((d && d.race) || '')); }
 function sheetIsHarengon(d) { return /\bharengon\b/i.test(String((d && d.race) || '')); }
-function rulesetSwitchEl(idPrefix, current, onChange) {
+function rulesetSwitchEl(idPrefix, current, onChange, note) {
   var cur = current === '2024' ? '2024' : '2014';
   return el('div', { class: 'ruleset-bar', id: idPrefix + '-bar' }, [
     el('div', { class: 'ruleset-seg', role: 'group', 'aria-label': 'Ruleset' }, [
       el('button', { type: 'button', class: 'ruleset-btn' + (cur === '2014' ? ' on' : ''), id: idPrefix + '-2014', 'aria-pressed': String(cur === '2014'), text: '2014 Rules', onclick: function () { if (cur !== '2014') onChange('2014'); } }),
       el('button', { type: 'button', class: 'ruleset-btn' + (cur === '2024' ? ' on' : ''), id: idPrefix + '-2024', 'aria-pressed': String(cur === '2024'), text: '2024 Rules', onclick: function () { if (cur !== '2024') onChange('2024'); } })
     ]),
-    el('p', { class: 'ruleset-note', text: 'Locked to this character once created.' })
+    el('p', { class: 'ruleset-note', text: note || 'Locked to this character once created.' })
   ]);
 }
 
@@ -4582,11 +4583,19 @@ function openFamPop(inp, onPick, filter, opts) {
     cb.addEventListener('click', function () { closeFamPop(); opts.onCustom(); });
     pop.append(cb);
   }
-  addGroup('Find Familiar forms', FAM_FORMS.filter(function (f) { return !f.pact; }));
-  addGroup('Pact of the Chain', FAM_FORMS.filter(function (f) { return f.pact; }));
-  // 2014 MM variant familiar rule: homunculus, imp, quasit and pseudodragon can serve any caster with the DM's OK.
-  addGroup("DM's OK", FAM_DMOK.map(famForm), function (f) { return f.n + " (DM's OK)"; }, function (f) { return 'dm-' + f.k; });
-  if (opts.blank) addGroup('Other animals', FAM_OTHER);
+  if (opts.ruleset === '2024' && fam24()) {
+    var f24 = fam24().forms;
+    addGroup('Find Familiar (CR 0 Beasts)', f24.filter(function (f) { return !f.pact && !f.dmok; }));
+    addGroup('Pact of the Chain (2024)', f24.filter(function (f) { return f.pact; }));
+    addGroup("Other / Homunculus", f24.filter(function (f) { return f.dmok; }));
+    if (opts.blank) addGroup('Other animals', FAM_OTHER);
+  } else {
+    addGroup('Find Familiar forms', FAM_FORMS.filter(function (f) { return !f.pact; }));
+    addGroup('Pact of the Chain', FAM_FORMS.filter(function (f) { return f.pact; }));
+    // 2014 MM variant familiar rule: homunculus, imp, quasit and pseudodragon can serve any caster with the DM's OK.
+    addGroup("DM's OK", FAM_DMOK.map(famForm), function (f) { return f.n + " (DM's OK)"; }, function (f) { return 'dm-' + f.k; });
+    if (opts.blank) addGroup('Other animals', FAM_OTHER);
+  }
   if (!any) pop.append(el('div', { class: 'fampopgrp', text: 'No match. You can keep your own text.' }));
   (inp.closest('.modal') || document.body).append(pop);   // inside a dialog so it stays clickable
   var r = inp.getBoundingClientRect();
@@ -4608,10 +4617,10 @@ function famTypeCombo(value, onPick, onText, locked, id, opts) {
   if (locked) { inp.readOnly = true; inp.disabled = true; }
   var typed = false;
   function pick(f) { inp.value = f.n; onPick(f); }
-  var popts = { blank: !!opts.blank, onCustom: opts.blank ? function () { inp.focus(); inp.select(); } : null };
-  inp.addEventListener('focus', function () { if (locked) return; typed = false; openFamPop(inp, pick, '', popts); });
-  inp.addEventListener('click', function () { if (locked) return; if (famPopFor !== inp) { typed = false; openFamPop(inp, pick, '', popts); } });
-  inp.addEventListener('input', function () { if (locked) return; typed = true; openFamPop(inp, pick, inp.value, popts); if (onText) onText(inp.value); });
+  function popts() { return { blank: !!opts.blank, ruleset: opts.ruleset, onCustom: opts.blank ? function () { inp.focus(); inp.select(); } : null }; }
+  inp.addEventListener('focus', function () { if (locked) return; typed = false; openFamPop(inp, pick, '', popts()); });
+  inp.addEventListener('click', function () { if (locked) return; if (famPopFor !== inp) { typed = false; openFamPop(inp, pick, '', popts()); } });
+  inp.addEventListener('input', function () { if (locked) return; typed = true; openFamPop(inp, pick, inp.value, popts()); if (onText) onText(inp.value); });
   inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeFamPop(); if (e.key === 'Enter') { e.preventDefault(); closeFamPop(); inp.blur(); } });
   return inp;
 }
@@ -4679,7 +4688,7 @@ function newFamiliarStart(ownerId) {
   if (ownerId && !famLinkOn()) ownerId = '';
   if (!ST.build && !ST.quick) { newBlankFamiliar(ownerId); return; }
   var kids = [newChoice('new-fam-blank', '\uD83D\uDCC4', 'Blank sheet', 'Start from an empty familiar sheet and fill it in yourself.', function () { newBlankFamiliar(ownerId); })];
-  if (ST.build) kids.push(newChoice('build-familiar', '\u2728', 'Step by step', 'Choose a type, spirit, owner and portrait, one step at a time.', function () { FBLD = { step: 0, name: '', form: '', typed: '', spirit: '', owner: ownerId || '', portrait: '' }; go('#/familiar'); }));
+  if (ST.build) kids.push(newChoice('build-familiar', '\u2728', 'Step by step', 'Choose a type, spirit, owner and portrait, one step at a time.', function () { FBLD = { step: 0, ruleset: '2014', name: '', form: '', typed: '', spirit: '', owner: ownerId || '', portrait: '' }; go('#/familiar'); }));
   if (ST.quick) kids.push(newChoice('quick-familiar', '\uD83C\uDFB2', 'Quick familiar', 'Pick a type and spirit and get a ready-to-play familiar.', function () { quickFamiliar(ownerId); }));
   kids.push(el('button', { type: 'button', class: 'btn alt', id: 'new-fam-cancel', text: 'Cancel', onclick: closeModal }));
   openModal('New familiar', kids);
@@ -4691,9 +4700,19 @@ function famOwnerSelect(value, id) {
   loadAll().filter(function (x) { return x.type === 'character'; }).forEach(function (c) { var o = el('option', { value: c.id, text: sheetName(c) }); if (c.id === value) o.selected = true; s.append(o); });
   return s;
 }
+function famFormFor(k, r24) {
+  if (r24 && fam24()) return fam24().byKey(k) || null;
+  return famForm(k);
+}
+function famFormByNameFor(name, r24) {
+  if (r24 && fam24()) return fam24().byName(name) || null;
+  return famFormByName(name);
+}
 function famCreate(o) {
   var s = createSheet('familiar'); if (!s) return null;
-  var form = famForm(o.form);
+  var r24 = o && o.ruleset === '2024';
+  if (r24) s.ruleset = '2024';
+  var form = famFormFor(o.form, r24);
   var d = form ? famStats(form, o.spirit, '') : famStats(null, o.spirit, o.typed);
   if (o.name && o.name.trim()) d.name = o.name.trim();
   if (o.portrait) d.portrait = o.portrait;
@@ -4706,15 +4725,31 @@ function famCreate(o) {
 
 /* ----- quick familiar ----- */
 function quickFamiliar(ownerId) {
-  var st = { form: '', typed: '', spirit: '' };
-  var combo = famTypeCombo('', function (f) { st.form = f.k; st.typed = ''; prev(); }, function (v) { st.typed = v; st.form = (famFormByName(v) || {}).k || ''; prev(); }, false, 'qf-type');
+  var st = { ruleset: '2014', form: '', typed: '', spirit: '' };
+  var comboOpts = { ruleset: st.ruleset };
+  var combo = famTypeCombo('', function (f) { st.form = f.k; st.typed = ''; prev(); }, function (v) { st.typed = v; st.form = (famFormByNameFor(v, st.ruleset === '2024') || {}).k || ''; prev(); }, false, 'qf-type', comboOpts);
   var spirit = famSpiritSelect('', function (v) { st.spirit = v; prev(); }, false, 'qf-spirit');
   var name = el('input', { type: 'text', id: 'qf-name', autocomplete: 'off', autocapitalize: 'words', 'aria-label': 'Name', placeholder: 'Name' });
   var rnd_ = el('button', { type: 'button', class: 'btn alt small', id: 'qf-random', text: '\uD83C\uDFB2 Random name', onclick: function () { name.value = FAM_NAMES[Math.floor(Math.random() * FAM_NAMES.length)]; } });
   var owner = famLinkOn() ? famOwnerSelect(ownerId || '', 'qf-owner') : null;
-  var prev = function () { famShowPreview(box, famForm(st.form), st.spirit); };
+  var prev = function () { famShowPreview(box, famFormFor(st.form, st.ruleset === '2024'), st.spirit); };
   var box = famPreviewBox('qf-preview');
+  var swWrap = el('div');
+  function renderSw() {
+    swWrap.replaceChildren(rulesetSwitchEl('qf-rules', st.ruleset, function (m) {
+      st.ruleset = m;
+      comboOpts.ruleset = m;
+      closeFamPop();
+      var matched = famFormFor(st.form, m === '2024') || famFormByNameFor(combo.value, m === '2024');
+      if (matched) { st.form = matched.k; combo.value = matched.n; st.typed = ''; }
+      else if (st.form) { st.form = ''; combo.value = ''; st.typed = ''; }
+      renderSw();
+      prev();
+    }, 'Locked to this familiar once created.'));
+  }
+  renderSw();
   openModal('Quick familiar', [
+    swWrap,
     el('p', { class: 'mmsg', text: 'Pick a type and go. The familiar gets its stats and traits, ready to play.' }),
     el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Type' }), combo]),
     el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Spirit' }), spirit]),
@@ -4722,7 +4757,7 @@ function quickFamiliar(ownerId) {
     owner ? el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Link to character (optional)' }), owner]) : null,
     box,
     el('button', { class: 'btn', id: 'qf-create', text: 'Create familiar', onclick: function () {
-      var s = famCreate({ form: st.form, typed: combo.value, spirit: st.spirit, name: name.value, owner: owner ? owner.value : '' });
+      var s = famCreate({ ruleset: st.ruleset, form: st.form, typed: combo.value, spirit: st.spirit, name: name.value, owner: owner ? owner.value : '' });
       if (!s) return; closeModal(); go('#/sheet/' + s.id);
     } }),
     el('button', { class: 'btn alt', id: 'qf-cancel', text: 'Cancel', onclick: closeModal })]);
@@ -4735,7 +4770,7 @@ var FSTEPS = ['Name', 'Type', 'Spirit', 'Link to character', 'Portrait', 'Done']
 function viewFamBuild() {
   statusEl = null;
   document.title = 'New familiar';
-  if (!FBLD) FBLD = { step: 0, name: '', form: '', typed: '', spirit: '', owner: '', portrait: '' };
+  if (!FBLD) FBLD = { step: 0, ruleset: '2014', name: '', form: '', typed: '', spirit: '', owner: '', portrait: '' };
   var body = el('div', { class: 'home build', id: 'fam-builder' });
   app.replaceChildren(el('div', { class: 'bar' }, [
     el('button', { class: 'back', id: 'back-btn', text: '\u2039 Sheets', onclick: function () { FBLD = null; go('#/'); } }),
@@ -4744,18 +4779,28 @@ function viewFamBuild() {
 }
 function fbSteps() { return FSTEPS.filter(function (t) { return t !== 'Link to character' || famLinkOn(); }); }
 function renderFamBuild(body) {
+  var r24 = FBLD.ruleset === '2024';
   var steps = fbSteps(), name = steps[FBLD.step] || 'Name';
-  var kids = [el('div', { class: 'bprog' }, [el('span', { id: 'fb-step', text: 'Step ' + (FBLD.step + 1) + ' of ' + steps.length + ': ' + name }),
+  var kids = [
+    rulesetSwitchEl('fb-rules', FBLD.ruleset || '2014', function (m) {
+      FBLD.ruleset = m;
+      closeFamPop();
+      var matched = famFormFor(FBLD.form, m === '2024') || famFormByNameFor(FBLD.typed, m === '2024');
+      if (matched) { FBLD.form = matched.k; FBLD.typed = ''; }
+      else if (FBLD.form) { FBLD.form = ''; }
+      renderFamBuild(body);
+    }, 'Locked to this familiar once created.'),
+    el('div', { class: 'bprog' }, [el('span', { id: 'fb-step', text: 'Step ' + (FBLD.step + 1) + ' of ' + steps.length + ': ' + name }),
     el('div', { class: 'bbar' }, [el('i', { style: 'width:' + Math.round((FBLD.step + 1) / steps.length * 100) + '%' })])])];
   var card = el('div', { class: 'pcard bcard' });
-  var form = famForm(FBLD.form);
+  var form = famFormFor(FBLD.form, r24);
   if (name === 'Name') {
     var inp = el('input', { type: 'text', id: 'fb-name', autocomplete: 'off', autocapitalize: 'words', placeholder: 'Familiar name' });
     inp.value = FBLD.name; inp.addEventListener('input', function () { FBLD.name = inp.value; });
     card.append(el('h2', { text: 'What is your familiar called?' }), el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Name' }), inp]));
   } else if (name === 'Type') {
     var box = famPreviewBox('fb-preview');
-    var combo = famTypeCombo(form ? form.n : FBLD.typed, function (f) { FBLD.form = f.k; FBLD.typed = ''; famShowPreview(box, f, FBLD.spirit); }, function (v) { FBLD.typed = v; FBLD.form = (famFormByName(v) || {}).k || ''; famShowPreview(box, famForm(FBLD.form), FBLD.spirit); }, false, 'fb-type');
+    var combo = famTypeCombo(form ? form.n : FBLD.typed, function (f) { FBLD.form = f.k; FBLD.typed = ''; famShowPreview(box, f, FBLD.spirit); }, function (v) { FBLD.typed = v; FBLD.form = (famFormByNameFor(v, r24) || {}).k || ''; famShowPreview(box, famFormFor(FBLD.form, r24), FBLD.spirit); }, false, 'fb-type', { ruleset: r24 ? '2024' : '2014' });
     card.append(el('h2', { text: 'Pick a type' }), el('p', { class: 'phint', text: 'Pick from the list to fill its stats, or type your own.' }), el('label', { class: 'f' }, [el('span', { class: 'lbl', text: 'Type' }), combo]), box);
     famShowPreview(box, form, FBLD.spirit);
   } else if (name === 'Spirit') {
@@ -4795,7 +4840,7 @@ function fbPortrait(W, rerender) {
   file.addEventListener('change', function () { var f = file.files && file.files[0]; file.value = ''; if (f) take(compressPhoto(f)); });
   var btns = [el('button', { type: 'button', class: 'btn small', id: 'portrait-choose', text: W.portrait ? 'Change photo' : 'Choose photo', onclick: function () { file.click(); } })];
   if (ST.art) btns.push(el('button', { type: 'button', class: 'btn alt small', id: 'portrait-art', text: 'Create art from description', onclick: function () {
-    artDialog({ type: 'familiar', data: { name: W.name, type: (famForm(W.form) || {}).n || W.typed } }, function (f) { take(compressPhoto(f)); });
+    artDialog({ type: 'familiar', data: { name: W.name, type: (famFormFor(W.form, W.ruleset === '2024') || {}).n || W.typed } }, function (f) { take(compressPhoto(f)); });
   } }));
   if (W.portrait) btns.push(el('button', { type: 'button', class: 'btn danger small', id: 'portrait-remove', text: 'Remove', onclick: function () { W.portrait = ''; rerender(); } }));
   wrap.append(thumb, el('div', { class: 'pinfo' }, [el('div', { class: 'pbtns' }, btns), el('p', { class: 'phint', text: 'Optional. Pick a photo from your library or take one.' })]), file);
@@ -4872,7 +4917,11 @@ function miniRaceOf(txt) {
 }
 function miniOkRace(v) { return MINI_RACE_KEYS.indexOf(v) >= 0; }
 var MINI_FAM_FORMS = [['bat', 'Bat'], ['cat', 'Cat'], ['crab', 'Crab'], ['frog', 'Frog (toad)'], ['hawk', 'Hawk'], ['lizard', 'Lizard'], ['octopus', 'Octopus'], ['owl', 'Owl'],
-  ['quipper', 'Quipper (fish)'], ['rat', 'Rat'], ['raven', 'Raven'], ['sea-horse', 'Sea horse'], ['snake', 'Poisonous snake'], ['spider', 'Spider'], ['weasel', 'Weasel']];
+  ['quipper', 'Quipper (fish)'], ['rat', 'Rat'], ['raven', 'Raven'], ['sea-horse', 'Sea horse'], ['snake', 'Snake (Poisonous / Venomous)'], ['spider', 'Spider'], ['weasel', 'Weasel'],
+  ['badger', 'Badger'], ['deer', 'Deer'], ['eagle', 'Eagle'], ['goat', 'Goat'], ['scorpion', 'Scorpion'], ['vulture', 'Vulture'],
+  ['imp', 'Imp', 'imp'], ['pseudodragon', 'Pseudodragon'], ['quasit', 'Quasit', 'quasit'], ['skeleton', 'Skeleton', 'skeleton'],
+  ['slaad-tadpole', 'Slaad Tadpole'], ['sphinx-of-wonder', 'Sphinx of Wonder'], ['sprite', 'Sprite', 'sprite'], ['homunculus', 'Homunculus']];
+function miniFamVal(f) { return f[2] || ('fam-' + f[0]); }
 function miniCap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 function miniClassOf(txt) {
   var s = String(txt || '').toLowerCase(), best = '', at = 1e9;
@@ -4881,16 +4930,33 @@ function miniClassOf(txt) {
 }
 function miniFamOf(txt) {
   var s = String(txt || '').toLowerCase();
-  var alias = [['sea horse', 'sea-horse'], ['seahorse', 'sea-horse'], ['quipper', 'quipper'], ['fish', 'quipper'], ['toad', 'frog'], ['crow', 'raven'], ['snake', 'snake'], ['serpent', 'snake']];
+  var alias = [
+    ['sphinx of wonder', 'sphinx-of-wonder'], ['sphinx', 'sphinx-of-wonder'],
+    ['slaad tadpole', 'slaad-tadpole'], ['slaad', 'slaad-tadpole'],
+    ['pseudodragon', 'pseudodragon'], ['homunculus', 'homunculus'],
+    ['venomous snake', 'snake'], ['poisonous snake', 'snake'],
+    ['sea horse', 'sea-horse'], ['seahorse', 'sea-horse'], ['quipper', 'quipper'], ['fish', 'quipper'],
+    ['toad', 'frog'], ['crow', 'raven'], ['snake', 'snake'], ['serpent', 'snake']
+  ];
   for (var i = 0; i < alias.length; i++) if (s.indexOf(alias[i][0]) >= 0) return alias[i][1];
-  for (var j = 0; j < MINI_FAM_FORMS.length; j++) if (new RegExp('\\b' + MINI_FAM_FORMS[j][0] + 's?\\b').test(s)) return MINI_FAM_FORMS[j][0];
+  for (var j = 0; j < MINI_FAM_FORMS.length; j++) {
+    if (new RegExp('\\b' + MINI_FAM_FORMS[j][0].replace(/-/g, '[\\s-]+') + 's?\\b').test(s)) return MINI_FAM_FORMS[j][0];
+  }
   return '';
 }
+function miniFamEntry(k) {
+  for (var i = 0; i < MINI_FAM_FORMS.length; i++) if (MINI_FAM_FORMS[i][0] === k) return MINI_FAM_FORMS[i];
+  return null;
+}
 function miniOkClass(v) { return MINI_CLASS_KEYS.indexOf(v) >= 0 || v === 'adventurer'; }
-function miniOkFam(v) { return MINI_FAM_FORMS.some(function (f) { return 'fam-' + f[0] === v; }); }
+function miniOkFam(v) { return MINI_FAM_FORMS.some(function (f) { return miniFamVal(f) === v; }); }
 function miniSheetKey(sheet) {
   var d = sheet.data || {};
-  if (sheet.type === 'familiar') return miniOkFam(d.mini_fam) ? d.mini_fam : 'fam-' + (miniFamOf(d.type) || miniFamOf(d.name) || 'owl');
+  if (sheet.type === 'familiar') {
+    if (miniOkFam(d.mini_fam)) return d.mini_fam;
+    var fe = miniFamEntry(miniFamOf(d.type) || miniFamOf(d.name) || 'owl');
+    return fe ? miniFamVal(fe) : 'fam-owl';
+  }
   var c = miniOkClass(d.mini_class) ? d.mini_class : (miniClassOf(d.class_level) || 'adventurer');
   var sx = d.mini_sex === 'f' ? 'f' : 'm';
   if (c === 'adventurer') return 'adventurer-' + sx;
@@ -4921,8 +4987,8 @@ function miniControl(sheet) {
     if (sheet.type === 'familiar') {
       var fk = miniFamOf(d.type) || miniFamOf(d.name);
       var fsel = el('select', { id: 'mini-fam', class: 'minisel', 'aria-label': 'Familiar mini', disabled: locked },
-        [el('option', { value: '', text: 'Auto: ' + (fk ? MINI_FAM_FORMS.filter(function (f) { return f[0] === fk; })[0][1] : 'Owl') + ' (from Type)' })].concat(
-        MINI_FAM_FORMS.map(function (f) { return el('option', { value: 'fam-' + f[0], text: f[1] }); })));
+        [el('option', { value: '', text: 'Auto: ' + (fk && miniFamEntry(fk) ? miniFamEntry(fk)[1] : 'Owl') + ' (from Type)' })].concat(
+        MINI_FAM_FORMS.map(function (f) { return el('option', { value: miniFamVal(f), text: f[1] }); })));
       fsel.value = miniOkFam(d.mini_fam) ? d.mini_fam : '';
       fsel.addEventListener('change', function () { if (isLocked(sheet)) { render(); return; } if (fsel.value) d.mini_fam = fsel.value; else delete d.mini_fam; touch(sheet); render(); });
       kids.push(el('label', { class: 'minifld' }, [el('span', { class: 'lbl', text: 'Mini' }), fsel]));

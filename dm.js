@@ -1135,7 +1135,7 @@
       if (t.sexSeen !== sx) { t.sexSeen = sx; t.sex = sx; changed = true; }   // the latest change wins (sheet or DM)
     }
     var mn = typeof s.mini === 'string' ? s.mini : '';
-    if (mn && !(fam ? /^fam-/.test(mn) && window.CSMap.MINI_META[mn] : window.CSMap.MINI_META[mn + '-m'])) mn = '';
+    if (mn && !(fam ? window.CSMap.MINI_META[mn] : window.CSMap.MINI_META[mn + '-m'])) mn = '';
     if ((t.miniSeen || '') !== mn) { t.miniSeen = mn; if (mn) t.mini = mn; else delete t.mini; changed = true; }
     return changed;
   }
@@ -1149,7 +1149,7 @@
   function miniOpts(t) {   // [key, label, image key] for this token's Mini menu
     var C = window.CSMap;
     if (t.kind === 'monster') return MONSTERS_2014.map(function (m) { var k = m[0].toLowerCase().replace(/\s+/g, '-'); return [k, m[0], k]; }).concat([['monster', 'Generic monster', 'monster']]);
-    if (t.fam) return C.MINI_FAMILIARS.map(function (f) { return ['fam-' + f[0], f[1], 'fam-' + f[0]]; });
+    if (t.fam) return C.MINI_FAMILIARS.map(function (f) { var mk = f[2] || ('fam-' + f[0]); return [mk, f[1], mk]; });
     var sx = t.sex === 'f' ? '-f' : '-m';
     var r = (typeof t.miniRace === 'string' && C.MINI_RACE_KEYS.indexOf(t.miniRace) >= 0 ? t.miniRace : C.raceKey(t.race)) || 'human';
     return C.MINI_CLASSES.map(function (c) { var k = r + '-' + c + sx; return [c, C.capName(c), C.MINI_META[k] ? k : c + sx]; }).concat([['adventurer', 'Adventurer', 'adventurer' + sx]]);
@@ -1172,7 +1172,7 @@
     }); }); });
     MONSTERS_2014.forEach(function (m) { var k = m[0].toLowerCase().replace(/\s+/g, '-'); out.monsters.push({ v: k, label: m[0], size: m[1], cat: 'monsters' }); });
     out.monsters.push({ v: 'monster', label: 'Generic monster', cat: 'monsters' });
-    C.MINI_FAMILIARS.forEach(function (f) { out.fams.push({ v: 'fam-' + f[0], label: f[1], cat: 'familiars' }); });
+    C.MINI_FAMILIARS.forEach(function (f) { var mk = f[2] || ('fam-' + f[0]); out.fams.push({ v: mk, label: f[1], cat: 'familiars' }); });
     return out;
   }
   function anyMiniInfo(v) {
@@ -1933,7 +1933,7 @@
     return { id: String(f.id).slice(0, 64), name: String(f.name || 'Familiar').slice(0, 60), hp: f.hp != null ? String(f.hp).slice(0, 12) : '',
       hpMax: f.hpMax != null ? String(f.hpMax).slice(0, 12) : '', ac: f.ac != null ? String(f.ac).slice(0, 12) : '',
       portrait: typeof f.portrait === 'string' && /^data:image\//.test(f.portrait) ? f.portrait : '',
-      ftype: typeof f.ftype === 'string' ? f.ftype.slice(0, 40) : '', mini: typeof f.mini === 'string' && /^fam-[a-z-]{1,20}$/.test(f.mini) ? f.mini : '' };
+      ftype: typeof f.ftype === 'string' ? f.ftype.slice(0, 40) : '', mini: typeof f.mini === 'string' && /^(?:fam-[a-z-]{1,24}|imp|quasit|sprite|skeleton)$/.test(f.mini) ? f.mini : '' };
   }
   function noteFamiliar(p, s) {
     if (!p) return;
