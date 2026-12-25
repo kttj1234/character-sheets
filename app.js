@@ -335,6 +335,24 @@ function createSheet(type) {
   return s;
 }
 function sheetName(s) { return (s.data.name || '').trim() || 'Unnamed ' + TYPES[s.type].label.toLowerCase(); }
+function sheetRuleset(s) { return s && s.ruleset === '2024' ? '2024' : '2014'; }
+function is2024Sheet(s) { return sheetRuleset(s) === '2024'; }
+function rules24() { return window.RULES_2024 || null; }
+function bIs2024() { return !!BLD && BLD.ruleset === '2024'; }
+function sheetHasTough(d) { return /(?:^|\n)(?:Origin Feat|Versatile Origin Feat|Feat \(level \d+\)):\s*Tough\b/i.test(String((d && d.features) || '')); }
+function sheetHasAlert(d) { return /(?:^|\n)(?:Origin Feat|Versatile Origin Feat|Feat \(level \d+\)):\s*Alert\b/i.test(String((d && d.features) || '')); }
+function sheetIsDwarf(d) { return /\bdwarf\b/i.test(String((d && d.race) || '')); }
+function sheetIsHarengon(d) { return /\bharengon\b/i.test(String((d && d.race) || '')); }
+function rulesetSwitchEl(idPrefix, current, onChange) {
+  var cur = current === '2024' ? '2024' : '2014';
+  return el('div', { class: 'ruleset-bar', id: idPrefix + '-bar' }, [
+    el('div', { class: 'ruleset-seg', role: 'group', 'aria-label': 'Ruleset' }, [
+      el('button', { type: 'button', class: 'ruleset-btn' + (cur === '2014' ? ' on' : ''), id: idPrefix + '-2014', 'aria-pressed': String(cur === '2014'), text: '2014 Rules', onclick: function () { if (cur !== '2014') onChange('2014'); } }),
+      el('button', { type: 'button', class: 'ruleset-btn' + (cur === '2024' ? ' on' : ''), id: idPrefix + '-2024', 'aria-pressed': String(cur === '2024'), text: '2024 Rules', onclick: function () { if (cur !== '2024') onChange('2024'); } })
+    ]),
+    el('p', { class: 'ruleset-note', text: 'Locked to this character once created.' })
+  ]);
+}
 
 /* ---------- field rendering ---------- */
 function bindText(sheet, key, input) {
@@ -810,7 +828,7 @@ function viewList() {
       el('button', { class: 'open', onclick: function () { go('#/sheet/' + s.id); } }, [
         s.data.portrait ? el('img', { class: 'cardimg', src: s.data.portrait, alt: '' }) : null,
         el('div', { class: 't' }, [isLocked(s) ? lockGlyph(true, 'lockglyph cardlock') : null, sheetName(s)]),
-        el('div', { class: 'm' }, [el('span', { class: 'badge', text: t.label }), sum]),
+        el('div', { class: 'm' }, [el('span', { class: 'badge', text: t.label }), is2024Sheet(s) ? el('span', { class: 'badge ruleset2024', text: '2024' }) : null, sum]),
         famHomeTag(s),
         el('div', { class: 'm', text: 'Edited ' + fmtDate(s.updated) })
       ]),
@@ -874,6 +892,7 @@ function viewSheet(id) {
   var bar = el('div', { class: 'bar' }, [
     el('button', { class: 'back', id: 'back-btn', text: '‹ Sheets', onclick: function () { go('#/'); } }),
     el('h1', { id: 'sheet-title', text: sheetName(sheet) }),
+    is2024Sheet(sheet) ? el('span', { class: 'badge ruleset2024', id: 'sheet-ruleset-badge', text: '2024' }) : null,
     statusEl,
     gearBtn(),
     lockBtn(sheet),
@@ -995,7 +1014,7 @@ function importFile(file) {
     var added = 0, updated = 0, skipped = 0, bad = 0, failed = false, remap31 = {};
     var shared = parsed && parsed.kind === 'share';
     if (shared) {
-      list.forEach(function (raw) { if (!raw || !TYPES[raw.type] || !raw.data || typeof raw.data !== 'object') { bad++; return; } if (addSharedCopy(raw.type, raw.data)) added++; else failed = true; });
+      list.forEach(function (raw) { if (!raw || !TYPES[raw.type] || !raw.data || typeof raw.data !== 'object') { bad++; return; } if (addSharedCopy(raw.type, raw.data, raw.ruleset)) added++; else failed = true; });
       toast(added ? 'Added ' + added + ' shared ' + (added === 1 ? 'sheet' : 'sheets') + ' as new copies.' : 'Nothing could be imported.', 4500);
       route(); return;
     }
@@ -1008,6 +1027,7 @@ function importFile(file) {
         created: Number(raw.created) || now, updated: Number(raw.updated) || now
       };
       if (raw.locked === true) inc.locked = true;
+      if (raw.ruleset === '2024') inc.ruleset = '2024';
       if (raw.type === 'familiar' && typeof raw.owner === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.owner)) inc.owner = raw.owner;
       var have = loadOne(id);
       if (have && have.type === inc.type) {
@@ -1200,10 +1220,13 @@ function derive(sheet) {
     if (isFinite(m)) { out[a[0] + '_mod'] = sgn(m); mods[a[0]] = m; }
     else { var t = num(d[a[0] + '_mod']); if (isFinite(t)) mods[a[0]] = t; }
   });
-  if (isFinite(mods.dex)) out.initiative = sgn(mods.dex);
-  if (sheet.type !== 'character') return out;
+  if (sheet.type !== 'character') { if (isFinite(mods.dex)) out.initiative = sgn(mods.dex); return out; }
   var lvl = charLevel(d), P = lvl ? Math.ceil(lvl / 4) + 1 : num(d.prof_bonus);
   if (lvl) out.prof_bonus = sgn(P);
+  if (isFinite(mods.dex)) {
+    var initPB = is2024Sheet(sheet) && isFinite(P) && (sheetHasAlert(d) || sheetIsHarengon(d)) ? P : 0;
+    out.initiative = sgn(mods.dex + initPB);
+  }
   ABIL.forEach(function (a) {
     var p = !!d['save_' + a[0] + '_p'];
     if (isFinite(mods[a[0]]) && (!p || isFinite(P))) out['save_' + a[0] + '_v'] = sgn(mods[a[0]] + (p ? P : 0));
@@ -1871,6 +1894,7 @@ function cleanSheet(raw) {
   var o = { id: typeof raw.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.id) ? raw.id : uid(), type: raw.type, data: cleanData(raw.data),
     created: Number(raw.created) || now, updated: Number(raw.updated) || now };
   if (raw.locked === true) o.locked = true;
+  if (raw.ruleset === '2024') o.ruleset = '2024';
   if (raw.type === 'familiar' && typeof raw.owner === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(raw.owner)) o.owner = raw.owner;
   return o;
 }
@@ -2115,7 +2139,7 @@ function bgRecordSource() {
   var tools = bgToolText().concat(b.op || []);
   var n = (b.langn || 0) + bgExtraLang();
   var langs = n ? BLD.langs.slice(Math.max(0, BLD.langs.length - n)) : [];
-  return JSON.stringify({ name: b.n, skills: skills, tools: tools, langs: langs, feat: b.feat.n, repl: [] });
+  return JSON.stringify({ name: b.n, skills: skills, tools: tools, langs: langs, feat: typeof b.feat === 'string' ? b.feat : (b.feat ? b.feat.n : ''), repl: [] });
 }
 function bgLines(t) { return String(t || '').split('\n'); }
 function bgSplitLang(text) {
@@ -2333,17 +2357,56 @@ function bgApply(sheet, newName, o) {
 /* ---------- character builder ---------- */
 var BLD = null;
 function newBuild() {
-  return { step: 0, name: '', player: '', align: '', alignCustom: '', race: '', raceCustom: '', speed: '30', cab2: 'con', cab1: 'dex', rtraits: '', sub: '', subCustom: '', abo: [], abo2: '',
-    cls: '', clsCustom: '', hd: '8', save1: 'str', save2: 'con', cast: '', cfeat: '', subclass: '', bg: '', bgCustom: '', bgsk1: 'insight', bgsk2: 'perception', bgFeat: '', bgLangn: '0', bgEq: '', bgGold: '10', bgtools: [],
+  return { step: 0, ruleset: '2014', name: '', player: '', align: '', alignCustom: '', race: '', raceCustom: '', speed: '30', cab2: 'con', cab1: 'dex', rtraits: '', sub: '', subCustom: '', abo: [], abo2: '', humanFeat: '',
+    cls: '', clsCustom: '', hd: '8', save1: 'str', save2: 'con', cast: '', cfeat: '', subclass: '', masteries: [], bg: '', bgCustom: '', bgsk1: 'insight', bgsk2: 'perception', bgFeat: '', bgLangn: '0', bgEq: '', bgGold: '10', bgtools: [], bgAbMode: '21', bgAb2: '', bgAb1: '',
     method: 'array', arr: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, pb: { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }, rolls: [], rollAs: { str: '', dex: '', con: '', int: '', wis: '', cha: '' }, man: { str: '10', dex: '10', con: '10', int: '10', wis: '10', cha: '10' },
     skills: [], tools: null, langs: [], langCustom: '', eqo: {}, bgeqo: {}, eqCustom: '', cantrips: [], spells: [], cantripsCustom: '', spellsCustom: '', spellsDB: null };
 }
-function bRace() { return RULES && RULES.races.filter(function (r) { return r.n === BLD.race; })[0] || null; }
+function bRacesList() { return bIs2024() && rules24() ? rules24().species : (RULES ? RULES.races : []); }
+function bBgsList() { return bIs2024() && rules24() ? rules24().backgrounds : (RULES ? RULES.backgrounds : []); }
+function bRace() { return bRacesList().filter(function (r) { return r.n === BLD.race; })[0] || null; }
 function bSub() { var r = bRace(); return r && r.sub.filter(function (s) { return s.n === BLD.sub; })[0] || null; }
-function bCls() { return RULES && RULES.classes.filter(function (c) { return c.n === BLD.cls; })[0] || null; }
-function bBg() { return RULES && RULES.backgrounds.filter(function (b) { return b.n === BLD.bg; })[0] || null; }
+function bCls() {
+  var base = RULES && RULES.classes.filter(function (c) { return c.n === BLD.cls; })[0] || null;
+  return base && bIs2024() && rules24() ? rules24().class2024(base) : base;
+}
+function bBg() { return bBgsList().filter(function (b) { return b.n === BLD.bg; })[0] || null; }
+function bBgDefaults(b) {
+  if (!b || !b.ab || b.ab.length < 2) return;
+  if (b.ab.indexOf(BLD.bgAb2) < 0) BLD.bgAb2 = b.ab[0];
+  if (b.ab.indexOf(BLD.bgAb1) < 0 || BLD.bgAb1 === BLD.bgAb2) BLD.bgAb1 = b.ab.filter(function (k) { return k !== BLD.bgAb2; })[0] || b.ab[1];
+}
+function bOriginFeats() {
+  if (!bIs2024()) return [];
+  var out = [], b = bBg(), r = bRace();
+  if (b && typeof b.feat === 'string' && b.feat) out.push(b.feat);
+  if (r && r.versatile && BLD.humanFeat && out.indexOf(BLD.humanFeat) < 0) out.push(BLD.humanFeat);
+  return out;
+}
+function bHasFeat(name) { return bOriginFeats().indexOf(name) >= 0; }
+function bMasteryCount() { return bIs2024() && rules24() && BLD.cls ? (rules24().masteryCount[BLD.cls] || 0) : 0; }
+function bSwitchRuleset(mode) {
+  BLD.ruleset = mode === '2024' ? '2024' : '2014';
+  BLD.sub = ''; BLD.subCustom = ''; BLD.abo = []; BLD.abo2 = ''; BLD.humanFeat = (BLD.ruleset === '2024' && BLD.race === 'Human') ? 'Tough' : '';
+  BLD.subclass = ''; BLD.masteries = (BLD.ruleset === '2024' && rules24() && rules24().masteryDefaults[BLD.cls]) ? rules24().masteryDefaults[BLD.cls].slice() : [];
+  BLD.bg = ''; BLD.bgtools = []; BLD.bgeqo = {}; BLD.bgAbMode = '21'; BLD.bgAb2 = ''; BLD.bgAb1 = '';
+  BLD.skills = []; BLD.tools = null; BLD.langs = []; BLD.eqo = {}; BLD.cantrips = []; BLD.spells = [];
+}
 function raceBonus() {
-  var out = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, r = bRace(), s = bSub();
+  var out = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
+  if (bIs2024()) {
+    var b = bBg();
+    if (b && b.ab && b.ab.length >= 3) {
+      bBgDefaults(b);
+      if (BLD.bgAbMode === '111') { b.ab.forEach(function (k) { out[k] += 1; }); }
+      else { if (BLD.bgAb2) out[BLD.bgAb2] += 2; if (BLD.bgAb1 && BLD.bgAb1 !== BLD.bgAb2) out[BLD.bgAb1] += 1; }
+    } else if (BLD.bg === '__custom') {
+      if (BLD.cab2) out[BLD.cab2] += 2;
+      if (BLD.cab1 && BLD.cab1 !== BLD.cab2) out[BLD.cab1] += 1;
+    }
+    return out;
+  }
+  var r = bRace(), s = bSub();
   if (BLD.race === '__custom') { out[BLD.cab2] += 2; if (BLD.cab1) out[BLD.cab1] += 1; return out; }
   if (r) { Object.keys(r.ab).forEach(function (k) { out[k] += r.ab[k]; }); if (r.abo) BLD.abo.forEach(function (k) { out[k] += r.abo.b; }); if (r.abo2 && BLD.abo2 && BLD.abo.indexOf(BLD.abo2) < 0) out[BLD.abo2] += 1; }
   if (s) Object.keys(s.ab).forEach(function (k) { out[k] += s.ab[k]; });
@@ -2382,7 +2445,7 @@ function fixedSkills() {
   if (BLD.bg === '__custom') [BLD.bgsk1, BLD.bgsk2].forEach(function (k) { if (k) o[k] = 'background'; });
   return o;
 }
-function anySkillN() { var r = bRace(), n = 0; if (r) n = r.n === 'Half-Elf' ? 2 : (r.sko ? r.sko.n : (r.spo && r.spo.sk ? r.spo.n : 0)); return n + bgRaceOverlapN(); }
+function anySkillN() { var r = bRace(), n = 0; if (r) n = r.n === 'Half-Elf' ? 2 : (r.sko ? r.sko.n : (r.spo && r.spo.sk ? r.spo.n : 0)); return n + bgRaceOverlapN() + (bHasFeat('Skilled') ? 3 : 0); }
 function raceSkillFrom() { var r = bRace(); return r && r.sko && r.sko.sk ? r.sko.sk : null; }   // v56: Kenku picks from a short list
 function langNeeded() { var r = bRace(), s = bSub(), b = bBg(); return (r ? r.langn : 0) + (s ? s.langn : 0) + (b ? b.langn : (BLD.bg === '__custom' ? (+BLD.bgLangn || 0) : 0)) + bgExtraLang(); }
 function fixedLangs() { var r = bRace(); return r ? r.lang.slice() : (BLD.race === '__custom' ? ['Common'] : []); }
@@ -2430,9 +2493,10 @@ function buildData() {
   Object.keys(fx).concat(BLD.skills).forEach(function (k) { have[k] = true; });
   SKILLS.forEach(function (s) { var ab = s[2].toLowerCase(), p = !!have[s[0]]; if (p) d['skill_' + s[0] + '_p'] = true; d['skill_' + s[0] + '_v'] = sgn(mods[ab] + (p ? pb : 0)); });
   d.passive_perception = String(10 + mods.wis + (have.perception ? pb : 0));
-  d.initiative = sgn(mods.dex + (r0IsHarengon() ? pb : 0));
-  var r = bRace(); d.speed = (r ? r.spd : (parseInt(BLD.speed, 10) || 30)) + ' ft.';
-  var hp = Math.max(1, ci.hd + mods.con); for (var hl = 2; hl <= L; hl++) hp += Math.max(1, Math.floor(ci.hd / 2) + 1 + mods.con); hp += (BLD.hpPerLevel || 0) * L; d.hp_max = String(hp); d.hp_current = String(hp); d.hd_total = L + 'd' + ci.hd; d.hd_current = L + 'd' + ci.hd;
+  d.initiative = sgn(mods.dex + ((r0IsHarengon() || bHasFeat('Alert')) ? pb : 0));
+  var r = bRace(), subSp = bSub(); d.speed = ((subSp && subSp.spd) || (r ? r.spd : (parseInt(BLD.speed, 10) || 30))) + ' ft.';
+  var hpPerLv24 = bIs2024() ? ((bHasFeat('Tough') ? 2 : 0) + (r && r.hpPerLevel ? r.hpPerLevel : 0)) : 0;
+  var hp = Math.max(1, ci.hd + mods.con); for (var hl = 2; hl <= L; hl++) hp += Math.max(1, Math.floor(ci.hd / 2) + 1 + mods.con); hp += ((BLD.hpPerLevel || 0) + hpPerLv24) * L; d.hp_max = String(hp); d.hp_current = String(hp); d.hd_total = L + 'd' + ci.hd; d.hd_current = L + 'd' + ci.hd;
   var eq = chosenEquipment(), eqTxt = eq.join('\n');
   // armor class from equipment
   var ac = 10 + mods.dex, armorName = null;
@@ -2469,12 +2533,29 @@ function buildData() {
   if (s) s.tr.forEach(function (t) { feats.push(t.n + ' (' + s.n + '). ' + firstSentence(t.d)); });
   if (BLD.race === '__custom' && BLD.rtraits.trim()) feats.push(BLD.rtraits.trim());
   if (BLD.sub === '__custom' && BLD.subCustom.trim()) feats.push('(' + BLD.subCustom.trim() + ' traits: type them here)');
+  function getFeatDef(fi) { return (bIs2024() && rules24() && rules24().feature(fi)) || RULES.features[fi]; }
   if (ci.c) {
-    for (var fli = 0; fli < L; fli++) ci.c.lv[fli].f.forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + '. ' + firstSentence(f.d)); });
+    for (var fli = 0; fli < L; fli++) ci.c.lv[fli].f.forEach(function (fi) { var f = getFeatDef(fi); if (f) feats.push(f.n + '. ' + firstSentence(f.d)); });
     var sc = ci.c.sub.filter(function (x) { return x.n.toLowerCase() === BLD.subclass.trim().toLowerCase(); })[0];
-    if (sc) for (var sli = 1; sli <= L; sli++) (sc.lv[String(sli)] || []).forEach(function (fi) { var f = RULES.features[fi]; if (f) feats.push(f.n + ' (' + sc.n + '). ' + firstSentence(f.d)); });
+    if (sc) for (var sli = 1; sli <= L; sli++) (sc.lv[String(sli)] || []).forEach(function (fi) { var f = getFeatDef(fi); if (f) feats.push(f.n + ' (' + sc.n + '). ' + firstSentence(f.d)); });
   } else if (BLD.cfeat.trim()) feats.push(BLD.cfeat.trim());
-  if (b) feats.push(b.feat.n + ' (background). ' + firstSentence(b.feat.d));
+  if (bIs2024() && rules24()) {
+    var r24d = rules24();
+    if (b && typeof b.feat === 'string' && r24d.originFeats[b.feat]) {
+      var of1 = r24d.originFeats[b.feat];
+      feats.push('Origin Feat: ' + of1.n + '. ' + of1.d);
+    }
+    if (r && r.versatile && BLD.humanFeat && r24d.originFeats[BLD.humanFeat]) {
+      var of2 = r24d.originFeats[BLD.humanFeat];
+      feats.push('Versatile Origin Feat: ' + of2.n + '. ' + of2.d);
+    }
+    if (BLD.masteries && BLD.masteries.length) {
+      var mList = BLD.masteries.map(function (w) { var p = r24d.weaponMasteries[w]; return p ? w + ' (' + p + ')' : w; });
+      feats.push('Weapon Mastery: ' + mList.join(', ') + '.');
+    }
+  } else if (b) {
+    feats.push(b.feat.n + ' (background). ' + firstSentence(b.feat.d));
+  }
   var bsrc = bgRecordSource(); if (bsrc) d.bg_src = bsrc;
   if (BLD.bg === '__custom' && BLD.bgFeat.trim()) feats.push(BLD.bgFeat.trim());
   d.features = feats.join('\n');
@@ -2506,9 +2587,11 @@ function viewBuild() {
 }
 function renderBuild(body) {
   var i = BLD.step, kids = [];
+  kids.push(rulesetSwitchEl('b-rules', BLD.ruleset || '2014', function (m) { bSwitchRuleset(m); renderBuild(body); }));
   var shown = BSTEPS.map(function (t, j) { return j; }).filter(bStepOn);
   var pos = shown.indexOf(i);
-  kids.push(el('div', { class: 'bprog' }, [el('span', { id: 'b-step', text: 'Step ' + (pos + 1) + ' of ' + shown.length + ': ' + BSTEPS[i] }),
+  var stepName = (i === 1 && bIs2024()) ? 'Species' : BSTEPS[i];
+  kids.push(el('div', { class: 'bprog' }, [el('span', { id: 'b-step', text: 'Step ' + (pos + 1) + ' of ' + shown.length + ': ' + stepName }),
     el('div', { class: 'bbar' }, [el('i', { style: 'width:' + Math.round((pos + 1) / shown.length * 100) + '%' })])]));
   var card = el('div', { class: 'pcard bcard' });
   var err = el('p', { class: 'pnote', id: 'b-err', hidden: true });
@@ -2533,9 +2616,21 @@ function renderBuild(body) {
 }
 function bValidate(i) {
   if (i === 0 && !BLD.name.trim()) return 'Give your character a name.';
-  if (i === 1) { if (!BLD.race) return 'Pick a race, or Custom.'; if (BLD.race === '__custom' && !BLD.raceCustom.trim()) return 'Type your custom race.'; var r = bRace(); if (r && r.abo && BLD.abo.length !== r.abo.n) return 'Choose ' + r.abo.n + ' abilit' + (r.abo.n === 1 ? 'y' : 'ies') + ' for your +' + r.abo.b + ' bonus.'; if (r && r.abo2 && (!BLD.abo2 || BLD.abo.indexOf(BLD.abo2) >= 0)) return 'Choose a different ability for your +1 bonus.'; }
+  if (i === 1) {
+    if (!BLD.race) return bIs2024() ? 'Pick a species, or Custom.' : 'Pick a race, or Custom.';
+    if (BLD.race === '__custom' && !BLD.raceCustom.trim()) return bIs2024() ? 'Type your custom species.' : 'Type your custom race.';
+    var r = bRace();
+    if (!bIs2024()) {
+      if (r && r.abo && BLD.abo.length !== r.abo.n) return 'Choose ' + r.abo.n + ' abilit' + (r.abo.n === 1 ? 'y' : 'ies') + ' for your +' + r.abo.b + ' bonus.';
+      if (r && r.abo2 && (!BLD.abo2 || BLD.abo.indexOf(BLD.abo2) >= 0)) return 'Choose a different ability for your +1 bonus.';
+    }
+  }
   if (i === 2) { if (!BLD.cls) return 'Pick a class, or Custom.'; if (BLD.cls === '__custom' && !BLD.clsCustom.trim()) return 'Type your custom class.'; }
-  if (i === 3) { if (!BLD.bg) return 'Pick a background, or Custom.'; if (BLD.bg === '__custom' && !BLD.bgCustom.trim()) return 'Type your custom background.'; }
+  if (i === 3) {
+    if (!BLD.bg) return 'Pick a background, or Custom.';
+    if (BLD.bg === '__custom' && !BLD.bgCustom.trim()) return 'Type your custom background.';
+    if (bIs2024() && BLD.bg !== '__custom' && BLD.bgAbMode === '21' && (!BLD.bgAb2 || !BLD.bgAb1 || BLD.bgAb2 === BLD.bgAb1)) return 'Choose two different abilities for your +2 and +1 background bonuses.';
+  }
   if (i === 4) {
     var b = baseScores(); if (ABIL.some(function (a) { return !isFinite(b[a[0]]); })) return 'Every ability needs a score.';
     if (BLD.method === 'array') { var vals = ABIL.map(function (a) { return BLD.arr[a[0]]; }); if (vals.some(function (v, j) { return vals.indexOf(v) !== j; })) return 'Use each standard-array number once.'; }
@@ -2549,6 +2644,7 @@ function pbSpent() { return ABIL.reduce(function (t, a) { return t + PB_COST[BLD
 function bCreate() {
   var d = buildData();
   var s = createSheet('character'); if (!s) return;
+  if (bIs2024()) s.ruleset = '2024';
   s.data = cleanData(d); touch(s);
   BLD = null; toast('Character created'); go('#/sheet/' + s.id);
 }
@@ -2562,23 +2658,25 @@ var STEPR = [
     c.append(el('p', { class: 'phint' }, ['Prefer to fill everything in yourself? ', el('button', { class: 'linkish', id: 'b-blank', text: 'Start a blank sheet instead', onclick: function () { BLD = null; var s = createSheet('character'); if (s) go('#/sheet/' + s.id); } })]));
   },
   function (c, rer) {
-    c.append(el('h3', { text: 'Race' }), fl('Race', sel('b-race', [['', 'Choose\u2026']].concat(RULES.races.map(function (r) { return r.n; })).concat([['__custom', 'Custom race\u2026']]), BLD.race, function (v) { BLD.race = v; BLD.sub = ''; BLD.abo = []; BLD.abo2 = ''; BLD.skills = []; BLD.langs = []; rer(); }, 'Race')));
+    var r24 = bIs2024(), rLab = r24 ? 'Species' : 'Race';
+    c.append(el('h3', { text: rLab }), fl(rLab, sel('b-race', [['', 'Choose\u2026']].concat(bRacesList().map(function (r) { return r.n; })).concat([['__custom', r24 ? 'Custom species\u2026' : 'Custom race\u2026']]), BLD.race, function (v) { BLD.race = v; BLD.sub = ''; BLD.abo = []; BLD.abo2 = ''; BLD.humanFeat = (r24 && v === 'Human') ? 'Tough' : ''; BLD.skills = []; BLD.langs = []; rer(); }, rLab)));
     var r = bRace();
     if (BLD.race === '__custom') {
-      c.append(fl('Race name', tin('b-race-custom', BLD.raceCustom, function (v) { BLD.raceCustom = v; }, 'Custom race name', 'e.g. Aasimar')),
+      c.append(fl(rLab + ' name', tin('b-race-custom', BLD.raceCustom, function (v) { BLD.raceCustom = v; }, 'Custom ' + rLab.toLowerCase() + ' name', 'e.g. Aasimar')),
         fl('Speed (ft.)', tin('b-speed', BLD.speed, function (v) { BLD.speed = v; }, 'Speed')),
-        el('div', { class: 'r2' }, [fl('+2 to', sel('b-cab2', ABIL.map(function (a) { return [a[0], a[2]]; }), BLD.cab2, function (v) { BLD.cab2 = v; }, '+2 ability')),
-          fl('+1 to', sel('b-cab1', [['', 'None']].concat(ABIL.map(function (a) { return [a[0], a[2]]; })), BLD.cab1, function (v) { BLD.cab1 = v; }, '+1 ability'))]),
-        fl('Racial traits', tin('b-rtraits', BLD.rtraits, function (v) { BLD.rtraits = v; }, 'Racial traits', 'Darkvision, resistances\u2026', 'textarea')));
+        !r24 ? el('div', { class: 'r2' }, [fl('+2 to', sel('b-cab2', ABIL.map(function (a) { return [a[0], a[2]]; }), BLD.cab2, function (v) { BLD.cab2 = v; }, '+2 ability')),
+          fl('+1 to', sel('b-cab1', [['', 'None']].concat(ABIL.map(function (a) { return [a[0], a[2]]; })), BLD.cab1, function (v) { BLD.cab1 = v; }, '+1 ability'))]) : null,
+        fl(r24 ? 'Species traits' : 'Racial traits', tin('b-rtraits', BLD.rtraits, function (v) { BLD.rtraits = v; }, r24 ? 'Species traits' : 'Racial traits', 'Darkvision, resistances\u2026', 'textarea')));
     } else if (r) {
+      var subLab = r24 ? 'Lineage / ancestry' : 'Subrace';
       if (r.sub.length) {
-        c.append(fl('Subrace', sel('b-subrace', [['', 'None']].concat(r.sub.map(function (s) { return s.n; })).concat([['__custom', 'Custom subrace\u2026']]), BLD.sub, function (v) { BLD.sub = v; rer(); }, 'Subrace')));
-        if (BLD.sub === '__custom') c.append(fl('Subrace name', tin('b-sub-custom', BLD.subCustom, function (v) { BLD.subCustom = v; }, 'Custom subrace', 'e.g. Wood')));
+        c.append(fl(subLab, sel('b-subrace', [['', 'None']].concat(r.sub.map(function (s) { return s.n; })).concat([['__custom', 'Custom\u2026']]), BLD.sub, function (v) { BLD.sub = v; rer(); }, subLab)));
+        if (BLD.sub === '__custom') c.append(fl(subLab + ' name', tin('b-sub-custom', BLD.subCustom, function (v) { BLD.subCustom = v; }, 'Custom ' + subLab.toLowerCase(), 'e.g. Wood')));
       } else {
-        c.append(fl('Subrace / variant (optional)', sel('b-subrace', [['', 'None'], ['__custom', 'Custom\u2026']], BLD.sub, function (v) { BLD.sub = v; rer(); }, 'Subrace')));
-        if (BLD.sub === '__custom') c.append(fl('Subrace name', tin('b-sub-custom', BLD.subCustom, function (v) { BLD.subCustom = v; }, 'Custom subrace')));
+        c.append(fl(subLab + ' (optional)', sel('b-subrace', [['', 'None'], ['__custom', 'Custom\u2026']], BLD.sub, function (v) { BLD.sub = v; rer(); }, subLab)));
+        if (BLD.sub === '__custom') c.append(fl(subLab + ' name', tin('b-sub-custom', BLD.subCustom, function (v) { BLD.subCustom = v; }, 'Custom ' + subLab.toLowerCase())));
       }
-      if (r.abo) {
+      if (!r24 && r.abo) {
         var box = el('div', { class: 'chips', id: 'b-abo' });
         r.abo.from.forEach(function (k) {
           var on = BLD.abo.indexOf(k) >= 0;
@@ -2595,16 +2693,24 @@ var STEPR = [
           c.append(el('div', { class: 'lbl', text: 'Choose a different ability for +1' }), box2);
         }
       }
-      var rb = raceBonus(), bon = ABIL.filter(function (a) { return rb[a[0]]; }).map(function (a) { return a[1] + ' +' + rb[a[0]]; }).join(', ');
-      var s = bSub();
-      c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Abilities' }), el('dd', { text: bon || '\u2014' }), el('dt', { text: 'Speed' }), el('dd', { text: r.spd + ' ft.' }), el('dt', { text: 'Size' }), el('dd', { text: r.size }),
+      if (r24 && r.versatile && rules24()) {
+        if (!BLD.humanFeat) BLD.humanFeat = 'Tough';
+        var hfList = rules24().originFeatList;
+        c.append(fl('Versatile \u2014 bonus Origin Feat', sel('b-human-feat', hfList, BLD.humanFeat, function (v) { BLD.humanFeat = v; BLD.skills = []; rer(); }, 'Versatile Origin Feat')));
+        var hfd = rules24().originFeats[BLD.humanFeat];
+        if (hfd) c.append(el('p', { class: 'phint', id: 'b-human-feat-desc', text: hfd.n + ': ' + hfd.d }));
+      }
+      var rb = raceBonus(), bon = r24 ? 'Chosen in Background (2024 rules)' : (ABIL.filter(function (a) { return rb[a[0]]; }).map(function (a) { return a[1] + ' +' + rb[a[0]]; }).join(', ') || '\u2014');
+      var s = bSub(), spd = (s && s.spd) || r.spd;
+      c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Abilities' }), el('dd', { text: bon }), el('dt', { text: 'Speed' }), el('dd', { text: spd + ' ft.' }), el('dt', { text: 'Size' }), el('dd', { text: r.size }),
         el('dt', { text: 'Languages' }), el('dd', { text: r.lang.join(', ') + (langNeeded() ? ' + ' + langNeeded() + ' of your choice' : '') })]));
       var tr = r.tr.concat(s ? s.tr : []);
       if (tr.length) c.append(el('div', { class: 'lbl', text: 'Traits' }), el('div', {}, tr.map(function (t) { return el('details', { class: 'chelp' }, [el('summary', { text: t.n }), el('p', { text: t.d })]); })));
     }
   },
   function (c, rer) {
-    c.append(el('h3', { text: 'Class (level 1)' }), fl('Class', sel('b-class', [['', 'Choose\u2026']].concat(RULES.classes.map(function (x) { return x.n; })).concat([['__custom', 'Custom class\u2026']]), BLD.cls, function (v) { BLD.cls = v; BLD.skills = []; BLD.eqo = {}; BLD.cantrips = []; BLD.spells = []; BLD.tools = null; rer(); }, 'Class')));
+    var r24 = bIs2024();
+    c.append(el('h3', { text: 'Class (level 1)' }), fl('Class', sel('b-class', [['', 'Choose\u2026']].concat(RULES.classes.map(function (x) { return x.n; })).concat([['__custom', 'Custom class\u2026']]), BLD.cls, function (v) { BLD.cls = v; BLD.subclass = ''; BLD.masteries = (r24 && rules24() && rules24().masteryDefaults[v]) ? rules24().masteryDefaults[v].slice() : []; BLD.skills = []; BLD.eqo = {}; BLD.cantrips = []; BLD.spells = []; BLD.tools = null; rer(); }, 'Class')));
     var cl = bCls();
     if (BLD.cls === '__custom') {
       var abo = ABIL.map(function (a) { return [a[0], a[2]]; });
@@ -2614,36 +2720,92 @@ var STEPR = [
         fl('Spellcasting ability', sel('b-cast', [['', 'Not a spellcaster']].concat(abo), BLD.cast, function (v) { BLD.cast = v; }, 'Spellcasting ability')),
         fl('Level 1 features', tin('b-cfeat', BLD.cfeat, function (v) { BLD.cfeat = v; }, 'Class features', 'Type your level 1 features', 'textarea')));
     } else if (cl) {
-      var dl = el('datalist', { id: 'b-sub-list' }, cl.sub.map(function (s) { return el('option', { value: s.n }); }));
-      var si = tin('b-subclass', BLD.subclass, function (v) { BLD.subclass = v; }, 'Subclass', cl.subl[0] === 1 ? 'Chosen at level 1, e.g. ' + cl.sub[0].n : 'Optional now (chosen at level ' + cl.subl[0] + ')');
-      si.setAttribute('list', 'b-sub-list');
-      c.append(fl('Subclass (SRD or type your own)', si), dl);
+      if (r24) {
+        BLD.subclass = '';
+        c.append(el('p', { class: 'phint', id: 'b-sub-lvl3-note', text: 'Subclass unlocks at Level 3 in 2024 rules (prompted automatically when you level up to 3).' }));
+      } else {
+        var dl = el('datalist', { id: 'b-sub-list' }, cl.sub.map(function (s) { return el('option', { value: s.n }); }));
+        var si = tin('b-subclass', BLD.subclass, function (v) { BLD.subclass = v; }, 'Subclass', cl.subl[0] === 1 ? 'Chosen at level 1, e.g. ' + cl.sub[0].n : 'Optional now (chosen at level ' + cl.subl[0] + ')');
+        si.setAttribute('list', 'b-sub-list');
+        c.append(fl('Subclass (SRD or type your own)', si), dl);
+      }
       var l1 = cl.lv[0];
       c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Hit die' }), el('dd', { text: 'd' + cl.hd }), el('dt', { text: 'Saves' }), el('dd', { text: cl.saves.map(function (k) { return ABN[k]; }).join(', ') }),
         el('dt', { text: 'Proficiencies' }), el('dd', { text: cl.prof.join(', ') || '\u2014' }), el('dt', { text: 'Spellcasting' }), el('dd', { text: cl.cast ? ABN[cl.cast] : 'None' })]));
-      if (l1.f.length) c.append(el('div', { class: 'lbl', text: 'Level 1 features' }), el('div', {}, l1.f.map(function (fi) { var f = RULES.features[fi]; return el('details', { class: 'chelp' }, [el('summary', { text: f.n }), el('p', { class: 'sptext', text: f.d })]); })));
+      var wmMax = bMasteryCount();
+      if (r24 && wmMax && rules24()) {
+        var wm = rules24().weaponMasteries, wmProps = rules24().masteryProps;
+        var wmBox = el('div', { class: 'wm-grid', id: 'b-masteries' });
+        Object.keys(wm).forEach(function (wName) {
+          var prop = wm[wName], on = BLD.masteries.indexOf(wName) >= 0;
+          wmBox.append(el('button', { type: 'button', class: 'wm-chip' + (on ? ' on' : ''), id: 'wm-' + slug(wName), disabled: !on && BLD.masteries.length >= wmMax, text: wName + ' (' + prop + ')', onclick: function () {
+            if (on) BLD.masteries = BLD.masteries.filter(function (x) { return x !== wName; });
+            else if (BLD.masteries.length < wmMax) BLD.masteries.push(wName);
+            rer();
+          } }));
+        });
+        c.append(el('div', { class: 'lbl', text: 'Weapon Mastery \u2014 choose up to ' + wmMax + ' (' + BLD.masteries.length + '/' + wmMax + ')' }), wmBox);
+        if (BLD.masteries.length) {
+          var usedP = [];
+          BLD.masteries.forEach(function (w) { var p = wm[w]; if (p && usedP.indexOf(p) < 0) usedP.push(p); });
+          c.append(el('p', { class: 'phint', text: usedP.map(function (p) { return p + ': ' + wmProps[p]; }).join(' ') }));
+        }
+      }
+      if (l1.f.length) c.append(el('div', { class: 'lbl', text: 'Level 1 features' }), el('div', {}, l1.f.map(function (fi) { var f = (r24 && rules24() && rules24().feature(fi)) || RULES.features[fi]; return f ? el('details', { class: 'chelp' }, [el('summary', { text: f.n }), el('p', { class: 'sptext', text: f.d })]) : null; })));
     }
   },
   function (c, rer) {
-    c.append(el('h3', { text: 'Background' }), fl('Background', sel('b-bg', [['', 'Choose\u2026']].concat(RULES.backgrounds.map(function (x) { return x.n; })).concat([['__custom', 'Custom background\u2026']]), BLD.bg, function (v) { BLD.bg = v; BLD.skills = []; BLD.langs = []; BLD.tools = null; BLD.bgtools = []; BLD.bgeqo = {}; rer(); }, 'Background')));
-    c.append(el('p', { class: 'phint', text: 'All 13 backgrounds from the 2014 rulebook, plus their variants. Pick Custom to make your own.' }));
+    var r24 = bIs2024();
+    c.append(el('h3', { text: 'Background' }), fl('Background', sel('b-bg', [['', 'Choose\u2026']].concat(bBgsList().map(function (x) { return x.n; })).concat([['__custom', 'Custom background\u2026']]), BLD.bg, function (v) { BLD.bg = v; BLD.bgAbMode = '21'; BLD.bgAb2 = ''; BLD.bgAb1 = ''; BLD.skills = []; BLD.langs = []; BLD.tools = null; BLD.bgtools = []; BLD.bgeqo = {}; rer(); }, 'Background')));
+    c.append(el('p', { class: 'phint', text: r24 ? 'All 16 core 2024 backgrounds \u2014 each grants ability boosts (+2/+1 or +1/+1/+1) and an Origin Feat.' : 'All 13 backgrounds from the 2014 rulebook, plus their variants. Pick Custom to make your own.' }));
     var b = bBg(), sk = SKILLS.map(function (s) { return [s[0], s[1]]; });
     if (BLD.bg === '__custom') {
       c.append(fl('Background name', tin('b-bg-custom', BLD.bgCustom, function (v) { BLD.bgCustom = v; }, 'Custom background', 'e.g. Sage')),
+        r24 ? el('div', { class: 'r2' }, [fl('+2 to', sel('b-cab2', ABIL.map(function (a) { return [a[0], a[2]]; }), BLD.cab2, function (v) { BLD.cab2 = v; }, '+2 ability')),
+          fl('+1 to', sel('b-cab1', [['', 'None']].concat(ABIL.map(function (a) { return [a[0], a[2]]; })), BLD.cab1, function (v) { BLD.cab1 = v; }, '+1 ability'))]) : null,
         el('div', { class: 'r2' }, [fl('Skill 1', sel('b-bgsk1', sk, BLD.bgsk1, function (v) { BLD.bgsk1 = v; BLD.skills = []; }, 'Background skill 1')), fl('Skill 2', sel('b-bgsk2', sk, BLD.bgsk2, function (v) { BLD.bgsk2 = v; BLD.skills = []; }, 'Background skill 2'))]),
         el('div', { class: 'r2' }, [fl('Extra languages', sel('b-bg-langn', ['0', '1', '2'], BLD.bgLangn, function (v) { BLD.bgLangn = v; }, 'Extra languages')), fl('Starting gold', tin('b-bg-gold', BLD.bgGold, function (v) { BLD.bgGold = v; }, 'Starting gold'))]),
-        fl('Feature', tin('b-bg-feat', BLD.bgFeat, function (v) { BLD.bgFeat = v; }, 'Background feature', 'e.g. Researcher. When you attempt to learn\u2026', 'textarea')),
+        fl(r24 ? 'Origin Feat / Feature' : 'Feature', tin('b-bg-feat', BLD.bgFeat, function (v) { BLD.bgFeat = v; }, 'Background feature', 'e.g. Researcher. When you attempt to learn\u2026', 'textarea')),
         fl('Equipment', tin('b-bg-eq', BLD.bgEq, function (v) { BLD.bgEq = v; }, 'Background equipment', 'One item per line', 'textarea')));
     } else if (b) {
-      c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Skills' }), el('dd', { text: b.sk.map(function (k) { return SKILLS.filter(function (s) { return s[0] === k; })[0][1]; }).join(', ') }),
-        el('dt', { text: 'Tools' }), el('dd', { text: (b.tools || []).map(function (t) { return typeof t === 'string' ? t : t.d; }).join(', ') || (b.op || []).join(', ') || 'None' }),
-        el('dt', { text: 'Languages' }), el('dd', { text: b.langn ? b.langn + ' of your choice' : 'None' }), el('dt', { text: 'Equipment' }), el('dd', { text: b.eq.concat(b.eqo.map(function (o) { return o.o.length > 6 ? 'your choice of ' + o.d.toLowerCase() : o.o.join(' or '); })).join(', ') + ', ' + b.gold + ' gp' })]),
-        el('details', { class: 'chelp' }, [el('summary', { text: 'Feature: ' + b.feat.n }), el('p', { class: 'sptext', text: b.feat.d })]));
-      bgToolChoices().forEach(function (i) {
-        var t = b.tools[i];
-        c.append(fl(t.d, sel('b-bgtool-' + i, t.o, bgToolPick(i), function (v) { BLD.bgtools[i] = v; BLD.tools = null; BLD.langs = []; rer(); }, t.d)));
-      });
-      if (bgRaceOverlapN()) c.append(el('p', { class: 'phint', id: 'bg-overlap', text: 'One of these background skills is already granted by your race, so you may pick a replacement skill of your choice on the Skills step.' }));
+      if (r24 && b.ab && rules24()) {
+        bBgDefaults(b);
+        var abOpts = b.ab.map(function (k) { return [k, ABN[k]]; });
+        var asiBox = el('div', { class: 'bg-asi-box', id: 'b-bg-asi' }, [
+          el('div', { class: 'lbl', text: 'Ability score boosts (' + b.ab.map(function (k) { return ABN[k]; }).join(', ') + ')' }),
+          el('div', { class: 'chips' }, [
+            el('button', { type: 'button', class: 'chip' + (BLD.bgAbMode !== '111' ? ' on' : ''), id: 'b-bg-mode-21', text: '+2 / +1', onclick: function () { BLD.bgAbMode = '21'; bBgDefaults(b); rer(); } }),
+            el('button', { type: 'button', class: 'chip' + (BLD.bgAbMode === '111' ? ' on' : ''), id: 'b-bg-mode-111', text: '+1 / +1 / +1', onclick: function () { BLD.bgAbMode = '111'; rer(); } })
+          ])
+        ]);
+        if (BLD.bgAbMode === '111') {
+          asiBox.append(el('p', { class: 'cnote', id: 'b-bg-111-txt', text: '+1 to ' + b.ab.map(function (k) { return ABN[k]; }).join(', ') + '.' }));
+        } else {
+          asiBox.append(el('div', { class: 'r2' }, [
+            fl('+2 ability', sel('b-bg-ab2', abOpts, BLD.bgAb2, function (v) { BLD.bgAb2 = v; if (BLD.bgAb1 === v) BLD.bgAb1 = b.ab.filter(function (k) { return k !== v; })[0]; rer(); }, '+2 ability')),
+            fl('+1 ability', sel('b-bg-ab1', abOpts.filter(function (o) { return o[0] !== BLD.bgAb2; }), BLD.bgAb1, function (v) { BLD.bgAb1 = v; rer(); }, '+1 ability'))
+          ]));
+        }
+        c.append(asiBox);
+        var ofObj = rules24().originFeats[b.feat];
+        c.append(el('dl', { class: 'spdl' }, [
+          el('dt', { text: 'Origin Feat' }), el('dd', { id: 'b-bg-feat-name', text: b.feat }),
+          el('dt', { text: 'Skills' }), el('dd', { text: b.sk.map(function (k) { return SKILLS.filter(function (s) { return s[0] === k; })[0][1]; }).join(', ') }),
+          el('dt', { text: 'Tool' }), el('dd', { text: (b.tools || []).join(', ') || 'None' }),
+          el('dt', { text: 'Equipment' }), el('dd', { text: b.eq.join(', ') + ', ' + b.gold + ' gp' })
+        ]));
+        if (ofObj) c.append(el('details', { class: 'chelp', open: true }, [el('summary', { text: 'Origin Feat: ' + ofObj.n }), el('p', { class: 'sptext', text: ofObj.d })]));
+      } else {
+        c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Skills' }), el('dd', { text: b.sk.map(function (k) { return SKILLS.filter(function (s) { return s[0] === k; })[0][1]; }).join(', ') }),
+          el('dt', { text: 'Tools' }), el('dd', { text: (b.tools || []).map(function (t) { return typeof t === 'string' ? t : t.d; }).join(', ') || (b.op || []).join(', ') || 'None' }),
+          el('dt', { text: 'Languages' }), el('dd', { text: b.langn ? b.langn + ' of your choice' : 'None' }), el('dt', { text: 'Equipment' }), el('dd', { text: b.eq.concat(b.eqo.map(function (o) { return o.o.length > 6 ? 'your choice of ' + o.d.toLowerCase() : o.o.join(' or '); })).join(', ') + ', ' + b.gold + ' gp' })]),
+          el('details', { class: 'chelp' }, [el('summary', { text: 'Feature: ' + b.feat.n }), el('p', { class: 'sptext', text: b.feat.d })]));
+        bgToolChoices().forEach(function (i) {
+          var t = b.tools[i];
+          c.append(fl(t.d, sel('b-bgtool-' + i, t.o, bgToolPick(i), function (v) { BLD.bgtools[i] = v; BLD.tools = null; BLD.langs = []; rer(); }, t.d)));
+        });
+      }
+      if (bgRaceOverlapN()) c.append(el('p', { class: 'phint', id: 'bg-overlap', text: 'One of these background skills is already granted by your ' + (r24 ? 'species' : 'race') + ', so you may pick a replacement skill of your choice on the Skills step.' }));
     }
   },
   function (c, rer) {
@@ -2655,7 +2817,7 @@ var STEPR = [
     c.append(ms);
     var rb = raceBonus(), fs = finalScores(), pick = BLD.method === 'array' || BLD.method === 'roll', grid = el('div', { class: 'abtbl' + (pick ? ' absep' : '') });
     var hd = pick ? el('div', { class: 'abrow abhead' }) : grid;
-    hd.append(el('b', { text: 'Ability' }), el('b', { text: 'Base' }), el('b', { text: 'Race' }), el('b', { text: 'Score' }));
+    hd.append(el('b', { text: 'Ability' }), el('b', { text: 'Base' }), el('b', { text: bIs2024() ? 'Background' : 'Race' }), el('b', { text: 'Score' }));
     if (pick) grid.append(hd);
     var arr = [15, 14, 13, 12, 10, 8];
     ABIL.forEach(function (a) {
@@ -2799,7 +2961,11 @@ function luStart(sheet, R, allSpells) {
   if (parts.length > 1) { openModal('Level up', [el('p', { class: 'mmsg', id: 'lu-multi', text: 'The level-up helper handles one class at a time. Multiclass characters (' + d.class_level + ') aren\u2019t supported yet \u2014 please update the sheet by hand.' }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal })]); return; }
   var p = parts[0], from = p.level, to = from + 1;
   if (from >= 20) { openModal('Level up', [el('p', { class: 'mmsg', text: 'Already level 20.' }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal })]); return; }
-  var cls = R.classes.filter(function (c) { return c.n.toLowerCase() === p.name.toLowerCase().split(' ').pop() || p.name.toLowerCase().indexOf(c.n.toLowerCase()) >= 0; })[0] || null;
+  var r24 = is2024Sheet(sheet) && !!rules24();
+  var baseCls = R.classes.filter(function (c) { return c.n.toLowerCase() === p.name.toLowerCase().split(' ').pop() || p.name.toLowerCase().indexOf(c.n.toLowerCase()) >= 0; })[0] || null;
+  var cls = baseCls && r24 ? rules24().class2024(baseCls) : baseCls;
+  function luFeat(fi) { return (r24 && rules24().feature(fi)) || R.features[fi]; }
+  var hpBonus24 = r24 ? ((sheetHasTough(d) ? 2 : 0) + (sheetIsDwarf(d) ? 1 : 0)) : 0;
   var subM = /\(([^)]+)\)/.exec(d.class_level || ''), subName = subM ? subM[1].trim() : '';
   var srdSub = cls && subName ? cls.sub.filter(function (s) { return s.n.toLowerCase() === subName.toLowerCase() || subName.toLowerCase().indexOf(s.n.toLowerCase()) >= 0; })[0] : null;
   var hdm = /d(\d+)/i.exec(d.hd_total || ''), hd = cls ? cls.hd : (hdm ? +hdm[1] : 8);
@@ -2820,7 +2986,7 @@ function luStart(sheet, R, allSpells) {
     k.push(el('h3', { text: 'Hit points' }), el('div', { class: 'r2' }, [
       el('button', { class: 'btn' + (L.hpMode === 'avg' ? '' : ' alt'), id: 'lu-hp-avg', text: 'Average: ' + avg, onclick: function () { L.hpMode = 'avg'; render(); } }),
       el('button', { class: 'btn' + (L.hpMode === 'roll' ? '' : ' alt'), id: 'lu-hp-roll', text: L.roll ? 'Rolled ' + L.roll + ' (reroll)' : 'Roll d' + hd, onclick: function () { L.roll = rnd(hd); rollFx(0); addRoll('Level ' + to + ' HP', 'd' + hd + '[' + L.roll + ']', L.roll); L.hpMode = 'roll'; render(); } })]),
-      el('p', { class: 'cnote', id: 'lu-hp', text: '+' + hpGain() + ' HP (' + (L.hpMode === 'roll' && L.roll ? L.roll : avg) + ' ' + sgn(conM) + ' CON, minimum 1)' }));
+      el('p', { class: 'cnote', id: 'lu-hp', text: '+' + hpGain() + ' HP (' + (L.hpMode === 'roll' && L.roll ? L.roll : avg) + ' ' + sgn(conM) + ' CON' + (r24 && sheetHasTough(d) ? ' +2 Tough' : '') + (r24 && sheetIsDwarf(d) ? ' +1 Dwarven Toughness' : '') + ', minimum 1)' }));
     k.push(el('p', { class: 'cnote', text: 'Proficiency bonus: ' + sgn(pbOld) + (pbNew !== pbOld ? ' \u2192 ' + sgn(pbNew) : ' (no change)') }));
     if (newLv && newLv.sc) {
       var sl = []; for (var i = 1; i <= 9; i++) if (newLv.sc[i + 1]) sl.push('L' + i + ': ' + newLv.sc[i + 1]);
@@ -2828,10 +2994,10 @@ function luStart(sheet, R, allSpells) {
     }
     // features
     var fl2 = [];
-    if (cls) newLv.f.forEach(function (fi) { var f = R.features[fi]; if (f) fl2.push({ n: f.n, d: f.d }); });
+    if (cls) newLv.f.forEach(function (fi) { var f = luFeat(fi); if (f) fl2.push({ n: f.n, d: f.d }); });
     var needSub = cls && cls.subl[0] === to && !subName;
     if (cls && cls.subl.indexOf(to) >= 0) {
-      if (srdSub && srdSub.lv[String(to)]) srdSub.lv[String(to)].forEach(function (fi) { var f = R.features[fi]; if (f) fl2.push({ n: f.n + ' (' + srdSub.n + ')', d: f.d }); });
+      if (srdSub && srdSub.lv[String(to)]) srdSub.lv[String(to)].forEach(function (fi) { var f = luFeat(fi); if (f) fl2.push({ n: f.n + ' (' + srdSub.n + ')', d: f.d }); });
       else if (subName && !srdSub) k.push(el('p', { class: 'pnote', id: 'lu-subnote', text: 'Your ' + subName + ' subclass gains a feature at level ' + to + '. It isn\u2019t in the SRD, so type it into Features & traits after applying.' }));
     }
     if (needSub) {
@@ -2870,7 +3036,7 @@ function luStart(sheet, R, allSpells) {
     openModal('Level up to ' + to, k);
     modalEl.classList.add('tall');
   }
-  function hpGain() { var base = L.hpMode === 'roll' && L.roll ? L.roll : Math.floor(hd / 2) + 1; return Math.max(1, base + conM); }
+  function hpGain() { var base = L.hpMode === 'roll' && L.roll ? L.roll : Math.floor(hd / 2) + 1; return Math.max(1, base + conM) + hpBonus24; }
   function changes() {
     var ch = {}, n = function (v) { var x = parseInt(String(v == null ? '' : v).replace(/^\+/, ''), 10); return isFinite(x) ? x : null; };
     function set(key, val) { val = val == null ? '' : String(val); if (String(d[key] == null ? '' : d[key]) !== val) ch[key] = val; }
@@ -2902,16 +3068,17 @@ function luStart(sheet, R, allSpells) {
       var bump = function (key, delta) { if (!delta) return; var v = n(ch[key] != null ? ch[key] : d[key]); if (v != null) set(key, sgn(v + delta)); };
       ABIL.forEach(function (a) { bump('save_' + a[0] + '_v', (d['save_' + a[0] + '_p'] ? pbD : 0) + (modDelta[a[0]] || 0)); });
       SKILLS.forEach(function (s) { bump('skill_' + s[0] + '_v', (d['skill_' + s[0] + '_p'] ? pbD : 0) + (modDelta[s[2].toLowerCase()] || 0)); });
-      if (modDelta.dex) bump('initiative', modDelta.dex);
+      var initDelta = (modDelta.dex || 0) + (r24 && pbD && (sheetHasAlert(d) || sheetIsHarengon(d)) ? pbD : 0);
+      if (initDelta) bump('initiative', initDelta);
       var pp = n(d.passive_perception), ppd = (d.skill_perception_p ? pbD : 0) + (modDelta.wis || 0); if (pp != null && ppd) set('passive_perception', pp + ppd);
       var ca = cls && cls.cast ? cls.cast : castAbility(d), cd = pbD + (ca ? (modDelta[ca] || 0) : 0);
       if (cd) { var dc = n(d.spell_dc); if (dc != null) set('spell_dc', dc + cd); bump('spell_attack', cd); }
     }
     if (newLv && newLv.sc) for (var i = 1; i <= 9; i++) { var t = newLv.sc[i + 1]; if (t || d['slots_' + i + '_total']) set('slots_' + i + '_total', t ? t : d['slots_' + i + '_total']); }
     var add = [];
-    if (cls) newLv.f.forEach(function (fi) { var f = R.features[fi]; if (f) add.push(f.n + ' (' + cls.n + ' ' + to + '). ' + firstSentence(f.d)); });
+    if (cls) newLv.f.forEach(function (fi) { var f = luFeat(fi); if (f) add.push(f.n + ' (' + cls.n + ' ' + to + '). ' + firstSentence(f.d)); });
     var sub2 = srdSub || (L.subclass && cls ? cls.sub.filter(function (s) { return s.n.toLowerCase() === L.subclass.trim().toLowerCase(); })[0] : null);
-    if (cls && sub2 && sub2.lv[String(to)]) sub2.lv[String(to)].forEach(function (fi) { var f = R.features[fi]; if (f) add.push(f.n + ' (' + sub2.n + ' ' + to + '). ' + firstSentence(f.d)); });
+    if (cls && sub2 && sub2.lv[String(to)]) sub2.lv[String(to)].forEach(function (fi) { var f = luFeat(fi); if (f) add.push(f.n + ' (' + sub2.n + ' ' + to + '). ' + firstSentence(f.d)); });
     if (asi && L.asiMode === 'feat' && L.featTxt.trim()) add.push('Feat (level ' + to + '): ' + L.featTxt.trim());
     if (add.length) set('features', (String(d.features || '').replace(/\s+$/, '') + (d.features ? '\n' : '') + add.join('\n')));
     if (L.cantrips.length) { var cr = String(d.cantrips || '').split('\n').filter(function (s) { return s.trim(); }); set('cantrips', cr.concat(L.cantrips).slice(0, SPELL_MAX[0]).join('\n')); }
@@ -2969,7 +3136,7 @@ function b64u(bytes) { var s = '', i; for (i = 0; i < bytes.length; i += 0x8000)
 function unb64u(str) { var s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); var b = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; }
 function packShare(sheet) {
   var d = {}; Object.keys(sheet.data).forEach(function (k) { if (k !== 'portrait' && k !== 'notes_json' && k !== NOTES_KEY && k !== 'automath_last') d[k] = sheet.data[k]; });
-  var json = JSON.stringify({ v: 1, t: sheet.type, d: d });
+  var payload = { v: 1, t: sheet.type, d: d }; if (sheet.ruleset === '2024') payload.r = '2024'; var json = JSON.stringify(payload);
   var bytes = new TextEncoder().encode(json);
   if (!window.CompressionStream) return Promise.resolve('j' + b64u(bytes));
   return new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer().then(function (ab) { return 'z' + b64u(new Uint8Array(ab)); });
@@ -3007,9 +3174,10 @@ function shareFile(sheet) {
   var nm = (sheetName(cur).replace(/[^A-Za-z0-9 _-]+/g, '').trim().replace(/\s+/g, '-') || 'character') + '.json';
   shareOrDownload(JSON.stringify(payload), nm, sheetName(cur), 'Shared');
 }
-function addSharedCopy(type, data) {
+function addSharedCopy(type, data, ruleset) {
   var names = loadAll().map(function (s) { return (s.data.name || '').trim(); });
   var s = createSheet(type); if (!s) return null;
+  if (ruleset === '2024') s.ruleset = '2024';
   s.data = cleanData(data);
   if (s.data.name && names.indexOf(s.data.name.trim()) >= 0) s.data.name = s.data.name.trim() + ' (shared copy)';
   touch(s); return s;
@@ -3020,7 +3188,7 @@ function importShared(p) {
     var nm = (o.d.name || '').trim() || 'Unnamed ' + TYPES[o.t].label.toLowerCase();
     openModal('Add shared ' + TYPES[o.t].label.toLowerCase() + '?', [
       el('p', { class: 'mmsg', id: 'share-import-msg', text: nm + (o.d.class_level ? ' \u2014 ' + o.d.class_level : '') + '. This adds a new copy to this device; nothing already here is changed. (Portraits and notes don\u2019t travel by QR.)' }),
-      el('button', { class: 'btn', id: 'share-import-ok', text: 'Add to my sheets', onclick: function () { var s = addSharedCopy(o.t, o.d); closeModal(); if (s) { history.replaceState(null, '', '#/sheet/' + s.id); toast('Added'); route(); } } }),
+      el('button', { class: 'btn', id: 'share-import-ok', text: 'Add to my sheets', onclick: function () { var s = addSharedCopy(o.t, o.d, o.r); closeModal(); if (s) { history.replaceState(null, '', '#/sheet/' + s.id); toast('Added'); route(); } } }),
       el('button', { class: 'btn alt', id: 'share-import-cancel', text: 'Cancel', onclick: function () { closeModal(); history.replaceState(null, '', '#/'); route(); } })]);
   }).catch(function () { history.replaceState(null, '', '#/'); toast('That share link is damaged or incomplete.', 4000); route(); });
 }
@@ -3557,7 +3725,7 @@ function lockBanner() {
    Builds a level 1-20 single-class character by filling the same builder state (BLD) and calling buildData(),
    so it stores exactly the keys a hand-built character uses.
    ===================================================================== */
-var QC_LAST = { level: 1, race: '', cls: '', scores: 'mix' };
+var QC_LAST = { level: 1, race: '', cls: '', scores: 'mix', ruleset: '2014' };
 var QC_RACES = ['Dragonborn', 'Dwarf', 'Elf', 'Gnome', 'Half-Elf', 'Half-Orc', 'Halfling', 'Human', 'Tiefling', 'Aasimar', 'Firbolg', 'Genasi', 'Goblin', 'Goliath', 'Harengon', 'Kenku', 'Kobold', 'Tabaxi', 'Tortle', 'Warforged'];
 var QC_CLASSES = ['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Warlock', 'Wizard'];
 var QC_PRI = {
@@ -3713,20 +3881,32 @@ function qcGenerate(R, allSpells, level, opts) {
   var saved = BLD;
   try {
     RULES = RULES || R;
-    BLD = newBuild(); BLD.quick = true; BLD.level = level;
-    var race = opts.race ? R.races.filter(function (r) { return r.n === opts.race; })[0] : qcPick(R.races);
-    var cls = opts.cls ? R.classes.filter(function (c) { return c.n === opts.cls; })[0] : qcPick(R.classes);
-    var bg = opts.bg ? (R.backgrounds.filter(function (x) { return x.n === opts.bg; })[0] || qcPick(R.backgrounds)) : qcPick(R.backgrounds);
+    BLD = newBuild(); BLD.quick = true; BLD.level = level; BLD.ruleset = opts.ruleset === '2024' ? '2024' : '2014';
+    var r24 = bIs2024() && !!rules24();
+    var rList = bRacesList(), bgList = bBgsList();
+    var race = opts.race ? rList.filter(function (r) { return r.n === opts.race; })[0] : qcPick(rList);
+    var baseCls = opts.cls ? R.classes.filter(function (c) { return c.n === opts.cls; })[0] : qcPick(R.classes);
+    var cls = r24 ? rules24().class2024(baseCls) : baseCls;
+    var bg = opts.bg ? (bgList.filter(function (x) { return x.n === opts.bg; })[0] || qcPick(bgList)) : qcPick(bgList);
     var pri = QC_PRI[cls.n].slice();
     BLD.qcDex = cls.n === 'Fighter' && rnd(4) === 1;
     if (BLD.qcDex) pri = ['dex', 'con', 'str', 'wis', 'cha', 'int'];
     BLD.race = race.n; BLD.sub = race.sub.length ? qcPick(race.sub).n : '';
-    if (race.abo) BLD.abo = pri.filter(function (k) { return race.abo.from.indexOf(k) >= 0; }).slice(0, race.abo.n);
-    BLD.abo2 = race.abo2 ? (pri.filter(function (k) { return BLD.abo.indexOf(k) < 0; })[0] || '') : '';
+    if (!r24) {
+      if (race.abo) BLD.abo = pri.filter(function (k) { return race.abo.from.indexOf(k) >= 0; }).slice(0, race.abo.n);
+      BLD.abo2 = race.abo2 ? (pri.filter(function (k) { return BLD.abo.indexOf(k) < 0; })[0] || '') : '';
+    } else {
+      if (race.versatile) BLD.humanFeat = bg.feat === 'Tough' ? 'Alert' : 'Tough';
+      var rankedBg = pri.filter(function (k) { return bg.ab.indexOf(k) >= 0; });
+      BLD.bgAbMode = '21';
+      BLD.bgAb2 = rankedBg[0] || bg.ab[0];
+      BLD.bgAb1 = rankedBg[1] || bg.ab.filter(function (k) { return k !== BLD.bgAb2; })[0];
+      if (rules24().masteryDefaults[cls.n]) BLD.masteries = rules24().masteryDefaults[cls.n].slice();
+    }
     BLD.cls = cls.n; BLD.bg = bg.n; BLD.method = 'manual';
     BLD.bgtools = [];
     (bg.tools || []).forEach(function (t, i) { if (typeof t !== 'string') BLD.bgtools[i] = qcPick(t.o); });
-    bg.eqo.forEach(function (o, i) { BLD.bgeqo[i] = rnd(o.o.length) - 1; });
+    (bg.eqo || []).forEach(function (o, i) { BLD.bgeqo[i] = rnd(o.o.length) - 1; });
     BLD.subclass = level >= cls.subl[0] ? cls.sub[0].n : '';
     BLD.align = qcPick(ALIGNMENTS);
     BLD.name = qcName(race.n);
@@ -3833,6 +4013,8 @@ function qcLoad() {
 }
 function quickCharacter() {
   qcLoad().catch(function () { /* handled on Go */ });
+  var curRules = QC_LAST.ruleset === '2024' ? '2024' : '2014';
+  var r24 = curRules === '2024';
   var lv = el('input', { type: 'text', inputmode: 'numeric', id: 'qc-level', class: 'qclevel', 'aria-label': 'Level, 1 to 20', maxlength: '2', autocomplete: 'off', enterkeyhint: 'go' });
   lv.value = String(QC_LAST.level);
   function setLv(n) { n = Math.max(1, Math.min(20, n)); lv.value = String(n); err.hidden = true; }
@@ -3840,44 +4022,48 @@ function quickCharacter() {
   var goBtn = el('button', { class: 'btn', id: 'qc-go', text: 'Generate', onclick: function () {
     var n = parseInt(lv.value, 10);
     if (!isFinite(n) || n < 1 || n > 20) { err.textContent = 'Pick a level from 1 to 20.'; err.hidden = false; return; }
-    QC_LAST.level = n; var qo = { level: n, race: race.value, cls: cls.value, bg: bgSel.value, scores: scores.value };
+    QC_LAST.level = n; QC_LAST.ruleset = curRules;
+    var qo = { level: n, race: race.value, cls: cls.value, bg: bgSel.value, scores: scores.value, ruleset: curRules };
     goBtn.disabled = true; goBtn.textContent = 'Generating\u2026';
     qcLoad().then(function (x) { quickPreview(x[0], x[1], qo); })
       .catch(function () { goBtn.disabled = false; goBtn.textContent = 'Generate'; err.textContent = 'Could not load the rules data. Check your connection and try again.'; err.hidden = false; });
   } });
   lv.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); goBtn.click(); } });
-  var race = sel('qc-race', [['', 'Any race']].concat(QC_RACES.map(function (x) { return [x, x]; })), '', null, 'Race');
+  var race = sel('qc-race', [['', r24 ? 'Any species' : 'Any race']].concat(QC_RACES.map(function (x) { return [x, x]; })), '', null, r24 ? 'Species' : 'Race');
   var cls = sel('qc-class', [['', 'Any class']].concat(QC_CLASSES.map(function (x) { return [x, x]; })), '', null, 'Class');
-  var bgSel = sel('qc-bg', [['', 'Any background']].concat(PHB_BACKGROUNDS.map(function (x) { return [x.n, x.n]; })), '', null, 'Background');
+  var bgList = (r24 && rules24()) ? rules24().backgrounds : PHB_BACKGROUNDS;
+  var bgSel = sel('qc-bg', [['', 'Any background']].concat(bgList.map(function (x) { return [x.n, x.n]; })), '', null, 'Background');
   var scores = sel('qc-scores', [['mix', 'Random (standard array or 4d6)'], ['array', 'Standard array'], ['roll', 'Roll 4d6, drop lowest']], 'mix', null, 'Ability scores');
   openModal('Quick character', [
-    el('p', { class: 'mmsg', text: 'Pick a level and go. You get a complete, ready-to-play character from the free SRD rules: race, class, background, stats, gear and spells.' }),
+    rulesetSwitchEl('qc-rules', curRules, function (m) { QC_LAST.ruleset = m; quickCharacter(); }),
+    el('p', { class: 'mmsg', text: 'Pick a level and go. You get a complete, ready-to-play character from the free SRD rules: ' + (r24 ? 'species, class, 2024 background, origin feat, stats, gear and spells.' : 'race, class, background, stats, gear and spells.') }),
     el('div', { class: 'qcrow' }, [
       el('button', { type: 'button', class: 'sgn qcstep', id: 'qc-minus', 'aria-label': 'Lower level', text: '\u2212', onclick: function () { setLv((parseInt(lv.value, 10) || 1) - 1); } }),
       el('label', { class: 'qclab' }, [el('span', { class: 'lbl', text: 'Level' }), lv]),
       el('button', { type: 'button', class: 'sgn qcstep', id: 'qc-plus', 'aria-label': 'Raise level', text: '+', onclick: function () { setLv((parseInt(lv.value, 10) || 0) + 1); } })]),
     err,
-    el('details', { class: 'chelp qcopts', id: 'qc-opts' }, [el('summary', { text: 'Options (optional)' }), fl('Race', race), fl('Class', cls), fl('Background', bgSel), fl('Ability scores', scores)]),
+    el('details', { class: 'chelp qcopts', id: 'qc-opts' }, [el('summary', { text: 'Options (optional)' }), fl(r24 ? 'Species' : 'Race', race), fl('Class', cls), fl('Background', bgSel), fl('Ability scores', scores)]),
     goBtn,
     el('button', { class: 'btn alt', id: 'qc-cancel', text: 'Cancel', onclick: closeModal })]);
   lv.select();
 }
 function quickPreview(R, sp, o) {
   var info;
-  try { info = qcGenerate(R, sp, o.level, { race: o.race, cls: o.cls, bg: o.bg, scores: o.scores }); }
+  try { info = qcGenerate(R, sp, o.level, { race: o.race, cls: o.cls, bg: o.bg, scores: o.scores, ruleset: o.ruleset }); }
   catch (e) { toast('Could not generate a character. Try again.', 4000); closeModal(); return; }
   var d = info.d, abil = ABIL.map(function (a) { return a[1] + ' ' + info.fin[a[0]] + ' (' + sgn(info.mods[a[0]]) + ')'; }).join('   ');
   var sk = SKILLS.filter(function (s) { return d['skill_' + s[0] + '_p']; }).map(function (s) { return s[1]; }).join(', ');
   var slots = qcHeader(d);
   openModal(info.name, [
-    el('p', { class: 'mmsg', id: 'qc-sum-head' }, [el('b', { text: 'Level ' + info.level + ' ' + d.race + ' ' + info.cls + (/\(/.test(d.class_level) ? ' ' + /\(.*\)/.exec(d.class_level)[0] : '') })]),
+    el('p', { class: 'mmsg', id: 'qc-sum-head' }, [el('b', { text: 'Level ' + info.level + ' ' + d.race + ' ' + info.cls + (/\(/.test(d.class_level) ? ' ' + /\(.*\)/.exec(d.class_level)[0] : '') }), o.ruleset === '2024' ? el('span', { class: 'badge ruleset2024', text: '2024' }) : null]),
     el('p', { class: 'cnote', id: 'qc-sum-vitals', text: 'HP ' + d.hp_max + '   AC ' + d.ac + '   Speed ' + d.speed + '   Proficiency ' + d.prof_bonus + '   Initiative ' + d.initiative }),
     el('p', { class: 'cnote', id: 'qc-sum-abil', text: abil }),
     sk ? el('p', { class: 'cnote', text: 'Skills: ' + sk }) : null,
     slots ? el('p', { class: 'cnote', id: 'qc-sum-slots', text: 'Spell slots: ' + slots }) : null,
-    el('p', { class: 'phint', text: 'Scores: ' + info.scoresMethod + ' with racial bonuses' + (info.level >= 4 ? ' and ability score improvements' : '') + '. Everything can be edited on the sheet afterwards.' }),
+    el('p', { class: 'phint', text: 'Scores: ' + info.scoresMethod + (o.ruleset === '2024' ? ' with 2024 background bonuses' : ' with racial bonuses') + (info.level >= 4 ? ' and ability score improvements' : '') + '. Everything can be edited on the sheet afterwards.' }),
     el('button', { class: 'btn', id: 'qc-save', text: 'Open character', onclick: function () {
       var s = createSheet('character'); if (!s) return;
+      if (o.ruleset === '2024') s.ruleset = '2024';
       s.data = cleanData(d); touch(s);
       closeModal(); toast('Ready to play!', 3500); go('#/sheet/' + s.id);
     } }),

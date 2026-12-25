@@ -830,3 +830,19 @@ h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > 
 .maplibpills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 .maplibpill{appearance:none;border:1px solid var(--line, #b9a77f);background:var(--card, #fbf6ea);color:inherit;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;line-height:1.2}
 .maplibpill.on{background:var(--accent, #7a1f1f);border-color:var(--accent, #7a1f1f);color:#fbf6ea}
+
+
+/* v59: 2014 / 2024 ruleset switch & badge */
+.ruleset-bar{display:flex;flex-direction:column;gap:4px;margin:0 0 12px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--card)}
+.ruleset-seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ruleset-btn{min-height:40px;padding:6px 10px;border-radius:9px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);font:inherit;font-size:14px;font-weight:700;cursor:pointer;transition:background .12s,color .12s,border-color .12s}
+.ruleset-btn.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.ruleset-note{margin:0;font-size:12px;color:var(--muted);text-align:center}
+.badge.ruleset2024{background:var(--accent);color:var(--accent-ink);margin-left:6px}
+.bar .badge.ruleset2024{flex:0 0 auto;margin-left:0;padding:1px 6px;border-radius:999px;font-size:10px;line-height:1.35}
+.bg-asi-box{margin:10px 0;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--field)}
+.bg-asi-box .lbl{margin-top:0}
+.wm-grid{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.wm-chip{min-height:36px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.wm-chip.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.wm-chip:disabled{opacity:.45;cursor:not-allowed}
