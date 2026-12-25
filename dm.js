@@ -159,7 +159,11 @@
     var body = app.querySelector('.dmbody'); if (!body) return [];
     var out = [];
     [].forEach.call(body.children, function (c) {
-      if (c.classList.contains('dmmap')) [].forEach.call(c.children, function (k) { if (k.classList.contains('pcard')) out.push({ node: k }); });
+      if (c.classList.contains('dmmap')) [].forEach.call(c.children, function (k) {
+        if (k.classList.contains('pcard')) out.push({ node: k });
+        else if (k.classList.contains('dmboard')) boardFoldSecs(k, out);   // v65
+      });
+      else if (c.classList.contains('dmboard')) boardFoldSecs(c, out);   // v65
       else if (c.classList.contains('pcard')) out.push({ node: c });
       else if (c.classList.contains('dmpartyhd')) out.push({ node: c, extra: c.nextElementSibling && c.nextElementSibling.id === 'dm-party' ? c.nextElementSibling : null });
     });
@@ -245,6 +249,7 @@
       mapBoxEl.insertBefore(bar, mapBoxEl.firstChild);
     }
     updateFoldAll();
+    boardSync();   // v65
   }
   function foldAll(folded) {
     var st = foldState();
@@ -2077,6 +2082,7 @@
   }
   function renderMapTab() {
     var box = document.getElementById('dm-map'); if (!box || !M) return;
+    boardRescue();   // v65: move the Table backup card back out before #dm-map is rebuilt
     var file = el('input', { type: 'file', id: 'map-file', accept: 'image/*', hidden: true, onchange: function (e) { pickMap(e.target.files && e.target.files[0]); e.target.value = ''; } });
     mapCanvas = el('canvas', { id: 'map-canvas', 'aria-label': 'Table map' });
     mapBox = el('div', { class: 'mapbox', id: 'map-box' }, [mapCanvas]);
@@ -3056,4 +3062,273 @@
         el('button', { class: 'btn alt', id: 'dm-restore-tables', text: 'Restore tables', onclick: function () { inp.click(); } })]),
       inp]);
   }
+
+  /* =====================================================================
+     v65: desktop snap-to-columns DM board. Only when Settings > Table & DM > "Movable DM panels (desktop)"
+     (dmBoard) is on AND the viewport is at least 901px wide. Otherwise the DM page is exactly as before.
+     Panels can be dragged by their header into 2 or 3 columns; the layout is saved per tab in
+     localStorage (cs-dm-board-layout). */
+  var BOARD_KEY = 'cs-dm-board-layout';
+  var boardMQ = window.matchMedia ? window.matchMedia('(min-width: 901px)') : null;
+  var boardCanon = { map: null, party: null };
+  function boardEnabled() { return settings().dmBoard === true && !!boardMQ && boardMQ.matches && !!session; }
+  function boardTab() { return (MAP_ON && dmTab === 'map' && document.getElementById('dm-map')) ? 'map' : 'party'; }
+  function boardLoad() { try { var o = JSON.parse(localStorage.getItem(BOARD_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+  function boardStore(o) { try { localStorage.setItem(BOARD_KEY, JSON.stringify(o)); } catch (e) { /* ignore */ } }
+  function boardDefaultCols() { return window.innerWidth >= 1200 ? 3 : 2; }
+  function boardCols(tab) { var t = boardLoad()[tab]; return t && (t.cols === 2 || t.cols === 3) ? t.cols : boardDefaultCols(); }
+  function boardItemKey(n) {
+    if (n.id) return n.id;
+    if (n.classList.contains('dmcode')) return 'dmcode';
+    if (n.classList.contains('mapcard')) return 'mapcard';
+    if (n.classList.contains('dmpartyhd')) return 'party';
+    var h = n.querySelector('h2'), t = '';
+    if (h) { var c = h.cloneNode(true); c.querySelectorAll('.dmfoldbtn, .dm-drag-handle, .helpq, .tableind').forEach(function (x) { x.remove(); }); t = c.textContent; }
+    return 'sec-' + t.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  function boardFoldSecs(b, out) {
+    [].forEach.call(b.querySelectorAll(':scope > .dm-col'), function (col) {
+      [].forEach.call(col.children, function (k) {
+        if (k.classList.contains('pcard')) out.push({ node: k });
+        else if (k.classList.contains('dmpartyhd')) out.push({ node: k, extra: k.nextElementSibling && k.nextElementSibling.id === 'dm-party' ? k.nextElementSibling : null });
+      });
+    });
+  }
+  function boardRescue() {
+    var bk = document.getElementById('dm-backup-card'), mapBox = document.getElementById('dm-map');
+    if (bk && mapBox && mapBox.contains(bk)) { var body = bk.closest('.dmbody'); if (body) body.insertBefore(bk, body.querySelector(':scope > .appver')); }
+    var dc = mapBox && mapBox.querySelector('.dmcode');
+    if (dc && mapBox) { var body2 = mapBox.closest('.dmbody'); if (body2) body2.insertBefore(dc, mapBox); }
+  }
+  function boardTeardown() {
+    var body = app.querySelector('.dmbody'); if (!body) return;
+    boardRescue();
+    [].forEach.call(body.querySelectorAll('.dm-board-bar'), function (x) { if (x.id !== 'dm-fold-bar') x.remove(); });
+    [].forEach.call(body.querySelectorAll('.dmboardctl'), function (x) { x.remove(); });
+    var boards = [].slice.call(body.querySelectorAll('.dmboard'));
+    boards.forEach(function (b) {
+      var tab = b.getAttribute('data-tab');
+      var items = [].slice.call(b.querySelectorAll(':scope > .dm-col > *')).filter(function (k) { return !k.classList.contains('dm-drop-ph'); });
+      var canon = boardCanon[tab] || [];
+      var mapBox = document.getElementById('dm-map');
+      var seq = [];
+      canon.forEach(function (key) {
+        var node = items.filter(function (k) { return !k.classList.contains('dmparty') && boardItemKey(k) === key; })[0];
+        if (node && seq.indexOf(node) < 0) { seq.push(node); if (key === 'party') { var pl = items.filter(function (k) { return k.id === 'dm-party'; })[0]; if (pl) seq.push(pl); } }
+      });
+      items.forEach(function (k) { if (seq.indexOf(k) < 0) seq.push(k); });
+      if (tab === 'map' && mapBox) {
+        seq.forEach(function (k) {
+          if (k.id === 'dm-backup-card') body.insertBefore(k, body.querySelector(':scope > .appver'));
+          else if (k.classList.contains('dmcode')) body.insertBefore(k, mapBox);
+          else mapBox.append(k);
+        });
+      } else {
+        var anchor = body.querySelector(':scope > .appver');
+        seq.forEach(function (k) { body.insertBefore(k, anchor); });
+      }
+      b.remove();
+    });
+    [].forEach.call(body.querySelectorAll('.dm-drag-handle'), function (x) { x.remove(); });
+    [].forEach.call(body.querySelectorAll('.dm-dragsrc'), function (x) { x.classList.remove('dm-dragsrc'); });
+    document.body.classList.remove('dmboardon');
+  }
+  function boardItems(tab, body) {
+    var out = [];
+    if (tab === 'map') {
+      var mapBox = document.getElementById('dm-map'); if (!mapBox) return out;
+      var scan = function (parent) {
+        [].forEach.call(parent.children, function (k) {
+          if (k.classList.contains('dmboard')) [].forEach.call(k.querySelectorAll(':scope > .dm-col'), scan);
+          else if (k.classList.contains('pcard') && !k.classList.contains('tblswitch')) out.push(k);
+        });
+      };
+      scan(mapBox);
+      var dc = body.querySelector(':scope > .dmcode') || body.querySelector('.dmboard .dmcode'); if (dc && out.indexOf(dc) < 0) out.unshift(dc);
+      var bk = document.getElementById('dm-backup-card'); if (bk && out.indexOf(bk) < 0) out.push(bk);
+    } else {
+      var scan2 = function (parent) {
+        [].forEach.call(parent.children, function (k) {
+          if (k.classList.contains('dmboard')) [].forEach.call(k.querySelectorAll(':scope > .dm-col'), scan2);
+          else if (k.classList.contains('pcard') || k.classList.contains('dmpartyhd') || k.id === 'dm-party') out.push(k);
+        });
+      };
+      scan2(body);
+    }
+    return out;
+  }
+  function boardDefaults(tab, cols, keys) {
+    var d;
+    if (tab === 'map') {
+      if (cols === 3) d = [['dmcode', 'sec-tokens', 'map-addons-tools-card'], ['mapcard'], ['fx-card', 'props-card', 'sec-table-display', 'map-clear-card', 'dm-backup-card']];
+      else d = [['mapcard'], ['dmcode', 'sec-tokens', 'map-addons-tools-card', 'fx-card', 'props-card', 'sec-table-display', 'map-clear-card', 'dm-backup-card']];
+    } else {
+      if (cols === 3) d = [['dmcode'], ['party'], ['dm-screens-card', 'dm-backup-card']];
+      else d = [['party'], ['dmcode', 'dm-screens-card', 'dm-backup-card']];
+    }
+    return d;
+  }
+  function boardSync() {
+    var body = app.querySelector('.dmbody'); if (!body) return;
+    if (!boardEnabled()) { if (body.querySelector('.dmboard') || document.body.classList.contains('dmboardon')) { boardTeardown(); setupFoldsAfterBoard(); } return; }
+    var tab = boardTab();
+    document.body.classList.add('dmboardon');
+    var cols = boardCols(tab);
+    var items = boardItems(tab, body);
+    if (!items.length) return;
+    var board = body.querySelector('.dmboard');
+    var fresh = !board;
+    if (!board) {
+      boardCanon[tab] = items.filter(function (k) { return k.id !== 'dm-party'; }).map(boardItemKey);
+      board = el('div', { class: 'dmboard', 'data-tab': tab });
+      if (tab === 'map') document.getElementById('dm-map').append(board);
+      else body.insertBefore(board, items[0]);
+    }
+    // columns
+    var colEls = [].slice.call(board.querySelectorAll(':scope > .dm-col'));
+    while (colEls.length < cols) { var c = el('div', { class: 'dm-col' }); board.append(c); colEls.push(c); }
+    while (colEls.length > cols) { var last = colEls.pop(); while (last.firstChild) colEls[colEls.length - 1].append(last.firstChild); last.remove(); }
+    board.setAttribute('data-cols', String(cols));
+    var byKey = {}, partyList = null;
+    items.forEach(function (k) { if (k.id === 'dm-party') partyList = k; else byKey[boardItemKey(k)] = k; });
+    var keys = Object.keys(byKey);
+    var saved = boardLoad()[tab], layout = saved && saved.layouts && saved.layouts[String(cols)];
+    var plan = [], placed = {};
+    for (var i = 0; i < cols; i++) plan.push([]);
+    if (layout && Array.isArray(layout)) {
+      layout.slice(0, cols).forEach(function (arr, ci) { (arr || []).forEach(function (k) { if (byKey[k] && !placed[k]) { plan[ci].push(k); placed[k] = true; } }); });
+    } else {
+      boardDefaults(tab, cols).forEach(function (arr, ci) { if (ci < cols) arr.forEach(function (k) { if (byKey[k] && !placed[k]) { plan[ci].push(k); placed[k] = true; } }); });
+    }
+    // extras / newly enabled panels: saved layout -> shortest column; defaults -> their default column if known, else shortest
+    var canon = boardCanon[tab] || keys;
+    canon.concat(keys).forEach(function (k) {
+      if (!byKey[k] || placed[k]) return;
+      var best = 0;
+      for (var j = 1; j < cols; j++) if (plan[j].length < plan[best].length) best = j;
+      plan[best].push(k); placed[k] = true;
+    });
+    plan.forEach(function (arr, ci) {
+      arr.forEach(function (k) {
+        var n = byKey[k];
+        colEls[ci].append(n);
+        if (k === 'party' && partyList) colEls[ci].append(partyList);
+      });
+    });
+    // wide column = the one holding the map
+    colEls.forEach(function (c) { c.classList.toggle('dm-col-wide', !!c.querySelector('.mapcard')); });
+    board.classList.toggle('dm-has-map', !!board.querySelector('.mapcard'));
+    boardHandles(items);
+    boardToolbar(tab, body, cols);
+    if (tab === 'map') requestAnimationFrame(function () { drawMapSafe(); });
+  }
+  function setupFoldsAfterBoard() { /* folds were set up before teardown; headers keep their chevrons */ }
+  function boardHandles(items) {
+    items.forEach(function (n) {
+      if (n.id === 'dm-party') return;
+      var head = n.classList.contains('dmpartyhd') ? n : (n.querySelector(':scope > .dmfoldhd') || (n.classList.contains('tblswitch') ? n.querySelector('.dmfoldhd') : null));
+      if (!head || head.querySelector(':scope > .dm-drag-handle')) return;
+      var h = el('span', { class: 'dm-drag-handle', title: 'Drag to move panel', 'aria-hidden': 'true', text: '\u22ee\u22ee' });
+      head.classList.add('dm-dragsrc');
+      head.insertBefore(h, head.firstChild);
+    });
+  }
+  function boardToolbar(tab, body, cols) {
+    var bar = document.getElementById('dm-fold-bar');
+    if (!bar && tab === 'party') {
+      bar = el('div', { class: 'dmfoldall dm-board-bar', id: 'dm-fold-bar' });
+      var board = body.querySelector('.dmboard'); body.insertBefore(bar, board);
+    }
+    if (!bar || bar.querySelector('.dmboardctl')) { boardToolbarState(cols); return; }
+    var ctl = el('div', { class: 'dmboardctl', id: 'dm-board-ctl' }, [
+      el('span', { class: 'dmboardhint', text: 'Drag a panel by its header to move it' }),
+      el('div', { class: 'dmboardseg', role: 'group', 'aria-label': 'Board columns' }, [
+        el('button', { type: 'button', class: 'dmboardsegbtn', id: 'dm-board-2', text: '2 cols', onclick: function () { boardSetCols(2); } }),
+        el('button', { type: 'button', class: 'dmboardsegbtn', id: 'dm-board-3', text: '3 cols', onclick: function () { boardSetCols(3); } })]),
+      el('button', { type: 'button', class: 'btn alt small', id: 'dm-board-reset', text: 'Reset layout', onclick: boardReset })]);
+    bar.insertBefore(ctl, bar.firstChild);
+    boardToolbarState(cols);
+  }
+  function boardToolbarState(cols) {
+    var b2 = document.getElementById('dm-board-2'), b3 = document.getElementById('dm-board-3'); if (!b2) return;
+    b2.classList.toggle('on', cols === 2); b2.setAttribute('aria-pressed', String(cols === 2));
+    b3.classList.toggle('on', cols === 3); b3.setAttribute('aria-pressed', String(cols === 3));
+  }
+  function boardSetCols(n) {
+    var tab = boardTab(), o = boardLoad(); o[tab] = o[tab] || {}; o[tab].cols = n; boardStore(o);
+    boardSync(); drawMapSafe();
+  }
+  function boardReset() {
+    var tab = boardTab(), o = boardLoad(); delete o[tab]; boardStore(o);
+    boardSync(); drawMapSafe(); toast('Layout reset');
+  }
+  function boardSaveCurrent() {
+    var board = app.querySelector('.dmboard'); if (!board) return;
+    var tab = board.getAttribute('data-tab'), cols = board.querySelectorAll(':scope > .dm-col').length;
+    var layouts = [].map.call(board.querySelectorAll(':scope > .dm-col'), function (c) {
+      return [].filter.call(c.children, function (k) { return !k.classList.contains('dm-drop-ph') && k.id !== 'dm-party'; }).map(boardItemKey);
+    });
+    var o = boardLoad(); o[tab] = o[tab] || {}; o[tab].cols = cols; o[tab].layouts = o[tab].layouts || {}; o[tab].layouts[String(cols)] = layouts; boardStore(o);
+  }
+  /* drag by header (pointer events, mouse / pen) */
+  var boardDrag = null, boardSuppressClick = false;
+  function boardUnit(n) { var u = [n]; if (n.classList.contains('dmpartyhd') && n.nextElementSibling && n.nextElementSibling.id === 'dm-party') u.push(n.nextElementSibling); return u; }
+  document.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || e.pointerType === 'touch' || !document.body.classList.contains('dmboardon')) return;
+    var head = e.target.closest && e.target.closest('.dm-dragsrc'); if (!head) return;
+    var onHandle = !!e.target.closest('.dm-drag-handle');
+    if (!onHandle && e.target.closest('button, input, select, textarea, a, label, canvas')) return;
+    var n = head.classList.contains('dmpartyhd') ? head : head.closest('.pcard');
+    if (!n || !n.closest('.dm-col')) return;
+    boardDrag = { n: n, x: e.clientX, y: e.clientY, on: false, ph: null, id: e.pointerId, head: head };
+  });
+  document.addEventListener('pointermove', function (e) {
+    var d = boardDrag; if (!d || e.pointerId !== d.id) return;
+    if (!d.on) {
+      if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return;
+      d.on = true;
+      d.ph = el('div', { class: 'dm-drop-ph', 'aria-hidden': 'true' });
+      d.ph.style.height = Math.min(120, Math.max(44, d.n.offsetHeight)) + 'px';
+      d.n.parentNode.insertBefore(d.ph, d.n);
+      boardUnit(d.n).forEach(function (k) { k.classList.add('dm-dragging'); });
+      document.body.classList.add('dmboarddragging');
+    }
+    e.preventDefault();
+    var board = d.n.closest('.dmboard');
+    var cols = [].slice.call(board.querySelectorAll(':scope > .dm-col'));
+    var col = null;
+    cols.forEach(function (c) { var r = c.getBoundingClientRect(); if (e.clientX >= r.left && e.clientX <= r.right) col = c; });
+    if (!col) { var br = board.getBoundingClientRect(); col = e.clientX < br.left + br.width / 2 ? cols[0] : cols[cols.length - 1]; }
+    cols.forEach(function (c) { c.classList.toggle('dm-col-over', c === col); });
+    var before = null;
+    [].forEach.call(col.children, function (k) {
+      if (before || k === d.ph || k.classList.contains('dm-dragging') || k.id === 'dm-party') return;
+      var r = k.getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) before = k;
+    });
+    if (before) col.insertBefore(d.ph, before); else col.append(d.ph);
+    if (e.clientY < 60) window.scrollBy(0, -14); else if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 14);
+  });
+  function boardDragEnd(e, cancel) {
+    var d = boardDrag; if (!d || (e && e.pointerId !== d.id)) return;
+    boardDrag = null;
+    if (!d.on) return;
+    boardSuppressClick = true; setTimeout(function () { boardSuppressClick = false; }, 0);
+    var unit = boardUnit(d.n);
+    if (!cancel && d.ph.parentNode) { var p = d.ph.parentNode; unit.forEach(function (k) { p.insertBefore(k, d.ph); }); }
+    if (d.ph.parentNode) d.ph.remove();
+    unit.forEach(function (k) { k.classList.remove('dm-dragging'); });
+    document.body.classList.remove('dmboarddragging');
+    [].forEach.call(document.querySelectorAll('.dm-col-over'), function (c) { c.classList.remove('dm-col-over'); });
+    if (!cancel) boardSaveCurrent();
+    var board = d.n.closest('.dmboard');
+    if (board) [].forEach.call(board.querySelectorAll(':scope > .dm-col'), function (c) { c.classList.toggle('dm-col-wide', !!c.querySelector('.mapcard')); });
+    requestAnimationFrame(function () { drawMapSafe(); requestAnimationFrame(function () { drawMapSafe(); }); });
+  }
+  document.addEventListener('pointerup', function (e) { boardDragEnd(e, false); });
+  document.addEventListener('pointercancel', function (e) { boardDragEnd(e, true); });
+  document.addEventListener('click', function (e) { if (boardSuppressClick && e.target.closest && e.target.closest('.dm-dragsrc')) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.dm-dragsrc') && document.body.classList.contains('dmboardon')) e.preventDefault(); });
+  if (boardMQ) { var boardMQfn = function () { boardSync(); drawMapSafe(); }; try { boardMQ.addEventListener('change', boardMQfn); } catch (e) { boardMQ.addListener(boardMQfn); } }
+  window.addEventListener('storage', function (e) { if (e.key === 'cs-settings' || e.key === BOARD_KEY) { boardSync(); drawMapSafe(); } });
 })();

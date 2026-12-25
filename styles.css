@@ -889,3 +889,40 @@ h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > 
 .tokstopt{justify-content:flex-start;text-align:left;font-size:13px;padding:6px 8px}
 .toklight,.proplight{max-width:12em}
 .pmrulerbar{margin-bottom:6px}
+
+/* v65: desktop snap-to-columns DM board (Settings > Table & DM > Movable DM panels (desktop), off by default). Only on screens wider than 900px. */
+@media (min-width: 901px) {
+  body.dmpage.dmboardon #app { max-width: min(1680px, 98vw); }
+  .dmboard { display: grid; gap: 14px; align-items: start; }
+  .dmboard[data-cols="2"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dmboard[data-cols="2"].dm-has-map:has(> .dm-col:first-child.dm-col-wide) { grid-template-columns: minmax(480px, 1.6fr) minmax(300px, 1fr); }
+  .dmboard[data-cols="2"].dm-has-map:has(> .dm-col:last-child.dm-col-wide) { grid-template-columns: minmax(300px, 1fr) minmax(480px, 1.6fr); }
+  .dmboard[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dmboard[data-cols="3"].dm-has-map:has(> .dm-col:nth-child(1).dm-col-wide) { grid-template-columns: minmax(460px, 1.85fr) minmax(260px, 1fr) minmax(260px, 1fr); }
+  .dmboard[data-cols="3"].dm-has-map:has(> .dm-col:nth-child(2).dm-col-wide) { grid-template-columns: minmax(260px, 1fr) minmax(460px, 1.85fr) minmax(260px, 1fr); }
+  .dmboard[data-cols="3"].dm-has-map:has(> .dm-col:nth-child(3).dm-col-wide) { grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr) minmax(460px, 1.85fr); }
+  .dm-col { display: flex; flex-direction: column; min-width: 0; min-height: 80px; border-radius: 16px; transition: background .12s, box-shadow .12s; }
+  .dm-col > .pcard, .dm-col > .dmpartyhd, .dm-col > #dm-party { margin-bottom: 12px; }
+  .dm-col > * { min-width: 0; }
+  .dm-col.dm-col-over { background: rgba(122, 31, 31, .06); box-shadow: inset 0 0 0 2px rgba(122, 31, 31, .18); }
+  .dm-dragsrc { cursor: grab; }
+  .dm-drag-handle { flex: 0 0 auto; cursor: grab; color: var(--muted); font-size: 15px; letter-spacing: -3px; padding: 4px 6px 4px 2px; user-select: none; -webkit-user-select: none; line-height: 1; opacity: .8; }
+  .dm-drag-handle:hover { opacity: 1; color: var(--accent); }
+  .dm-dragging { opacity: .45; }
+  .dm-drop-ph { border: 2px dashed var(--accent); border-radius: 14px; margin-bottom: 12px; background: rgba(122, 31, 31, .07); }
+  body.dmboarddragging, body.dmboarddragging * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+  .dmboardctl { display: flex; align-items: center; gap: 8px; margin-right: auto; flex-wrap: wrap; }
+  .dmboardhint { font-size: 12.5px; color: var(--muted); }
+  .dmboardseg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .dmboardsegbtn { font: inherit; font-size: 13px; padding: 5px 10px; border: 0; background: transparent; color: inherit; cursor: pointer; }
+  .dmboardsegbtn + .dmboardsegbtn { border-left: 1px solid var(--line); }
+  .dmboardsegbtn.on { background: var(--accent); color: var(--accent-ink); }
+  .dmfoldall { flex-wrap: wrap; align-items: center; }
+}
+@media (min-width: 901px) {
+  .dmboard .dmcodehead { flex-wrap: wrap; row-gap: 2px; }
+  .dmboard .dmcodeval { font-size: 32px; letter-spacing: .1em; }
+  .dmboard .dmcodehead .tableind { white-space: nowrap; margin-left: auto; }
+  .dmboard .dmqr { width: min(220px, 100%); }
+  .dmboard .dmcode .dmbtnrow .btn { flex: 1 1 auto; }
+}
