@@ -1226,7 +1226,8 @@ function normSettings(s) {
   return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, notesBtn: s.notesBtn === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true,
-    snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true, props: s.props === true, wildlife: s.wildlife === true, maplib: s.maplib === true };   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
+    snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true, props: s.props === true, wildlife: s.wildlife === true, maplib: s.maplib === true,
+    aoe: s.aoe === true, ruler: s.ruler === true, lights: s.lights === true, pins: s.pins === true, draw: s.draw === true, statuses: s.statuses === true, hazards: s.hazards === true, dragons: s.dragons === true };   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -1811,7 +1812,7 @@ var SETTINGS_SECTIONS = [
   { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink'] },
   { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button', keys: ['play', 'dice', 'lock', 'notesBtn'] },
   { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
-  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife', 'maplib'] },
+  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife', 'maplib', 'aoe', 'ruler', 'lights', 'pins', 'draw', 'statuses', 'hazards', 'dragons'] },
   { id: 'backup', title: 'Backup & data', desc: 'Export all / Import, Back up all / Restore', keys: [] }
 ];
 function openSettings() { SETTINGS_VIEW = 'menu'; SETTINGS_QUERY = ''; renderSettings(); }
@@ -1850,6 +1851,14 @@ function renderSettings() {
     'set-props': function () { return sw('set-props', 'props', 'Map props', 'DM map add-on: 27 sculpted 3D tabletop scatter props (campfire, tent, wagon, treasure chests, doors, barrels, trees, bushes and more) with no stand underneath, only a soft shadow. On the DM page’s Map tab a “Map props” section lets you add, resize, drag, lock and delete props on each table.'); },
     'set-wildlife': function () { return sw('set-wildlife', 'wildlife', 'Peeking wildlife', 'DM map add-on: every so often a wild animal (fox, arctic fox, rabbit, deer, owl, raccoon or squirrel) pops its head out from behind a bush, tree, rock or other prop, looks around, and ducks back in. On the DM page’s Map tab you turn it Off or On for each table.'); },
     'set-maplib': function () { return sw('set-maplib', 'maplib', 'Map library', 'DM map add-on: adds a “Map library…” button on the DM page’s Map tab with 33 built-in maps (Icewind Dale full region, labeled Ten-Towns map, all 10 Ten-Towns and 21 battle maps across Arctic, Town, Dungeons and Wilderness packs) plus a “My maps” tab where you can upload, name, rename and reuse your own saved maps.'); },
+    'set-aoe': function () { return sw('set-aoe', 'aoe', 'Spell templates (AoE)', 'DM map add-on: drop translucent spell area templates (Circle, Cone, Line, Cube) scaled to the grid (5 ft per square) in Fire, Ice, Arcane, Poison or Radiant colors.'); },
+    'set-ruler': function () { return sw('set-ruler', 'ruler', 'Distance ruler', 'DM & player map add-on: drag between any two points or tokens to measure exact distance in feet and squares (5 ft per square).'); },
+    'set-lights': function () { return sw('set-lights', 'lights', 'Torch & light auras', 'DM map add-on: attach Torch, Lantern, Light cantrip, Campfire or Daylight auras to tokens and props. Cuts bright & dim light pools through Day / Night tint.'); },
+    'set-pins': function () { return sw('set-pins', 'pins', 'Map pins & party tracker', 'DM map add-on: drop Party, Town / Quest, Danger or Note pins on the map, with an optional DM-only lock so secret pins never show on the table display or players’ maps.'); },
+    'set-draw': function () { return sw('set-draw', 'draw', 'Freehand drawing & routes', 'DM map add-on: sketch travel paths, terrain or secret outlines right on the map in six colors and three line widths, with Undo and Clear.'); },
+    'set-statuses': function () { return sw('set-statuses', 'statuses', 'Token status icons', 'DM map add-on: toggle crisp status badges (Concentrating, Prone, Bloodied, Poisoned, Blinded, Incapacitated, Invisible, Stunned) neatly on map tokens.'); },
+    'set-hazards': function () { return sw('set-hazards', 'hazards', 'Lingering ground hazards', 'DM map add-on: drop animated floor effects (Fire patch, Poison cloud, Ice slick, Arcane circle, Darkness) that render underneath tokens.'); },
+    'set-dragons': function () { return sw('set-dragons', 'dragons', 'Flying dragons', 'DM map add-on: animated colored dragons (White, Red, Black, Blue, Gold and Green) periodically soar across the map with flapping wings, undulating tails and ground shadows.'); },
     'set-minis': function () { return sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up as sculpted 3D tabletop minis on round stands in the token color, with shadows. Characters show their 2014 class mini (Male or Female, chosen on the sheet), monsters their 2014 Monster Manual mini. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73, Gargantuan 4\u00d74). Off: plain colored circle tokens.'); },
     'set-dm': function () { return sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'); },
   };
@@ -1919,6 +1928,14 @@ function renderSettings() {
     sw('set-props', 'props', 'Map props', 'DM map add-on: 27 sculpted 3D tabletop scatter props (campfire, tent, wagon, treasure chests, doors, barrels, trees, bushes and more) with no stand underneath, only a soft shadow. On the DM page’s Map tab a “Map props” section lets you add, resize, drag, lock and delete props on each table.'),
     sw('set-wildlife', 'wildlife', 'Peeking wildlife', 'DM map add-on: every so often a wild animal (fox, arctic fox, rabbit, deer, owl, raccoon or squirrel) pops its head out from behind a bush, tree, rock or other prop, looks around, and ducks back in. On the DM page’s Map tab you turn it Off or On for each table.'),
     sw('set-maplib', 'maplib', 'Map library', 'DM map add-on: adds a “Map library…” button on the DM page’s Map tab with 33 built-in maps (Icewind Dale full region, labeled Ten-Towns map, all 10 Ten-Towns and 21 battle maps across Arctic, Town, Dungeons and Wilderness packs) plus a “My maps” tab where you can upload, name, rename and reuse your own saved maps.'),
+    sw('set-aoe', 'aoe', 'Spell templates (AoE)', 'DM map add-on: drop translucent spell area templates (Circle, Cone, Line, Cube) scaled to the grid (5 ft per square) in Fire, Ice, Arcane, Poison or Radiant colors.'),
+    sw('set-ruler', 'ruler', 'Distance ruler', 'DM & player map add-on: drag between any two points or tokens to measure exact distance in feet and squares (5 ft per square).'),
+    sw('set-lights', 'lights', 'Torch & light auras', 'DM map add-on: attach Torch, Lantern, Light cantrip, Campfire or Daylight auras to tokens and props. Cuts bright & dim light pools through Day / Night tint.'),
+    sw('set-pins', 'pins', 'Map pins & party tracker', 'DM map add-on: drop Party, Town / Quest, Danger or Note pins on the map, with an optional DM-only lock so secret pins never show on the table display or players’ maps.'),
+    sw('set-draw', 'draw', 'Freehand drawing & routes', 'DM map add-on: sketch travel paths, terrain or secret outlines right on the map in six colors and three line widths, with Undo and Clear.'),
+    sw('set-statuses', 'statuses', 'Token status icons', 'DM map add-on: toggle crisp status badges (Concentrating, Prone, Bloodied, Poisoned, Blinded, Incapacitated, Invisible, Stunned) neatly on map tokens.'),
+    sw('set-hazards', 'hazards', 'Lingering ground hazards', 'DM map add-on: drop animated floor effects (Fire patch, Poison cloud, Ice slick, Arcane circle, Darkness) that render underneath tokens.'),
+    sw('set-dragons', 'dragons', 'Flying dragons', 'DM map add-on: animated colored dragons (White, Red, Black, Blue, Gold and Green) periodically soar across the map with flapping wings, undulating tails and ground shadows.'),
     ];
     if (id === 'backup') return [backupBlock()];
     return [];
@@ -1944,11 +1961,11 @@ function renderSettings() {
           if ('backup data export all import back up restore'.indexOf(q) >= 0 || sec.title.toLowerCase().indexOf(q) >= 0) hits.push(el('h3', { class: 'setsub', text: 'Backup & data' }), backupBlock());
           return;
         }
-        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib'] }[sec.id];
+        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib', 'set-aoe', 'set-ruler', 'set-lights', 'set-pins', 'set-draw', 'set-statuses', 'set-hazards', 'set-dragons'] }[sec.id];
         ids.forEach(function (sid) {
           var row = sid === 'set-amb' ? ambSettingsBlock()[0] : SW[sid]();
           var txt = (row.textContent || '').toLowerCase();
-          if (txt.indexOf(q) >= 0) hits.push(el('p', { class: 'setfrom', text: sec.title + (sid === 'set-clouds' || sid === 'set-birds' || sid === 'set-minis' || /^set-(snow|rain|mist|embers|tint|ping|props|wildlife)$/.test(sid) ? ' \u203a Map add-ons' : '') }), row);
+          if (txt.indexOf(q) >= 0) hits.push(el('p', { class: 'setfrom', text: sec.title + (sid === 'set-clouds' || sid === 'set-birds' || sid === 'set-minis' || /^set-(snow|rain|mist|embers|tint|ping|props|wildlife|maplib|aoe|ruler|lights|pins|draw|statuses|hazards|dragons)$/.test(sid) ? ' \u203a Map add-ons' : '') }), row);
         });
       });
       if ('appearance theme light dark'.indexOf(q) >= 0) hits.push(themeRow());
@@ -5319,7 +5336,7 @@ var pmCanvas = null, pmBox = null, pmDrag = null, pmLibP = null;
 function pmWanted() { return ST.map && !!tableConn; }
 function pmLoad() {
   if (window.CSMap) return Promise.resolve();
-  if (!pmLibP) pmLibP = loadScript('map.js').then(function () { return loadScript('fx.js').catch(function () { /* add-ons optional */ }); });
+  if (!pmLibP) pmLibP = loadScript('map.js').then(function () { return loadScript('map-addons.js').catch(function () {}); }).then(function () { return loadScript('fx.js').catch(function () { /* add-ons optional */ }); });
   return pmLibP;
 }
 function pmReset() { pmState = null; pmImg = ''; pmImgId = ''; pmRx = null; pmFamState = null; pmFamImg = ''; pmFamRx = null; pmSel = 'me'; if (pmOpen) pmClose(); }
@@ -5396,9 +5413,11 @@ function pmDraw() {
   pmCanvas.hidden = false;
   var v = pmView(), vs = v.st;
   window.CSMap.fitCanvas(pmCanvas, pmBox, vs.w, vs.h);
-  window.CSMap.draw(pmCanvas, { img: v.img, grid: vs.grid, cols: vs.cols, fog: vs.fogOn ? vs.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw, minis: !!vs.minis, props: vs.props || null });   // v52
+  window.CSMap.draw(pmCanvas, { img: v.img, grid: vs.grid, cols: vs.cols, fog: vs.fogOn ? vs.fog : null, tokens: pmTokens(), dm: false, redraw: pmDraw, minis: !!vs.minis, props: vs.props || null,
+    aoe: vs.aoe || null, pins: vs.pins || null, strokes: vs.strokes || null, hazards: vs.hazards || null, statusesOn: vs.statusesOn !== false, ruler: pmRulerDrag });   // v52 + v63
   if (window.CSFx) window.CSFx.attach(pmCanvas, vs.fx || null);   // v41: the DM decides which add-ons players see
   pmPingTool();   // v51
+  pmRulerTool();   // v63
   pmCanvas.setAttribute('data-map', JSON.stringify({ img: v.img.length, imgId: vs.imgId, grid: !!vs.grid, fogOn: !!vs.fogOn, allowMove: !!vs.allowMove, me: vs.me, fam: pmState.fam || '', sel: pmSelSheet(), table: vs.table, tokens: vs.tokens }));
   if (hint) hint.textContent = pmAllowMove() ? (pmHasFam() ? 'Drag the selected token (gold ring) to move it.' : 'Drag your token (gold ring) to move it.') : 'The DM moves the tokens.';
   pmMovingBar();
@@ -5425,7 +5444,29 @@ function pmMine() {
   if (pmHasFam()) { var s = list.filter(function (t) { return t.sheetId === sel; })[0]; if (s) return s; if (pmSel === 'fam') return null; }
   return list.filter(function (t) { return t.sheetId === pmState.me; })[0] || list[0];
 }
+var pmRulerMode = false, pmRulerDrag = null;
+function pmRulerAllowed() { var vs = pmView().st; return !!(pmState && vs && vs.ruler === true && window.CSAddons); }
+function pmRulerTool() {
+  var bar = document.getElementById('pm-ruler-bar'), host = document.getElementById('pmap');
+  if (!pmRulerAllowed()) { if (bar) bar.remove(); pmRulerMode = false; pmRulerDrag = null; return; }
+  if (!bar && host) {
+    bar = el('div', { class: 'pmmoving pmrulerbar', id: 'pm-ruler-bar' }, [
+      el('button', { type: 'button', class: 'btn alt small', id: 'pm-ruler-tool', 'aria-pressed': 'false', text: '📏 Measure', onclick: function () { pmRulerMode = !pmRulerMode; if (pmRulerMode) { pmPingMode = false; pmPingTool(); } pmRulerDrag = null; pmRulerTool(); pmDraw(); } }),
+      el('span', { class: 'phint', id: 'pm-ruler-hint', text: 'Drag on the map to measure distance in feet.' })]);
+    var box = document.getElementById('pm-box'); host.insertBefore(bar, box);
+  }
+  var b = document.getElementById('pm-ruler-tool');
+  if (b) { b.classList.toggle('on', pmRulerMode); b.setAttribute('aria-pressed', String(pmRulerMode)); }
+}
 function pmDown(e) {
+  if (pmRulerMode && pmRulerAllowed()) {
+    e.preventDefault();
+    var rp = window.CSMap.pos(pmCanvas, e);
+    pmRulerDrag = { x0: rp.x, y0: rp.y, x1: rp.x, y1: rp.y };
+    try { pmCanvas.setPointerCapture(e.pointerId); } catch (x) {}
+    pmDraw();
+    return;
+  }
   if (pmPingDown(e)) return;   // v51: pinging instead of moving
   if (!pmState || !pmAllowMove()) return;
   var me = pmMine(); if (!me) return;
@@ -5436,6 +5477,13 @@ function pmDown(e) {
   try { pmCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
 }
 function pmMove(e) {
+  if (pmRulerDrag && pmState) {
+    e.preventDefault();
+    var rp = window.CSMap.pos(pmCanvas, e);
+    pmRulerDrag.x1 = rp.x; pmRulerDrag.y1 = rp.y;
+    pmDraw();
+    return;
+  }
   pmPingMove(e);
   if (!pmDrag || !pmState) return;
   e.preventDefault();
@@ -5444,6 +5492,7 @@ function pmMove(e) {
   pmDraw();
 }
 function pmUp(e) {
+  if (pmRulerDrag) { pmRulerDrag = null; pmDraw(); return; }
   if (pmPingUp(e)) return;
   if (!pmDrag || !pmState) { pmDrag = null; return; }
   var t = pmViewTokens().filter(function (q) { return q.id === pmDrag; })[0];
@@ -5498,7 +5547,7 @@ function pmPingTool() {
   if (!pmPingAllowed()) { if (bar) bar.remove(); pmPingMode = false; return; }
   if (!bar && host) {
     bar = el('div', { class: 'pmmoving pmpingbar', id: 'pm-ping-bar' }, [
-      el('button', { type: 'button', class: 'btn alt small', id: 'pm-ping-tool', 'aria-pressed': 'false', text: '\u25ce Ping', onclick: function () { pmPingMode = !pmPingMode; pmPingTool(); } }),
+      el('button', { type: 'button', class: 'btn alt small', id: 'pm-ping-tool', 'aria-pressed': 'false', text: '\u25ce Ping', onclick: function () { pmPingMode = !pmPingMode; if (pmPingMode) { pmRulerMode = false; pmRulerDrag = null; pmRulerTool(); } pmPingTool(); } }),
       el('span', { class: 'phint', id: 'pm-ping-hint', text: 'Tap \u201c\u25ce Ping\u201d then a spot, or press and hold an empty spot, to point it out to everyone.' })]);
     var box = document.getElementById('pm-box'); host.insertBefore(bar, box);
   }

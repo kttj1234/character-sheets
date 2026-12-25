@@ -877,3 +877,15 @@ h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > 
 .pick24{margin:8px 0 4px}
 .srdfoot{margin:4px auto 10px;max-width:640px;text-align:center;font-size:10.5px;line-height:1.4;color:var(--muted);opacity:.75;padding:0 12px}
 .newchoose .ruleset-bar{margin-bottom:10px}
+
+/* v63: 8 new map add-ons (AoE, ruler, lights, pins, freehand draw, token statuses, hazards, flying dragons) */
+.addonstoolscard .fxh{font-size:15px;margin:10px 0 4px}
+.drawsws{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pinlist{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.pinrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.pinrowname{flex:1;min-width:120px;font-size:14px;font-weight:600}
+.tokstatuspop{max-width:290px}
+.tokstgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0}
+.tokstopt{justify-content:flex-start;text-align:left;font-size:13px;padding:6px 8px}
+.toklight,.proplight{max-width:12em}
+.pmrulerbar{margin-bottom:6px}

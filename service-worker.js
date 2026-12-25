@@ -34,6 +34,7 @@ const FILES = [
   'table.js',
   'vendor/peerjs.min.js',
   'map.js',
+  'map-addons.js',
   'fx.js',
   'gate.js',
   'gate-config.js',

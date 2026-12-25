@@ -361,6 +361,11 @@
     ctx.restore();
     if (drawn) drawn.push({ id: t.id, key: mi ? mi.key : miniKey(t), loaded: !!mi, size: sizeOf(t), n: n, color: col, x: Math.round(x), y: Math.round(y),
       rx: Math.round(rx), ry: Math.round(ry), wall: Math.round(wall), figW: Math.round(iw), figH: Math.round(ih), fx: Math.round(x - ax * iw), fy: Math.round(fbot - ih), cell: Math.round(cell * 10) / 10 });
+    if (view.statusesOn !== false && t.statuses && t.statuses.length && window.CSAddons && window.CSAddons.drawTokenStatuses) {
+      var stTop = mi ? (fbot - ih - Math.max(4, cell * 0.08)) : (fbot - fh * 0.82);
+      var stAlpha = dim ? 0.6 : t.ghost ? 0.55 : 1;
+      window.CSAddons.drawTokenStatuses(ctx, t.statuses, x, stTop, Math.max(rx, cell * 0.45), stAlpha);
+    }
     var label = String(t.name || '');
     if (label) {
       ctx.save();
@@ -401,6 +406,7 @@
       var o = { id: typeof p.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(p.id) ? p.id : 'prop-' + i + '-' + Math.random().toString(36).slice(2, 8), key: p.key, x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)), n: propN(p.n) };
       if (p.lock) o.lock = true;
       if (p.hidden) o.hidden = true;
+      if (typeof p.light === 'string' && p.light) o.light = p.light.slice(0, 16);
       return o;
     }).filter(Boolean);
   }
@@ -476,8 +482,12 @@
     }
     var fog = view.fog;
     var tsize = W / cols * 0.86;
+    var A = window.CSAddons || null;
+    if (A && view.hazards && view.hazards.length) A.drawHazards(ctx, view.hazards, W, H, cols, (performance.now() || 0) / 1000);   // v63: ground hazards under props & tokens
     var propsDrawn = null;
     if (view.props && view.props.length) propsDrawn = drawProps(ctx, view, W, H, cols, fog);   // v52: props sit under the tokens
+    if (A && ((view.strokes && view.strokes.length) || view.liveStroke)) A.drawStrokes(ctx, view.strokes, W, H, view.liveStroke);   // v63: freehand routes
+    if (A && ((view.aoe && view.aoe.length) || view.aoePreview)) A.drawAoe(ctx, view.aoe, W, H, cols, view.aoePreview);   // v63: spell templates (AoE)
     canvas.setAttribute('data-minis', view.minis ? '1' : '0');
     var tokList = (view.tokens || []).slice();
     if (view.minis) tokList.sort(function (a, b) { return a.y - b.y; });   // v44: nearer standees drawn on top
@@ -505,6 +515,9 @@
       ctx.stroke();
       if (view.dm && t.hidden) { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - r * .7, y + r * .7); ctx.lineTo(x + r * .7, y - r * .7); ctx.stroke(); }
       ctx.restore();
+      if (A && view.statusesOn !== false && t.statuses && t.statuses.length) {
+        A.drawTokenStatuses(ctx, t.statuses, x, y - r * 0.85, r, (view.dm && (t.hidden || covered)) ? 0.6 : t.ghost ? 0.55 : 1);
+      }
       // label
       var label = String(t.name || '');
       if (label) {
@@ -529,12 +542,43 @@
       }
       ctx.restore();
     }
+    if (A && view.pins && view.pins.length) {
+      var visPins = view.dm ? view.pins : view.pins.filter(function (p) { return !p.dmOnly && !isFogged(fog, p.x, p.y); });
+      A.drawPins(ctx, visPins, W, H, cols, !!view.dm);
+    }
     if (view.previewRect) {
       var p = view.previewRect;
       ctx.save(); ctx.strokeStyle = p.val ? '#ff8a80' : '#ffe082'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
       ctx.strokeRect(Math.min(p.x0, p.x1) * W, Math.min(p.y0, p.y1) * H, Math.abs(p.x1 - p.x0) * W, Math.abs(p.y1 - p.y0) * H);
       ctx.restore();
     }
+    if (A && view.ruler) {
+      var rm = A.drawRuler(ctx, view.ruler, W, H, cols);
+      if (rm) canvas.setAttribute('data-ruler', JSON.stringify(rm));
+    } else {
+      canvas.removeAttribute('data-ruler');
+    }
+    canvas.__csView = view;
+    if (A && view.hazards && view.hazards.length) startHazardLoop(canvas);
+    else stopHazardLoop(canvas);
+  }
+  var hazTimers = [];
+  function startHazardLoop(canvas) {
+    if (canvas.__hazT) return;
+    var reduced = false;
+    try { reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+    if (reduced) return;
+    canvas.__hazT = setInterval(function () {
+      if (document.hidden || !canvas.isConnected || !canvas.__csView || !canvas.__csView.hazards || !canvas.__csView.hazards.length) {
+        if (!canvas.isConnected) stopHazardLoop(canvas);
+        return;
+      }
+      draw(canvas, canvas.__csView);
+    }, 80);
+    hazTimers.push(canvas);
+  }
+  function stopHazardLoop(canvas) {
+    if (canvas && canvas.__hazT) { clearInterval(canvas.__hazT); canvas.__hazT = null; }
   }
 
   function fitCanvas(canvas, box, w, h) {

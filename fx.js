@@ -31,10 +31,12 @@
     };
     var w = cleanWx(f); WXK.forEach(function (k) { o[k] = w[k]; }); o.mist = w.mist;
     o.wildlife = f.wildlife === true;   // v52
+    o.dragons = f.dragons === true;   // v63
     return o;
   }
   function clampOp(v) { v = Number(v); if (!isFinite(v)) return 0.35; return Math.max(0.1, Math.min(0.7, Math.round(v * 100) / 100)); }
-  function anyOn(fx) { fx = cleanFx(fx); return fx.clouds.on || fx.birds.on || wxOn(fx) || !!fx.wildlife; }
+  function hasLights(fx) { return !!(fx && Array.isArray(fx.lights) && fx.lights.length > 0); }
+  function anyOn(fx) { var l = hasLights(fx); fx = cleanFx(fx); return fx.clouds.on || fx.birds.on || wxOn(fx) || !!fx.wildlife || !!fx.dragons || l; }
   /* what a client may see: the table display always gets what is on; players only if "players' maps too" */
   function forClient(fx, isDisplay) {
     fx = cleanFx(fx);
@@ -42,7 +44,8 @@
       clouds: { on: fx.clouds.on && (isDisplay || fx.clouds.where === 'players'), count: fx.clouds.count, opacity: fx.clouds.opacity },
       birds: { on: fx.birds.on && (isDisplay || fx.birds.where === 'players'), freq: fx.birds.freq },
       snow: fx.snow, rain: fx.rain, embers: fx.embers, tint: fx.tint, mist: fx.mist,   // v51
-      wildlife: !!fx.wildlife   // v52: peeking wildlife shows on the table display and players' maps alike: weather shows on the table display and players' maps alike
+      wildlife: !!fx.wildlife,   // v52: peeking wildlife shows on the table display and players' maps alike
+      dragons: !!fx.dragons   // v63: flying dragons
     };
   }
   function reduced() { try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
@@ -57,6 +60,8 @@
     this.cw = 0; this.ch = 0;
     this.wx = {}; this.wxKey = ''; this.flash = 0; this.nextFlash = 0; this.flashes = 0;   // v51
     this.peek = null; this.nextPeek = null; this.peeks = 0;   // v52
+    this.dragons = []; this.nextDragon = 0; this.dragonVisits = 0; this.lastDragonStyle = '';   // v63
+    this.tintCv = null;
   }
   View.prototype.sync = function () {
     var c = this.canvas, o = this.ov;
@@ -138,6 +143,62 @@
     }
     this.birds = keep;
   };
+  var DRAGON_GAP = [12, 26];   // seconds between dragon flybys
+  View.prototype.spawnDragon = function (forcedColor) {
+    var keys = (window.CSAddons && window.CSAddons.DRAGON_KEYS) || ['white', 'red', 'black', 'blue', 'gold', 'green'];
+    var style = forcedColor && keys.indexOf(forcedColor) >= 0 ? forcedColor : null;
+    if (!style) {
+      var pool = keys.filter(function (k) { return k !== this.lastDragonStyle; }, this);
+      style = pool[Math.floor(Math.random() * pool.length)] || keys[0];
+    }
+    this.lastDragonStyle = style;
+    // Choose a dramatic diagonal or sweeping flight path across the map
+    var leftToRight = Math.random() < 0.5;
+    var y0 = rnd(0.18, 0.82);
+    var dy = rnd(-0.28, 0.28);
+    var x0 = leftToRight ? -0.18 : 1.18;
+    var dx = leftToRight ? 1.36 : -1.36;
+    var len = Math.hypot(dx, dy) || 1;
+    var speed = rnd(0.085, 0.125);
+    this.dragons.push({
+      x: forcedColor ? 0.52 : x0,
+      y: forcedColor ? 0.42 : y0,
+      vx: (dx / len) * speed,
+      vy: (dy / len) * speed,
+      style: style,
+      ph: rnd(0, 6.28),
+      glidePh: rnd(0, 6.28),
+      scale: rnd(0.92, 1.14)
+    });
+    this.dragonVisits++;
+  };
+  View.prototype.drawDragons = function (ctx, W, H, dt, still) {
+    if (!window.CSAddons || !window.CSAddons.drawDragon) return;
+    var keep = [];
+    var cols = Math.max(4, (this.fx && this.fx.cols) || 20);
+    // Roughly the size of a small dragon monster on the map (~1.45 cells body scale -> ~3.5 cells wingspan)
+    var baseSize = Math.max(22, Math.min(56, Math.max((W / cols) * 1.15, Math.min(W, H) * 0.085)));
+    for (var i = 0; i < this.dragons.length; i++) {
+      var d = this.dragons[i];
+      if (!still) {
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        d.ph += dt * 1.55;
+        d.glidePh += dt * 0.85;
+      }
+      if (d.x > -0.28 && d.x < 1.28 && d.y > -0.28 && d.y < 1.28) keep.push(d);
+      var px = d.x * W, py = d.y * H;
+      var heading = Math.atan2(d.vy * H, d.vx * W);
+      var glide = Math.max(0, Math.sin(d.glidePh));
+      glide = glide * glide;
+      var sz = baseSize * d.scale;
+      // Soft dark drifting ground shadow offset down-right so it looks high above the map
+      window.CSAddons.drawDragon(ctx, px + sz * 0.55, py + sz * 0.85, sz * 0.94, heading, d.ph, glide, d.style, true);
+      // Colored animated dragon soaring above
+      window.CSAddons.drawDragon(ctx, px, py, sz, heading, d.ph, glide, d.style, false);
+    }
+    this.dragons = keep;
+  };
   View.prototype.frame = function (dt) {
     if (!this.ov.isConnected || !this.canvas.isConnected) return false;
     var vis = this.sync();
@@ -148,7 +209,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     var W = this.cw, H = this.ch, still = reduced();
     this.t += dt;
-    if (wxOn(this.fx)) this.drawWx(ctx, W, H, dt, still);
+    if (wxOn(this.fx) || hasLights(this.fx)) this.drawWx(ctx, W, H, dt, still);
     if (this.fx.clouds.on) {
       if (!still) for (var i = 0; i < this.clouds.length; i++) { this.clouds[i].x += this.clouds[i].v * dt; if (this.clouds[i].x > 1) this.clouds[i].x -= 1; }
       this.drawClouds(ctx, W, H, still);
@@ -162,9 +223,22 @@
       }
       this.drawBirds(ctx, W, H, dt);
     }
+    if (this.fx.dragons) {
+      if (!still) {
+        this.nextDragon -= dt;
+        if (this.nextDragon <= 0 && this.dragons.length < 2) {
+          this.spawnDragon();
+          this.nextDragon = rnd(DRAGON_GAP[0], DRAGON_GAP[1]);
+        }
+      }
+      this.drawDragons(ctx, W, H, dt, still);
+    }
     this.ov.setAttribute('data-fx', JSON.stringify({ clouds: this.fx.clouds.on ? this.clouds.length : 0, opacity: this.fx.clouds.opacity, birds: this.fx.birds.on && !still, flying: this.birds.length, visits: this.visits, still: still,
       snow: this.fx.snow, rain: this.fx.rain, mist: !!this.fx.mist, embers: this.fx.embers, tint: this.fx.tint, flashes: this.flashes,
-      wildlife: !!this.fx.wildlife, peeks: this.peeks, peeking: !!this.peek }));
+      wildlife: !!this.fx.wildlife, peeks: this.peeks, peeking: !!this.peek,
+      lights: hasLights(this.fx) ? this.fx.lights.length : 0,
+      dragons: !!this.fx.dragons, dragonsFlying: this.dragons.length, dragonVisits: this.dragonVisits,
+      dragonColors: this.dragons.map(function (d) { return d.style; }) }));
     if (this.fx.wildlife) this.drawPeek(ctx, W, H, dt, still); else this.ov.removeAttribute('data-peek');
     if (!this.peek) this.ov.removeAttribute('data-peek');
     return true;
@@ -411,9 +485,13 @@
     var v = null;
     for (var i = 0; i < views.length; i++) if (views[i].canvas === canvas) v = views[i];
     var cover = fx && Array.isArray(fx.cover) ? fx.cover : null;   // v52
+    var lights = fx && Array.isArray(fx.lights) ? fx.lights : null;   // v63
+    var cols = fx && Number(fx.cols) ? Number(fx.cols) : 20;   // v63
     fx = fx ? cleanFx(fx) : null;
     if (fx && cover) fx.cover = cover;
-    if (!fx || !(fx.clouds.on || fx.birds.on || wxOn(fx) || fx.wildlife)) {
+    if (fx && lights && lights.length) fx.lights = lights;
+    if (fx) fx.cols = cols;
+    if (!fx || !(fx.clouds.on || fx.birds.on || wxOn(fx) || fx.wildlife || fx.dragons || hasLights(fx))) {
       if (v) { v.ov.remove(); views = views.filter(function (x) { return x !== v; }); }
       var old = parent.querySelector(':scope > canvas.fxoverlay[data-for="' + canvas.id + '"]'); if (old) old.remove();
       return;
@@ -432,6 +510,8 @@
     if (!fx.birds.on) v.birds = [];
     if (fx.wildlife && (!prev || !prev.wildlife)) { v.peek = null; v.nextPeek = rnd(1.5, 4); }   // v52
     if (!fx.wildlife) v.peek = null;
+    if (fx.dragons && (!prev || !prev.dragons)) { v.dragons = []; v.nextDragon = rnd(1.2, 3.2); }   // v63
+    if (!fx.dragons) v.dragons = [];
     v.sync();
     kick();
     // static first paint (also for reduced motion, where nothing moves)
@@ -472,21 +552,89 @@
     var w = this.wx, U = Math.min(W, H), sc = Math.max(0.7, Math.min(2.2, U / 320));
     if (still) dt = 0;
     // tint first, so weather particles stay bright on top
+    var lights = hasLights(f) ? f.lights : null;
+    var cellPx = W / Math.max(2, f.cols || 20);
     if (TINTS[f.tint]) {
       var T = TINTS[f.tint];
-      ctx.save();
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.fillStyle = T[0] + T[1] + ')'; ctx.fillRect(0, 0, W, H);
-      ctx.globalCompositeOperation = 'source-over';
-      var vg = ctx.createRadialGradient(W / 2, H / 2, U * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
-      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(5,5,20,' + T[2] + ')');
-      ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
-      if (f.tint === 'torchlight') {   // warm glow in the middle, like torchlight on the table
-        var tg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, U * 0.6);
-        tg.addColorStop(0, 'rgba(255,170,70,0.16)'); tg.addColorStop(1, 'rgba(255,170,70,0)');
-        ctx.fillStyle = tg; ctx.fillRect(0, 0, W, H);
+      if (lights) {
+        // v63: composite Day/Night tint onto offscreen canvas and punch radial bright+dim light pools through darkness
+        if (!this.tintCv) this.tintCv = document.createElement('canvas');
+        var tc = this.tintCv, iw = Math.max(1, Math.round(W)), ih = Math.max(1, Math.round(H));
+        if (tc.width !== iw || tc.height !== ih) { tc.width = iw; tc.height = ih; }
+        var tctx = tc.getContext('2d');
+        tctx.setTransform(1, 0, 0, 1, 0, 0);
+        tctx.clearRect(0, 0, iw, ih);
+        // Slightly richer darkness layer when light sources are active so lit pools pop cleanly
+        var baseA = Math.min(0.68, T[1] + 0.22);
+        tctx.fillStyle = f.tint === 'moonlight' ? ('rgba(14,24,62,' + baseA + ')')
+          : f.tint === 'arctic' ? ('rgba(30,55,98,' + baseA + ')')
+          : f.tint === 'torchlight' ? ('rgba(28,16,8,' + Math.min(0.68, T[2] + 0.16) + ')')
+          : ('rgba(65,34,28,' + baseA + ')');
+        tctx.fillRect(0, 0, iw, ih);
+        var vg0 = tctx.createRadialGradient(iw / 2, ih / 2, U * 0.35, iw / 2, ih / 2, Math.max(iw, ih) * 0.75);
+        vg0.addColorStop(0, 'rgba(0,0,0,0)'); vg0.addColorStop(1, 'rgba(5,5,20,' + T[2] + ')');
+        tctx.fillStyle = vg0; tctx.fillRect(0, 0, iw, ih);
+        tctx.globalCompositeOperation = 'destination-out';
+        for (var li = 0; li < lights.length; li++) {
+          var L = lights[li];
+          var lx = L.x * iw, ly = L.y * ih;
+          var flk = (L.flicker && !still) ? (1 + 0.035 * Math.sin(this.t * 8.5 + li * 2.1)) : 1;
+          var rb = (L.bright / 5) * cellPx * flk;
+          var rd = (L.dim / 5) * cellPx * flk;
+          var lg = tctx.createRadialGradient(lx, ly, 0, lx, ly, Math.max(1, rd));
+          lg.addColorStop(0, 'rgba(0,0,0,1)');
+          lg.addColorStop(Math.max(0.05, Math.min(0.85, rb / Math.max(1, rd))), 'rgba(0,0,0,0.92)');
+          lg.addColorStop(0.88, 'rgba(0,0,0,0.42)');
+          lg.addColorStop(1, 'rgba(0,0,0,0)');
+          tctx.fillStyle = lg; tctx.beginPath(); tctx.arc(lx, ly, rd, 0, Math.PI * 2); tctx.fill();
+        }
+        tctx.globalCompositeOperation = 'source-over';
+        ctx.save();
+        ctx.drawImage(tc, 0, 0, W, H);
+        // Subtle warm glow inside each illuminated pool
+        for (var lj = 0; lj < lights.length; lj++) {
+          var L2 = lights[lj], rgb = L2.rgb || '255,180,80';
+          var flk2 = (L2.flicker && !still) ? (0.88 + 0.12 * Math.sin(this.t * 9.2 + lj * 1.7)) : 1;
+          var lx2 = L2.x * W, ly2 = L2.y * H, rb2 = (L2.bright / 5) * cellPx * flk2;
+          var gg = ctx.createRadialGradient(lx2, ly2, 0, lx2, ly2, Math.max(1, rb2));
+          gg.addColorStop(0, 'rgba(' + rgb + ',' + (0.24 * flk2).toFixed(3) + ')');
+          gg.addColorStop(0.7, 'rgba(' + rgb + ',' + (0.09 * flk2).toFixed(3) + ')');
+          gg.addColorStop(1, 'rgba(' + rgb + ',0)');
+          ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(lx2, ly2, rb2, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = T[0] + T[1] + ')'; ctx.fillRect(0, 0, W, H);
+        ctx.globalCompositeOperation = 'source-over';
+        var vg = ctx.createRadialGradient(W / 2, H / 2, U * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+        vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(5,5,20,' + T[2] + ')');
+        ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+        if (f.tint === 'torchlight') {   // warm glow in the middle, like torchlight on the table
+          var tg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, U * 0.6);
+          tg.addColorStop(0, 'rgba(255,170,70,0.16)'); tg.addColorStop(1, 'rgba(255,170,70,0)');
+          ctx.fillStyle = tg; ctx.fillRect(0, 0, W, H);
+        }
+        if (f.tint === 'arctic') { ctx.fillStyle = 'rgba(190,220,255,0.08)'; ctx.fillRect(0, 0, W, H); }
+        ctx.restore();
       }
-      if (f.tint === 'arctic') { ctx.fillStyle = 'rgba(190,220,255,0.08)'; ctx.fillRect(0, 0, W, H); }
+    } else if (lights) {
+      // Daylight mode: draw subtle warm bright & dim light rings so DM/table can read exact radii
+      ctx.save();
+      for (var lk = 0; lk < lights.length; lk++) {
+        var L3 = lights[lk], rgb3 = L3.rgb || '255,190,90';
+        var lx3 = L3.x * W, ly3 = L3.y * H;
+        var rb3 = (L3.bright / 5) * cellPx, rd3 = (L3.dim / 5) * cellPx;
+        var dg = ctx.createRadialGradient(lx3, ly3, 0, lx3, ly3, Math.max(1, rb3));
+        dg.addColorStop(0, 'rgba(' + rgb3 + ',0.16)');
+        dg.addColorStop(1, 'rgba(' + rgb3 + ',0)');
+        ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(lx3, ly3, rb3, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(' + rgb3 + ',0.55)'; ctx.lineWidth = 1.5; ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(lx3, ly3, rb3, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = 'rgba(' + rgb3 + ',0.35)'; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.arc(lx3, ly3, rd3, 0, Math.PI * 2); ctx.stroke();
+      }
       ctx.restore();
     }
     if (w.mist) {
@@ -686,5 +834,7 @@
     cleanWx: cleanWx, wxOn: function (fx) { return wxOn(cleanFx(fx)); }, WX: WX,
     ping: ping, pingDetach: pingDetach, activePings: activePings, PING_MS: PING_MS,
     _views: function () { return views.length; },
-    __birds: function () { return views.some(function (v) { return v.birds.some(function (b) { return b.x > 0.2 && b.x < 0.8; }); }); } };
+    __birds: function () { return views.some(function (v) { return v.birds.some(function (b) { return b.x > 0.2 && b.x < 0.8; }); }); },
+    __dragons: function () { return views.reduce(function (n, v) { return n + v.dragons.length; }, 0); },
+    __spawnDragon: function (color) { views.forEach(function (v) { if (v.fx && v.fx.dragons) { v.spawnDragon(color || 'red'); v.frame(0); } }); return views.reduce(function (n, v) { return n + v.dragons.length; }, 0); } };
 })();

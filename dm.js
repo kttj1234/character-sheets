@@ -303,7 +303,7 @@
   }
   function saveMap() { rememberSpots(); clearTimeout(saveT); saveT = setTimeout(function () { if (M && window.CSMap) window.CSMap.save(MKEY, bundle()); }, 250); }
   function loadMapLib() {
-    return loadScript('map.js').then(function () { return loadScript('fx.js').catch(function () { /* add-ons optional */ }); });
+    return loadScript('map.js').then(function () { return loadScript('map-addons.js').catch(function () {}); }).then(function () { return loadScript('fx.js').catch(function () { /* add-ons optional */ }); });
   }
   function uid() { return Math.random().toString(36).slice(2, 9); }
 
@@ -369,6 +369,7 @@
       var pk = tokenPick(t); if (pk) o.pick = pk;   // v30
       if (t.size) o.size = window.CSMap.normSize(t.size);   // v44
       miniFields(t, o);   // v46: which bundled 3D mini the token shows
+      if (addonMaster('statuses') && Array.isArray(t.statuses) && t.statuses.length) o.statuses = t.statuses.slice();   // v63
       return o;
     });
   }
@@ -382,7 +383,13 @@
       fx: fxTable(MM, isViewer(p)),   // v41/v42: this table's add-ons, if the master switch allows
       minis: minisFor(MM, isViewer(p)),   // v44: mini-style tokens for this viewer on this table
       ping: isViewer(p) ? pingDm(MM) : pingPlayers(MM),   // v51: may this viewer ping on this table
-      props: propsFor(MM, isViewer(p)) };   // v52: map props (players never get DM-hidden props)
+      props: propsFor(MM, isViewer(p)),   // v52: map props (players never get DM-hidden props)
+      aoe: aoeFor(MM),   // v63: spell templates
+      pins: pinsFor(MM, false),   // v63: public map pins ONLY (never dmOnly!)
+      strokes: strokesFor(MM),   // v63: freehand strokes
+      hazards: hazardsFor(MM),   // v63: lingering ground hazards
+      statusesOn: addonMaster('statuses'),   // v63: token status icons
+      ruler: addonMaster('ruler') };   // v63: distance ruler
   }
   function sendMapTo(pid) {
     if (!session || !MAP_ON || !M) return;
@@ -534,17 +541,61 @@
     } catch (_) { /* ignore */ }
   }
   /* ---------------- map drawing (DM) ---------------- */
+  /* v63: 8 new map add-ons helpers */
+  function addonMaster(k) { return settings()[k] === true; }
+  function aoeOf(TB) { if (!TB) return []; if (!Array.isArray(TB.aoe)) TB.aoe = []; return TB.aoe; }
+  function pinsOf(TB) { if (!TB) return []; if (!Array.isArray(TB.pins)) TB.pins = []; return TB.pins; }
+  function strokesOf(TB) { if (!TB) return []; if (!Array.isArray(TB.strokes)) TB.strokes = []; return TB.strokes; }
+  function hazardsOf(TB) { if (!TB) return []; if (!Array.isArray(TB.hazards)) TB.hazards = []; return TB.hazards; }
+  function aoeFor(TB) { return addonMaster('aoe') && TB && Array.isArray(TB.aoe) && TB.aoe.length ? TB.aoe.slice() : []; }
+  function pinsFor(TB, isDm) {
+    if (!addonMaster('pins') || !TB || !Array.isArray(TB.pins) || !TB.pins.length) return [];
+    return isDm ? TB.pins.slice() : TB.pins.filter(function (p) { return p && !p.dmOnly; });
+  }
+  function strokesFor(TB) { return addonMaster('draw') && TB && Array.isArray(TB.strokes) && TB.strokes.length ? TB.strokes.slice() : []; }
+  function hazardsFor(TB) { return addonMaster('hazards') && TB && Array.isArray(TB.hazards) && TB.hazards.length ? TB.hazards.slice() : []; }
+  function lightsFor(TB, isDm) {
+    if (!addonMaster('lights') || !TB || !window.CSAddons || !window.CSAddons.LIGHT_PRESETS) return [];
+    var P = window.CSAddons.LIGHT_PRESETS, out = [];
+    (TB.tokens || []).forEach(function (t) {
+      if (!t || !t.light || !P[t.light] || t.light === 'off') return;
+      if (!isDm && (t.hidden || (TB.fogOn && window.CSMap.isFogged(TB.fog, t.x, t.y)))) return;
+      var d = P[t.light];
+      out.push({ x: t.x, y: t.y, preset: t.light, bright: d.bright, dim: d.dim, rgb: d.rgb, flicker: d.flicker });
+    });
+    if (propsMaster()) {
+      (TB.props || []).forEach(function (p) {
+        if (!p || !p.light || !P[p.light] || p.light === 'off') return;
+        if (!isDm && (TB.fogOn && window.CSMap.isFogged(TB.fog, p.x, p.y))) return;
+        var d = P[p.light];
+        out.push({ x: p.x, y: p.y, preset: p.light, bright: d.bright, dim: d.dim, rgb: d.rgb, flicker: d.flicker });
+      });
+    }
+    return out;
+  }
+  var aoeCfg = { shape: 'circle', ft: 20, color: 'fire' };
+  var pinCfg = { kind: 'party', label: 'Party is here', dmOnly: false };
+  var drawCfg = { color: '#f5b82e', width: 'medium' };
+  var hazCfg = { kind: 'fire', ft: 15 };
+  var lastRulerText = '';
+
   function drawMap() {
     drawLocalDisplay();
     if (!mapCanvas || !M || dmTab !== 'map') return;
     window.CSMap.fitCanvas(mapCanvas, mapBox, M.w, M.h);
     window.CSMap.draw(mapCanvas, { img: M.img, grid: M.grid, cols: M.cols, fog: M.fogOn ? M.fog : null, tokens: M.tokens.map(withPick), dm: true,
-      previewRect: drag && drag.kind === 'rect' ? drag : null, redraw: drawMap, minis: minisDm(M), props: propsDm(M), propSel: selectedProp });
+      previewRect: drag && drag.kind === 'rect' ? drag : null, redraw: drawMap, minis: minisDm(M), props: propsDm(M), propSel: selectedProp,
+      aoe: aoeFor(M), aoePreview: drag && drag.kind === 'aoe' ? drag : null,
+      pins: pinsFor(M, true),
+      strokes: strokesFor(M), liveStroke: drag && drag.kind === 'draw' ? drag.stroke : null,
+      hazards: hazardsFor(M),
+      statusesOn: addonMaster('statuses'),
+      ruler: drag && drag.kind === 'ruler' ? drag : null });
     fxUpdate();
   }
   /* v41: overlay add-ons. The DM's own map previews whatever is on; displays and players get what their setting allows. */
   /* v42: add-ons are per table. Master switches (Settings) gate everything. */
-  var WX_KEYS = ['snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'wildlife'];   // v51 master switches (+ v52 peeking wildlife)
+  var WX_KEYS = ['snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'wildlife', 'dragons'];   // v51 master switches (+ v52 peeking wildlife, + v63 flying dragons)
   function fxMasters() {
     var st = settings(), o = { clouds: st.clouds === true, birds: st.birds === true };
     WX_KEYS.forEach(function (k) { o[k] = st[k] === true; });
@@ -570,19 +621,34 @@
     if (!m.embers) o.embers = 'off';
     if (!m.tint) o.tint = 'off';
     o.wildlife = !!F.wildlife && m.wildlife;   // v52
+    o.dragons = !!F.dragons && m.dragons;   // v63
     return o;
   }
   function fxTable(TB, isDisplay) {
     var o = fxGated(TB);
     var c = o ? window.CSFx.forClient(o, isDisplay) : null;
     if (c && c.wildlife) c.cover = coverFor(TB, isDisplay);   // v52
+    if (c) {
+      c.cols = TB ? TB.cols : 20;
+      var lts = lightsFor(TB, false);
+      if (lts.length) c.lights = lts;
+    }
     return c;
   }
   function fxFor(kind, TB) {
     if (!window.CSFx || !TBL) return null;
     TB = TB || M;
     if (!TB) return null;
-    if (kind === 'dm') { var g = fxGated(TB); if (g && g.wildlife) g.cover = coverFor(TB, true); return g; }   // v52
+    if (kind === 'dm') {
+      var g = fxGated(TB);
+      if (g && g.wildlife) g.cover = coverFor(TB, true);   // v52
+      if (g) {
+        g.cols = TB.cols || 20;
+        var dlts = lightsFor(TB, true);
+        if (dlts.length) g.lights = dlts;
+      }
+      return g;
+    }
     return fxTable(TB, kind === 'display');
   }
   function fxUpdate() {
@@ -603,6 +669,29 @@
     }
     lpStart(e, p);   // v51: long-press on an empty spot pings
     try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+    if (mapTool === 'aoe' && addonMaster('aoe')) {
+      drag = { kind: 'aoe', shape: aoeCfg.shape, ft: aoeCfg.ft, color: aoeCfg.color, x: p.x, y: p.y, angle: 0 };
+      drawMap();
+      return;
+    }
+    if (mapTool === 'ruler' && addonMaster('ruler')) {
+      drag = { kind: 'ruler', x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+      drawMap();
+      return;
+    }
+    if (mapTool === 'pin' && addonMaster('pins')) {
+      drag = { kind: 'pin', x: p.x, y: p.y };
+      return;
+    }
+    if (mapTool === 'draw' && addonMaster('draw')) {
+      drag = { kind: 'draw', stroke: { id: 'st-' + uid(), color: drawCfg.color, width: drawCfg.width, pts: [[p.x, p.y]] } };
+      drawMap();
+      return;
+    }
+    if (mapTool === 'hazard' && addonMaster('hazards')) {
+      drag = { kind: 'hazard', x: p.x, y: p.y };
+      return;
+    }
     if (mapTool === 'move') {
       var t = window.CSMap.tokenAt(M.tokens, p.x, p.y, M.cols, 1 / aspect(), null, minisDm(M));
       if (!t && propsMaster() && propsOf(M).length) {   // v52: no token here -> maybe a prop (tokens win when they overlap)
@@ -635,7 +724,26 @@
     if (drag.kind === 'token') { drag.t.x = Math.max(0, Math.min(1, p.x + (drag.dx || 0))); drag.t.y = Math.max(0, Math.min(1, p.y + (drag.dy || 0))); drawMap(); }
     else if (drag.kind === 'prop') { drag.p.x = Math.max(0, Math.min(1, p.x + (drag.dx || 0))); drag.p.y = Math.max(0, Math.min(1, p.y + (drag.dy || 0))); drawMap(); }
     else if (drag.kind === 'rect') { drag.x1 = p.x; drag.y1 = p.y; drawMap(); }
-    else { window.CSMap.fogBrush(M.fog, p.x, p.y, brushSize, drag.val); drawMap(); }
+    else if (drag.kind === 'aoe') {
+      if (drag.shape === 'cone' || drag.shape === 'line') {
+        if (Math.hypot(p.x - drag.x, p.y - drag.y) > 0.008) drag.angle = Math.atan2((p.y - drag.y) * aspect(), p.x - drag.x);
+      } else { drag.x = p.x; drag.y = p.y; }
+      drawMap();
+    } else if (drag.kind === 'ruler') {
+      drag.x1 = p.x; drag.y1 = p.y;
+      if (window.CSAddons && window.CSAddons.measureDist && mapCanvas) {
+        var rm = window.CSAddons.measureDist(drag.x0, drag.y0, drag.x1, drag.y1, M.cols, mapCanvas.width, mapCanvas.height);
+        lastRulerText = rm.label;
+        var ro = document.getElementById('map-ruler-readout'); if (ro) ro.textContent = 'Measured: ' + rm.label;
+      }
+      drawMap();
+    } else if (drag.kind === 'draw') {
+      var pts = drag.stroke.pts, prev = pts[pts.length - 1];
+      if (!prev || Math.hypot(p.x - prev[0], p.y - prev[1]) >= 0.004) pts.push([p.x, p.y]);
+      drawMap();
+    } else if (drag.kind === 'pin' || drag.kind === 'hazard') {
+      drag.x = p.x; drag.y = p.y;
+    } else { window.CSMap.fogBrush(M.fog, p.x, p.y, brushSize, drag.val); drawMap(); }
   }
   function onUp(e) {
     lpCancel();
@@ -647,9 +755,25 @@
     if (lpFired) { lpFired = false; drag = null; drawMap(); saveMap(); broadcastMap(); renderFogInfo(); return; }
     if (!drag || !M) { drag = null; return; }
     if (drag.kind === 'rect') window.CSMap.fogRect(M.fog, drag.x0, drag.y0, drag.x1, drag.y1, drag.val);
+    if (drag.kind === 'aoe') {
+      aoeOf(M).push({ id: 'aoe-' + uid(), shape: drag.shape, ft: drag.ft, color: drag.color, x: drag.x, y: drag.y, angle: Math.round((drag.angle || 0) * 1000) / 1000 });
+    } else if (drag.kind === 'ruler') {
+      drag = null; drawMap(); return;
+    } else if (drag.kind === 'pin') {
+      var pLbl = (document.getElementById('pin-label') ? document.getElementById('pin-label').value : pinCfg.label) || '';
+      pinsOf(M).push({ id: 'pin-' + uid(), kind: pinCfg.kind, label: pLbl.trim().slice(0, 36), x: drag.x, y: drag.y, dmOnly: !!pinCfg.dmOnly });
+    } else if (drag.kind === 'draw') {
+      var st = drag.stroke;
+      if (st.pts.length === 1) st.pts.push([Math.min(1, st.pts[0][0] + 0.004), st.pts[0][1]]);
+      strokesOf(M).push(st);
+    } else if (drag.kind === 'hazard') {
+      hazardsOf(M).push({ id: 'haz-' + uid(), kind: hazCfg.kind, ft: hazCfg.ft, x: drag.x, y: drag.y });
+    }
     var wasProp = drag.kind === 'prop';
+    var wasAddon = drag.kind === 'aoe' || drag.kind === 'pin' || drag.kind === 'draw' || drag.kind === 'hazard';
     drag = null; drawMap(); saveMap(); broadcastMap(); renderFogInfo();
     if (wasProp) renderPropsCard();
+    if (wasAddon) renderAddonsToolsCard();
   }
   var selectedTok = null;
   function selectToken(id) { selectedTok = id; renderTokenList(); }
@@ -1535,7 +1659,7 @@
 
   function toolBtn(id, label) {
     return el('button', { type: 'button', class: 'btn alt small maptool' + (mapTool === id ? ' on' : ''), id: 'map-tool-' + id, 'aria-pressed': mapTool === id ? 'true' : 'false', text: label,
-      onclick: function () { mapTool = id; renderMapTools(); } });
+      onclick: function () { mapTool = (id !== 'move' && mapTool === id) ? 'move' : id; if (mapTool !== 'ruler') lastRulerText = ''; renderMapTools(); renderAddonsToolsCard(); } });
   }
   function renderMapTools() {
     var box = document.getElementById('map-tools'); if (!box || !M) return;
@@ -1548,8 +1672,20 @@
       el('p', { class: 'phint', id: 'map-fog-info' })
     ] : [];
     if (mapTool === 'ping' && !pingDm(M)) mapTool = 'move';
-    var pingTool = pingDm(M) ? [toolBtn('ping', '\u25ce Ping')] : [];
-    box.replaceChildren.apply(box, [el('div', { class: 'maprow' }, [toolBtn('move', 'Move tokens')].concat(pingTool))].concat(fogTools));
+    if (mapTool === 'aoe' && !addonMaster('aoe')) mapTool = 'move';
+    if (mapTool === 'ruler' && !addonMaster('ruler')) mapTool = 'move';
+    if (mapTool === 'pin' && !addonMaster('pins')) mapTool = 'move';
+    if (mapTool === 'draw' && !addonMaster('draw')) mapTool = 'move';
+    if (mapTool === 'hazard' && !addonMaster('hazards')) mapTool = 'move';
+    var extraTools = [];
+    if (pingDm(M)) extraTools.push(toolBtn('ping', '\u25ce Ping'));
+    if (addonMaster('ruler')) extraTools.push(toolBtn('ruler', '\uD83D\uDCCF Measure'));
+    if (addonMaster('aoe')) extraTools.push(toolBtn('aoe', '\uD83D\uDD25 Spell AoE'));
+    if (addonMaster('pins')) extraTools.push(toolBtn('pin', '\uD83D\uDCCD Drop pin'));
+    if (addonMaster('draw')) extraTools.push(toolBtn('draw', '\u270F\uFE0F Draw'));
+    if (addonMaster('hazards')) extraTools.push(toolBtn('hazard', '\u2728 Hazard'));
+    var rulerInfo = addonMaster('ruler') && mapTool === 'ruler' ? [el('p', { class: 'phint', id: 'map-ruler-readout', text: lastRulerText ? ('Measured: ' + lastRulerText) : 'Drag between any two spots on the map to measure distance in feet (5 ft per square).' })] : [];
+    box.replaceChildren.apply(box, [el('div', { class: 'maprow' }, [toolBtn('move', 'Move tokens')].concat(extraTools))].concat(rulerInfo, fogTools));
     if (pingDm(M) && !document.getElementById('map-ping-hint')) box.append(el('p', { class: 'phint', id: 'map-ping-hint', text: 'Ping: choose \u201c\u25ce Ping\u201d and tap the map, or Shift+click / press and hold an empty spot. Everyone on this table sees a pulsing ring.' }));
     if (!pingDm(M)) { var ph = document.getElementById('map-ping-hint'); if (ph) ph.remove(); }
     renderFogInfo();
@@ -1618,6 +1754,67 @@
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeColorPop(); });
   function withPick(t) { var c = {}, pk = tokenPick(t); Object.keys(t).forEach(function (k) { c[k] = t[k]; }); if (pk) c.pick = pk; else delete c.pick; return c; }
+  function closeStatusPop() { var p = document.getElementById('tok-status-pop'); if (p) p.remove(); }
+  function openStatusPop(t, anchor) {
+    var was = document.getElementById('tok-status-pop');
+    var same = was && was.getAttribute('data-token') === t.id;
+    closeStatusPop();
+    if (same || !window.CSAddons) return;
+    var A = window.CSAddons;
+    function curList() { return Array.isArray(t.statuses) ? t.statuses : []; }
+    var btns = A.STATUS_ORDER.map(function (k) {
+      var d = A.STATUS_DEFS[k], on = curList().indexOf(k) >= 0;
+      return el('button', { type: 'button', class: 'btn alt small tokstopt' + (on ? ' on' : ''), 'data-status': k, 'aria-pressed': String(on),
+        text: d.sym + ' ' + d.label,
+        onclick: function (ev) {
+          var arr = curList().slice(), idx = arr.indexOf(k);
+          if (idx >= 0) arr.splice(idx, 1); else arr.push(k);
+          if (arr.length) t.statuses = arr; else delete t.statuses;
+          ev.currentTarget.classList.toggle('on', idx < 0);
+          ev.currentTarget.setAttribute('aria-pressed', String(idx < 0));
+          saveMap(); drawMap(); broadcastMap(); renderTokenList();
+        } });
+    });
+    var pop = el('div', { class: 'tokpop tokstatuspop', id: 'tok-status-pop', role: 'dialog', 'aria-label': 'Statuses for ' + t.name, 'data-token': t.id }, [
+      el('div', { class: 'tokpophd' }, [el('span', { text: 'Statuses: ' + t.name }),
+        el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close statuses', text: '×', onclick: closeStatusPop })]),
+      el('div', { class: 'tokstgrid' }, btns),
+      el('div', { class: 'tokpoprow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'tok-status-clear', text: 'Clear all', onclick: function () { delete t.statuses; closeStatusPop(); saveMap(); drawMap(); broadcastMap(); renderTokenList(); } })])]);
+    document.body.append(pop);
+    var a = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+    var left = Math.max(6, Math.min(window.innerWidth - pw - 6, a.left));
+    var top = a.bottom + 6 + ph > window.innerHeight && a.top - ph - 6 > 0 ? a.top - ph - 6 : a.bottom + 6;
+    pop.style.left = Math.round(left + window.scrollX) + 'px'; pop.style.top = Math.round(top + window.scrollY) + 'px';
+  }
+  document.addEventListener('click', function (e) {
+    var p = document.getElementById('tok-status-pop');
+    if (p && !p.contains(e.target) && !(e.target.closest && e.target.closest('.tokstatusbtn'))) closeStatusPop();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeStatusPop(); });
+  function tokenAddonControls(t) {
+    var out = [], A = window.CSAddons;
+    if (!A) return out;
+    if (addonMaster('lights')) {
+      var lsel = el('select', { class: 'mapsizesel toklight', 'aria-label': 'Light aura for ' + t.name, 'data-token-light': t.id },
+        A.LIGHT_ORDER.map(function (k) {
+          var o = el('option', { value: k === 'off' ? '' : k, text: A.LIGHT_PRESETS[k].label });
+          if ((t.light || '') === (k === 'off' ? '' : k)) o.selected = true;
+          return o;
+        }));
+      lsel.addEventListener('change', function () {
+        if (lsel.value) t.light = lsel.value; else delete t.light;
+        saveMap(); drawMap(); broadcastMap();
+      });
+      out.push(lsel);
+    }
+    if (addonMaster('statuses')) {
+      var cnt = Array.isArray(t.statuses) ? t.statuses.length : 0;
+      out.push(el('button', { type: 'button', class: 'btn alt small tokstatusbtn' + (cnt ? ' on' : ''), 'data-token-statuses': t.id, 'aria-haspopup': 'dialog',
+        text: cnt ? ('Statuses (' + cnt + ')') : 'Statuses',
+        onclick: function (e) { e.stopPropagation(); openStatusPop(t, e.currentTarget); } }));
+    }
+    return out;
+  }
   function renderTokenList() {
     var box = document.getElementById('map-tokens'); if (!box || !M) return;
     var cg = document.getElementById('map-clear-ghosts');
@@ -1629,7 +1826,7 @@
         el('span', { class: 'maptokname' + (t.ghost && ghostsOn() ? ' maptokghost' : ''), text: t.name + (t.ghost && ghostsOn() ? ' (ghost)' : t.kind === 'pc' && !t.online ? ' (offline)' : '') }),
         t.kind === 'monster' && t.ruleset === '2024' ? el('span', { class: 'badge ruleset2024 maptok24', text: '2024' }) : null,
         t.kind === 'monster' && monsterStat(t.name, t.ruleset || '2014') ? el('button', { type: 'button', class: 'btn alt small maptokstat', 'data-monster-stats': t.id, text: 'Stats', onclick: function () { openMonsterStats(t); } }) : null,
-        ].concat(miniControls(t) || [], [
+        ].concat(miniControls(t) || [], tokenAddonControls(t), [
         el('button', { type: 'button', class: 'btn alt small', text: t.hidden ? 'Show' : 'Hide', 'aria-label': (t.hidden ? 'Show ' : 'Hide ') + t.name, onclick: function () { t.hidden = !t.hidden; saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }),
         t.kind === 'pc' ? tablePicker(t.sheetId, t.name, 'mappick') : null,
         t.kind === 'pc' && t.fam ? el('button', { type: 'button', class: 'btn alt small danger dmremove famremove', text: 'Remove', 'aria-label': 'Remove ' + t.name + ' from the table', onclick: function () { if (window.confirm('Remove ' + t.name + ' from the table? The player can bring it again.')) { removeFamiliar(t.sheetId); } } }) :
@@ -1717,6 +1914,11 @@
       kids.push(segPick('fx-wildlife', 'Peeking wildlife on this table', [['off', 'Off'], ['on', 'On']], F.wildlife ? 'on' : 'off', function (v) { F.wildlife = v === 'on'; fxChanged(); refreshSeg('fx-wildlife', v); }));
       if (F.wildlife) kids.push(el('p', { class: 'phint', text: 'Every so often a fox, rabbit, deer, owl, raccoon or squirrel pops its head out from behind a bush, tree, rock or other prop, looks around, and ducks back in. With no props it peeks from a little tuft near the edge of the map.' }));
     }
+    if (ms.dragons) {   // v63: Flying dragons (single switch, 6 colored styles)
+      kids.push(el('h3', { class: 'fxh', text: 'Flying dragons' }));
+      kids.push(chk('fx-dragons-on', 'Flying dragons on this table', F.dragons, function (v) { F.dragons = v; redo(); }));
+      if (F.dragons) kids.push(el('p', { class: 'phint', text: 'Randomly sends White, Red, Black, Blue, Gold and Green dragons soaring across the map with flapping wings, undulating tails and drifting ground shadows.' }));
+    }
     if (ms.minis) {
       var MN = minisOf(M);
       kids.push(el('h3', { class: 'fxh', text: 'Mini-style tokens' }));
@@ -1765,7 +1967,21 @@
       var del = el('button', { type: 'button', class: 'btn alt small danger propdel', 'aria-label': 'Delete ' + nm, text: 'Delete',
         onclick: function () { M.props = propsOf(M).filter(function (q) { return q !== p; }); if (selectedProp === p.id) selectedProp = null; propChanged(); } });
       var name = el('button', { type: 'button', class: 'propname', text: nm, 'aria-label': 'Select ' + nm, onclick: function () { selectedProp = selectedProp === p.id ? null : p.id; drawMap(); renderPropsCard(); } });
-      return el('div', { class: 'proprow' + (selectedProp === p.id ? ' sel' : ''), 'data-prop': p.id, 'data-key': p.key }, [img, name, ss, lock, del]);
+      var pLight = null;
+      if (addonMaster('lights') && window.CSAddons) {
+        var A0 = window.CSAddons;
+        pLight = el('select', { class: 'mapsizesel proplight', 'aria-label': 'Light aura for ' + nm, 'data-prop-light': p.id },
+          A0.LIGHT_ORDER.map(function (k) {
+            var o = el('option', { value: k === 'off' ? '' : k, text: A0.LIGHT_PRESETS[k].label });
+            if ((p.light || '') === (k === 'off' ? '' : k)) o.selected = true;
+            return o;
+          }));
+        pLight.addEventListener('change', function () {
+          if (pLight.value) p.light = pLight.value; else delete p.light;
+          propChanged();
+        });
+      }
+      return el('div', { class: 'proprow' + (selectedProp === p.id ? ' sel' : ''), 'data-prop': p.id, 'data-key': p.key }, [img, name, ss, pLight, lock, del]);
     });
     kids.push(el('div', { class: 'proplist', id: 'prop-list' }, rows.length ? rows : [el('p', { class: 'phint', id: 'prop-none', text: 'No props on this table yet.' })]));
     if (rows.length) kids.push(el('div', { class: 'maprow' }, [el('button', { type: 'button', class: 'btn alt small danger', id: 'prop-clear', text: 'Remove all props', onclick: function () {
@@ -1775,6 +1991,89 @@
   function renderPropsCard() {
     var old = document.getElementById('props-card'); if (!old) return;
     var c = propsCard(); if (c) { old.replaceWith(c); setupFolds(); }
+  }
+  /* v63: Collapsible "Map tools & overlays" card for AoE, Map pins, Freehand drawing, and Ground hazards */
+  function addonsToolsCard() {
+    if (!TBL || !M || !window.CSAddons) return null;
+    var onAoe = addonMaster('aoe'), onPins = addonMaster('pins'), onDraw = addonMaster('draw'), onHaz = addonMaster('hazards');
+    if (!(onAoe || onPins || onDraw || onHaz)) return null;
+    var A = window.CSAddons;
+    var kids = [el('h2', { id: 'addons-tools-title' }, [el('span', { text: 'Map overlays & tools' })])];
+    if (onAoe) {
+      var aoeList = aoeOf(M);
+      var shSel = el('select', { id: 'aoe-shape', class: 'mapsizesel', 'aria-label': 'AoE shape' }, A.AOE_SHAPES.map(function (s) { var o = el('option', { value: s[0], text: s[1] }); if (aoeCfg.shape === s[0]) o.selected = true; return o; }));
+      shSel.addEventListener('change', function () { aoeCfg.shape = shSel.value; });
+      var ftSel = el('select', { id: 'aoe-size', class: 'mapsizesel', 'aria-label': 'AoE size' }, A.AOE_SIZES.map(function (n) { var o = el('option', { value: String(n), text: n + ' ft' }); if (aoeCfg.ft === n) o.selected = true; return o; }));
+      ftSel.addEventListener('change', function () { aoeCfg.ft = Number(ftSel.value); });
+      var colSel = el('select', { id: 'aoe-color', class: 'mapsizesel', 'aria-label': 'AoE color' }, Object.keys(A.AOE_COLORS).map(function (k) { var o = el('option', { value: k, text: A.AOE_COLORS[k].label }); if (aoeCfg.color === k) o.selected = true; return o; }));
+      colSel.addEventListener('change', function () { aoeCfg.color = colSel.value; });
+      kids.push(el('h3', { class: 'fxh', text: 'Spell templates (AoE)' + (aoeList.length ? ' (' + aoeList.length + ')' : '') }));
+      kids.push(el('div', { class: 'maprow' }, [
+        shSel, ftSel, colSel,
+        el('button', { type: 'button', class: 'btn alt small' + (mapTool === 'aoe' ? ' on' : ''), id: 'aoe-place', 'aria-pressed': String(mapTool === 'aoe'), text: mapTool === 'aoe' ? 'Placing AoE…' : 'Place template', onclick: function () { mapTool = mapTool === 'aoe' ? 'move' : 'aoe'; renderMapTools(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small', id: 'aoe-undo', text: 'Undo', disabled: !aoeList.length, onclick: function () { aoeList.pop(); saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small danger', id: 'aoe-clear', text: 'Clear', disabled: !aoeList.length, onclick: function () { M.aoe = []; saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } })
+      ]));
+    }
+    if (onPins) {
+      var pList = pinsOf(M);
+      var kSel = el('select', { id: 'pin-kind', class: 'mapsizesel', 'aria-label': 'Pin type' }, A.PIN_ORDER.map(function (k) { var o = el('option', { value: k, text: A.PIN_KINDS[k].label }); if (pinCfg.kind === k) o.selected = true; return o; }));
+      kSel.addEventListener('change', function () { pinCfg.kind = kSel.value; });
+      var lblIn = el('input', { type: 'text', id: 'pin-label', class: 'mapin', placeholder: 'Pin label (e.g. Party is here)', maxlength: '36', value: pinCfg.label });
+      lblIn.addEventListener('input', function () { pinCfg.label = lblIn.value; });
+      kids.push(el('h3', { class: 'fxh', text: 'Map pins & party tracker' + (pList.length ? ' (' + pList.length + ')' : '') }));
+      kids.push(el('div', { class: 'maprow' }, [
+        kSel, lblIn,
+        chk('pin-dm-only', 'DM only (hidden from players/table)', pinCfg.dmOnly, function (v) { pinCfg.dmOnly = v; }),
+        el('button', { type: 'button', class: 'btn alt small' + (mapTool === 'pin' ? ' on' : ''), id: 'pin-drop', 'aria-pressed': String(mapTool === 'pin'), text: mapTool === 'pin' ? 'Dropping pin…' : 'Drop pin', onclick: function () { mapTool = mapTool === 'pin' ? 'move' : 'pin'; renderMapTools(); renderAddonsToolsCard(); } }),
+        pList.length ? el('button', { type: 'button', class: 'btn alt small danger', id: 'pin-clear', text: 'Clear pins', onclick: function () { M.pins = []; saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } }) : null
+      ]));
+      if (pList.length) {
+        kids.push(el('div', { class: 'pinlist', id: 'pin-list' }, pList.map(function (p) {
+          var kd = A.PIN_KINDS[p.kind] || A.PIN_KINDS.note;
+          return el('div', { class: 'pinrow', 'data-pin': p.id }, [
+            el('span', { class: 'pinrowname', text: kd.glyph + ' ' + (p.label || kd.label) + (p.dmOnly ? ' (DM only)' : '') }),
+            el('button', { type: 'button', class: 'btn alt small', text: p.dmOnly ? 'Make public' : 'DM only', onclick: function () { p.dmOnly = !p.dmOnly; saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } }),
+            el('button', { type: 'button', class: 'btn alt small danger', text: 'Delete', onclick: function () { M.pins = pinsOf(M).filter(function (q) { return q !== p; }); saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } })
+          ]);
+        })));
+      }
+    }
+    if (onDraw) {
+      var stList = strokesOf(M);
+      var sws = el('div', { class: 'drawsws', id: 'draw-colors' }, A.DRAW_COLORS.map(function (c) {
+        return el('button', { type: 'button', class: 'toksw' + (drawCfg.color === c[1] ? ' on' : ''), 'data-draw-color': c[1], 'aria-label': c[0], title: c[0], style: 'background:' + c[1],
+          onclick: function () { drawCfg.color = c[1]; renderAddonsToolsCard(); } });
+      }));
+      var wSel = el('select', { id: 'draw-width', class: 'mapsizesel', 'aria-label': 'Stroke width' }, [['thin', 'Thin'], ['medium', 'Medium'], ['thick', 'Thick']].map(function (w) { var o = el('option', { value: w[0], text: w[1] }); if (drawCfg.width === w[0]) o.selected = true; return o; }));
+      wSel.addEventListener('change', function () { drawCfg.width = wSel.value; });
+      kids.push(el('h3', { class: 'fxh', text: 'Freehand drawing & routes' + (stList.length ? ' (' + stList.length + ')' : '') }));
+      kids.push(el('div', { class: 'maprow' }, [
+        sws, wSel,
+        el('button', { type: 'button', class: 'btn alt small' + (mapTool === 'draw' ? ' on' : ''), id: 'draw-toggle', 'aria-pressed': String(mapTool === 'draw'), text: mapTool === 'draw' ? 'Drawing…' : 'Draw', onclick: function () { mapTool = mapTool === 'draw' ? 'move' : 'draw'; renderMapTools(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small', id: 'draw-undo', text: 'Undo', disabled: !stList.length, onclick: function () { stList.pop(); saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small danger', id: 'draw-clear', text: 'Clear', disabled: !stList.length, onclick: function () { M.strokes = []; saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } })
+      ]));
+    }
+    if (onHaz) {
+      var hList = hazardsOf(M);
+      var hkSel = el('select', { id: 'haz-kind', class: 'mapsizesel', 'aria-label': 'Hazard type' }, A.HAZARD_ORDER.map(function (k) { var o = el('option', { value: k, text: A.HAZARD_KINDS[k].label }); if (hazCfg.kind === k) o.selected = true; return o; }));
+      hkSel.addEventListener('change', function () { hazCfg.kind = hkSel.value; });
+      var hfSel = el('select', { id: 'haz-size', class: 'mapsizesel', 'aria-label': 'Hazard radius' }, A.HAZARD_SIZES.map(function (n) { var o = el('option', { value: String(n), text: n + ' ft' }); if (hazCfg.ft === n) o.selected = true; return o; }));
+      hfSel.addEventListener('change', function () { hazCfg.ft = Number(hfSel.value); });
+      kids.push(el('h3', { class: 'fxh', text: 'Lingering ground hazards' + (hList.length ? ' (' + hList.length + ')' : '') }));
+      kids.push(el('div', { class: 'maprow' }, [
+        hkSel, hfSel,
+        el('button', { type: 'button', class: 'btn alt small' + (mapTool === 'hazard' ? ' on' : ''), id: 'haz-place', 'aria-pressed': String(mapTool === 'hazard'), text: mapTool === 'hazard' ? 'Placing hazard…' : 'Place hazard', onclick: function () { mapTool = mapTool === 'hazard' ? 'move' : 'hazard'; renderMapTools(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small', id: 'haz-undo', text: 'Undo', disabled: !hList.length, onclick: function () { hList.pop(); saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small danger', id: 'haz-clear', text: 'Clear', disabled: !hList.length, onclick: function () { M.hazards = []; saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } })
+      ]));
+    }
+    return el('div', { class: 'pcard addonstoolscard', id: 'map-addons-tools-card' }, kids);
+  }
+  function renderAddonsToolsCard() {
+    var old = document.getElementById('map-addons-tools-card'); if (!old) return;
+    var c = addonsToolsCard(); if (c) { old.replaceWith(c); setupFolds(); }
   }
   function renderMapTab() {
     var box = document.getElementById('dm-map'); if (!box || !M) return;
@@ -1809,6 +2108,7 @@
         ghostsOn() ? el('div', { class: 'maprow ghostrow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'map-clear-ghosts', text: 'Clear all ghosts' + (ghostCount() ? ' (' + ghostCount() + ')' : ''), disabled: !ghostCount(),
           onclick: function () { if (window.confirm('Remove all ghost tokens from every table?')) { clearGhosts(); toast('Ghosts cleared'); } } })]) : null,
         el('p', { class: 'phint', text: 'Drag tokens on the map with "Move tokens" selected. "Hide" keeps a token off players\' screens even outside fog.' })]),
+      addonsToolsCard(),
       fxCard(),
       propsCard(),
       el('div', { class: 'pcard' }, [
@@ -2182,6 +2482,10 @@
       d.minis = cleanMinis(s && s.minis);   // v44: missing (older saves) = off
       d.ping = cleanPing(s && s.ping);   // v51
       d.props = window.CSMap.cleanProps ? window.CSMap.cleanProps(s && s.props) : [];   // v52
+      d.aoe = window.CSAddons ? window.CSAddons.cleanAoe(s && s.aoe) : [];   // v63
+      d.pins = window.CSAddons ? window.CSAddons.cleanPins(s && s.pins) : [];   // v63
+      d.strokes = window.CSAddons ? window.CSAddons.cleanStrokes(s && s.strokes) : [];   // v63
+      d.hazards = window.CSAddons ? window.CSAddons.cleanHazards(s && s.hazards) : [];   // v63
       b.tables.push(d);
     }
     if (multi) {
@@ -2438,8 +2742,10 @@
     var MM = TBL.tables[ldIdx];
     window.CSMap.fitCanvas(ldCanvas, ldStage, MM.w, MM.h);
     var toks = publicTokens('', MM);
-    ldCanvas.setAttribute('data-map', JSON.stringify({ img: (MM.img || '').length, imgId: MM.imgId, grid: !!MM.grid, fogOn: !!MM.fogOn, tokens: toks }));
-    window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay, minis: minisFor(MM, true), props: propsFor(MM, true) });
+    var pubPins = pinsFor(MM, false), pubAoe = aoeFor(MM), pubStr = strokesFor(MM), pubHaz = hazardsFor(MM);
+    ldCanvas.setAttribute('data-map', JSON.stringify({ img: (MM.img || '').length, imgId: MM.imgId, grid: !!MM.grid, fogOn: !!MM.fogOn, tokens: toks, aoe: pubAoe, pins: pubPins, strokes: pubStr, hazards: pubHaz }));
+    window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay, minis: minisFor(MM, true), props: propsFor(MM, true),
+      aoe: pubAoe, pins: pubPins, strokes: pubStr, hazards: pubHaz, statusesOn: addonMaster('statuses') });
     if (window.CSFx) window.CSFx.attach(ldCanvas, fxFor('display', MM));
     var n = document.getElementById('ld-table'); if (n) n.textContent = tableName(ldIdx);
   }
