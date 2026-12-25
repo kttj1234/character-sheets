@@ -338,6 +338,44 @@ function sheetName(s) { return (s.data.name || '').trim() || 'Unnamed ' + TYPES[
 function sheetRuleset(s) { return s && s.ruleset === '2024' ? '2024' : '2014'; }
 function is2024Sheet(s) { return sheetRuleset(s) === '2024'; }
 function rules24() { return window.RULES_2024 || null; }
+function spells24() { return window.SPELLS_2024 || null; }
+function exh24Summary(ex) {
+  if (ex >= 6) return 'Death (Exhaustion level 6)';
+  return '\u2212' + (ex * 2) + ' to D20 Tests, \u2212' + (ex * 5) + ' ft Speed';
+}
+function sheetMasteries(sheet) {
+  if (!is2024Sheet(sheet) || !rules24()) return [];
+  var r24d = rules24(), wm = r24d.weaponMasteries || {}, props = r24d.masteryProps || {};
+  var feats = String((sheet.data && sheet.data.features) || '');
+  var out = [], seen = {};
+  var rx = /Weapon Mastery:\s*([^\n.]+)/gi, m;
+  while ((m = rx.exec(feats))) {
+    m[1].split(',').forEach(function (part) {
+      var pm = /^\s*([^(]+?)(?:\s*\(([^)]+)\))?\s*$/.exec(part);
+      if (!pm) return;
+      var w = pm[1].trim(), p = (pm[2] || wm[w] || '').trim();
+      if (!w) return;
+      var k = w.toLowerCase();
+      if (seen[k]) return;
+      seen[k] = true;
+      if (!p) {
+        Object.keys(wm).forEach(function (wk) { if (wk.toLowerCase() === k) p = wm[wk]; });
+      }
+      if (p) out.push({ weapon: w, prop: p, desc: props[p] || '' });
+    });
+  }
+  return out;
+}
+function findWeaponMastery(sheet, atkName) {
+  var nm = String(atkName || '').trim().toLowerCase();
+  if (!nm || !is2024Sheet(sheet)) return null;
+  var list = sheetMasteries(sheet);
+  for (var i = 0; i < list.length; i++) {
+    var wl = list[i].weapon.toLowerCase();
+    if (nm === wl || nm.indexOf(wl) >= 0) return list[i];
+  }
+  return null;
+}
 function bIs2024() { return !!BLD && BLD.ruleset === '2024'; }
 function sheetHasTough(d) { return /(?:^|\n)(?:Origin Feat|Versatile Origin Feat|Feat \(level \d+\)):\s*Tough\b/i.test(String((d && d.features) || '')); }
 function sheetHasAlert(d) { return /(?:^|\n)(?:Origin Feat|Versatile Origin Feat|Feat \(level \d+\)):\s*Alert\b/i.test(String((d && d.features) || '')); }
@@ -408,13 +446,14 @@ function field(sheet, it) {
   if (it.k === 'background' && sheet.type === 'character') return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), bgField(sheet)])]);
   if (it.k === 'type' && sheet.type === 'familiar') return famSheetTypeField(sheet, it);
   var ctr = it.t !== 'text' ? ' ctr' : '';
-  var inner = textInput(sheet, it.k, it.t, it.l);
+  var lbl = (it.k === 'inspiration' && is2024Sheet(sheet)) ? 'Heroic Inspiration' : it.l;
+  var inner = textInput(sheet, it.k, it.t, lbl);
   if (ST.dice && (it.k === 'initiative' || it.k === 'spell_attack')) {
-    inner = el('div', { class: 'inw' }, [inner, rollBtn(it.l, function () {
+    inner = el('div', { class: 'inw' }, [inner, rollBtn(lbl, function () {
       if (it.k === 'initiative') rollPrompt('Initiative', initMod(sheet.data)); else rollPrompt('Spell attack', spellAtkMod(sheet.data));
     })]);
   }
-  return el('div', { class: cls + ctr }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), inner])]);
+  return el('div', { class: cls + ctr }, [el('label', {}, [el('span', { class: 'lbl', text: lbl }), inner])]);
 }
 function abilities(sheet) {
   var g = el('div', { class: 'grid' });
@@ -458,11 +497,12 @@ function death(sheet) {
   return g;
 }
 function attacks(sheet, n) {
-  var box = el('div'), dz = ST.dice ? ' dice' : '';
+  var box = el('div'), dz = ST.dice ? ' dice' : '', r24 = is2024Sheet(sheet);
   box.append(el('div', { class: 'atk hd' + dz }, [el('span', { text: 'Name' }), el('span', { text: 'Atk bonus' }), el('span', { text: 'Damage / type' }), dz ? el('span') : null]));
   for (var i = 1; i <= n; i++) (function (i) {
+    var nameInp = textInput(sheet, 'attack_' + i + '_name', 'text', 'Attack ' + i + ' name');
     box.append(el('div', { class: 'atk' + dz }, [
-      textInput(sheet, 'attack_' + i + '_name', 'text', 'Attack ' + i + ' name'),
+      nameInp,
       textInput(sheet, 'attack_' + i + '_bonus', 'num', 'Attack ' + i + ' bonus'),
       textInput(sheet, 'attack_' + i + '_damage', 'text', 'Attack ' + i + ' damage and type'),
       dz ? rollBtn('attack ' + i, function () {
@@ -470,6 +510,21 @@ function attacks(sheet, n) {
         rollPrompt((String(d['attack_' + i + '_name'] || '').trim() || 'Attack ' + i) + ' attack', isFinite(b) ? b : 0, { damage: d['attack_' + i + '_damage'] });
       }) : null
     ]));
+    if (r24) {
+      var wmRow = el('div', { class: 'wm-atk-row', id: 'atk-wm-' + i, hidden: true });
+      function paintWm() {
+        var m = findWeaponMastery(sheet, sheet.data['attack_' + i + '_name']);
+        if (!m) { wmRow.hidden = true; wmRow.replaceChildren(); return; }
+        wmRow.hidden = false;
+        wmRow.replaceChildren(
+          el('span', { class: 'wm-pill', 'data-mastery': m.prop, title: m.prop + (m.desc ? ': ' + m.desc : ''), text: 'Mastery: ' + m.prop }),
+          m.desc ? el('span', { class: 'wm-atk-desc', text: m.desc }) : null
+        );
+      }
+      paintWm();
+      nameInp.addEventListener('input', paintWm);
+      box.append(wmRow);
+    }
   })(i);
   return box;
 }
@@ -539,7 +594,8 @@ function openSpellPop(sheet, inp, level, filterText) {
   positionSpellPop();
   loadPhbSpells().then(function (all) {
     if (spellPopEl !== pop) return;
-    renderSpellPop(sheet, inp, level, filterText, all);
+    var list = is2024Sheet(sheet) && spells24() ? spells24().overlayPhbList(all) : all;
+    renderSpellPop(sheet, inp, level, filterText, list);
   }, function () {
     if (spellPopEl !== pop) return;
     pop.replaceChildren(el('div', { class: 'sppopmsg', text: 'Spell list unavailable offline until it has been loaded once. You can still type any name.' }));
@@ -584,7 +640,7 @@ function attachSpellCombo(sheet, inp, wrap, level) {
   inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-expanded', 'false');
   inp.addEventListener('focus', function () { if (comboLocked(sheet, inp)) return; typed = false; openSpellPop(sheet, inp, level, ''); inp.setAttribute('aria-expanded', 'true'); });
   inp.addEventListener('click', function () { if (comboLocked(sheet, inp)) return; if (!(spellPopEl && spellPopFor === wrap)) { typed = false; openSpellPop(sheet, inp, level, ''); inp.setAttribute('aria-expanded', 'true'); } });
-  inp.addEventListener('input', function () { if (comboLocked(sheet, inp)) { closeSpellPop(); return; } typed = true; if (spellPopEl && spellPopFor === wrap && PHB_SPELLS) renderSpellPop(sheet, inp, level, inp.value, PHB_SPELLS); else if (!spellPopEl) openSpellPop(sheet, inp, level, inp.value); });
+  inp.addEventListener('input', function () { if (comboLocked(sheet, inp)) { closeSpellPop(); return; } typed = true; if (spellPopEl && spellPopFor === wrap && PHB_SPELLS) renderSpellPop(sheet, inp, level, inp.value, is2024Sheet(sheet) && spells24() ? spells24().overlayPhbList(PHB_SPELLS) : PHB_SPELLS); else if (!spellPopEl) openSpellPop(sheet, inp, level, inp.value); });
   inp.addEventListener('blur', function () { inp.setAttribute('aria-expanded', 'false'); setTimeout(function () { if (spellPopFor === wrap && document.activeElement !== inp) closeSpellPop(); }, 150); });
   inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSpellPop(); });
   wrap.append(btn);
@@ -634,7 +690,7 @@ function spellRows(sheet, it) {
       }
       var wrap = el('div', { class: 'spcombo' }, [inp]); attachSpellCombo(sheet, inp, wrap, it.n);
       kids.push(wrap, el('button', { type: 'button', class: 'spinfo', 'aria-label': 'Spell details: ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: 'i',
-        onclick: function () { if (String(rows[i] || '').trim()) showSpell(rows[i]); else toast('Type a spell name first.'); } }), el('button', { type: 'button', class: 'sprm', 'aria-label': 'Remove ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: '×', onclick: function () { removeRow(i); } }));
+        onclick: function () { if (String(rows[i] || '').trim()) showSpell(rows[i], is2024Sheet(sheet)); else toast('Type a spell name first.'); } }), el('button', { type: 'button', class: 'sprm', 'aria-label': 'Remove ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: '×', onclick: function () { removeRow(i); } }));
       box.append(el('div', { class: 'sprow' }, kids));
       if (focusAt === i) setTimeout(function () { inp.focus(); }, 0);
     });
@@ -1435,14 +1491,14 @@ var CONDITIONS = [
 ];
 var EXHAUSTION = ['None', 'Disadvantage on ability checks', 'Speed halved', 'Disadvantage on attacks and saves', 'Hit point maximum halved', 'Speed 0', 'Death'];
 function concDC(dmg) { return Math.max(10, Math.floor(dmg / 2)); }
-function conditionsBlock(sheet) {
-  var d = sheet.data, box = el('div', { class: 'conds' });
+function conditionsBlock(sheet, onExChange) {
+  var d = sheet.data, r24 = is2024Sheet(sheet), box = el('div', { class: 'conds' });
   var active = el('div', { class: 'cactive', id: 'cond-active' });
   function drawActive() {
     var on = CONDITIONS.filter(function (c) { return d['cond_' + c[0]]; });
     var ex = num(d.cond_exhaustion) || 0;
     var kids = on.map(function (c) { return el('p', {}, [el('b', { text: c[1] + ': ' }), c[2]]); });
-    if (ex > 0) kids.push(el('p', {}, [el('b', { text: 'Exhaustion ' + ex + ': ' }), EXHAUSTION.slice(1, ex + 1).join('; ') + '.']));
+    if (ex > 0) kids.push(el('p', { id: 'exh-active' }, [el('b', { text: 'Exhaustion ' + ex + ': ' }), (r24 ? exh24Summary(ex) : EXHAUSTION.slice(1, ex + 1).join('; ')) + '.']));
     active.replaceChildren.apply(active, kids.length ? kids : [el('p', { class: 'mmsg', text: 'No conditions.' })]);
   }
   var chips = el('div', { class: 'chips' }, CONDITIONS.map(function (c) {
@@ -1451,10 +1507,11 @@ function conditionsBlock(sheet) {
     return b;
   }));
   var exOut = el('span', { class: 'trmod', id: 'exh-level', text: String(num(d.cond_exhaustion) || 0) });
-  function setEx(n) { n = Math.max(0, Math.min(6, n)); setVal(sheet, 'cond_exhaustion', n ? String(n) : ''); exOut.textContent = String(n); touch(sheet); drawActive(); }
-  var exRow = el('div', { class: 'trrow' }, [el('span', { class: 'lbl', text: 'Exhaustion' }),
+  function setEx(n) { n = Math.max(0, Math.min(6, n)); setVal(sheet, 'cond_exhaustion', n ? String(n) : ''); exOut.textContent = String(n); touch(sheet); drawActive(); if (onExChange) onExChange(n); }
+  var exRow = el('div', { class: 'trrow' }, [el('span', { class: 'lbl', text: r24 ? 'Exhaustion (2024)' : 'Exhaustion' }),
     el('button', { type: 'button', class: 'sgn', id: 'exh-minus', text: '\u2212', onclick: function () { setEx((num(d.cond_exhaustion) || 0) - 1); } }), exOut,
-    el('button', { type: 'button', class: 'sgn', id: 'exh-plus', text: '+', onclick: function () { setEx((num(d.cond_exhaustion) || 0) + 1); } })]);
+    el('button', { type: 'button', class: 'sgn', id: 'exh-plus', text: '+', onclick: function () { setEx((num(d.cond_exhaustion) || 0) + 1); } }),
+    r24 ? el('small', { class: 'exh24hint', text: '\u22122 D20 Tests, \u22125 ft Speed / lv' }) : null]);
   var help = el('details', { class: 'chelp' }, [el('summary', { text: 'What do the conditions do?' })].concat(CONDITIONS.map(function (c) { return el('p', {}, [el('b', { text: c[1] + ': ' }), c[2]]); })));
   var conc = el('input', { type: 'text', id: 'conc-spell', 'aria-label': 'Concentrating on (spell)', placeholder: 'Not concentrating', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'done' });
   conc.value = d.conc_spell || '';
@@ -1514,6 +1571,22 @@ function renderPlay(sheet, panel) {
   // v37: quick "Map" button on the Play tab while this character is in a table session (Table map on)
   kids.push(el('div', { class: 'playmaprow', id: 'play-map-row', 'data-id': sheet.id, hidden: !playMapWanted(sheet) }, [
     el('button', { type: 'button', class: 'btn small', id: 'play-map-btn', text: 'Map', onclick: pmShowFromPlay })]));
+  var r24 = is2024Sheet(sheet);
+  if (r24) {
+    var hiOn = !!String(d.inspiration || '').trim();
+    var ex24 = num(d.cond_exhaustion) || 0;
+    var baseSpd = parseInt(String(d.speed || ''), 10);
+    var effSpd = isFinite(baseSpd) ? Math.max(0, baseSpd - ex24 * 5) : null;
+    kids.push(card('Heroic Inspiration', [
+      el('div', { class: 'play24bar' }, [
+        el('button', { type: 'button', class: 'btn small' + (hiOn ? '' : ' alt'), id: 'play-heroic-btn', 'aria-pressed': String(hiOn),
+          text: hiOn ? '\u2605 Heroic Inspiration: Ready' : 'Heroic Inspiration: Off',
+          onclick: function () { setVal(sheet, 'inspiration', hiOn ? '' : 'Yes'); touch(sheet); rerender(); } }),
+        el('small', { class: 'phint', text: 'Spend to reroll any die immediately after rolling it.' })
+      ]),
+      ex24 > 0 ? el('p', { class: 'exh24banner', id: 'play-exh-banner', text: 'Exhaustion ' + ex24 + ': ' + exh24Summary(ex24) + (effSpd != null && ex24 < 6 ? ' (Speed: ' + effSpd + ' ft.)' : '') }) : null
+    ], 'play-heroic-insp'));
+  }
   var max = num(d.hp_max), cur = hpCur(d), temp = num(d.hp_temp) || 0;
   var amt = el('input', { type: 'text', inputmode: 'numeric', id: 'hp-amt', 'aria-label': 'Amount', placeholder: 'Amount', enterkeyhint: 'done' });
   var note = el('div', { class: 'pnote', id: 'hp-note' });
@@ -1573,20 +1646,31 @@ function renderPlay(sheet, panel) {
   if (ST.dice) {
     var q = [];
     q.push(el('button', { class: 'chip', id: 'qr-init', text: 'Initiative ' + sgn(initMod(d)), onclick: function () { rollPrompt('Initiative', initMod(d)); } }));
+    var playWmNotes = [];
     for (var i = 1; i <= 6; i++) (function (i) {
       var nm = String(d['attack_' + i + '_name'] || '').trim(); if (!nm) return;
       var b = num(d['attack_' + i + '_bonus']); b = isFinite(b) ? b : 0;
-      q.push(el('button', { class: 'chip', id: 'qr-atk' + i, text: nm + ' ' + sgn(b), onclick: function () { rollPrompt(nm + ' attack', b, { damage: d['attack_' + i + '_damage'] }); } }));
+      var wm = r24 ? findWeaponMastery(sheet, nm) : null;
+      if (wm) {
+        if (!playWmNotes.some(function (x) { return x.prop === wm.prop; })) playWmNotes.push(wm);
+        q.push(el('button', { class: 'chip wm-chip-play', id: 'qr-atk' + i, title: wm.prop + (wm.desc ? ': ' + wm.desc : ''), onclick: function () { rollPrompt(nm + ' attack (' + wm.prop + ')', b, { damage: d['attack_' + i + '_damage'] }); } }, [
+          nm + ' ' + sgn(b) + ' ', el('span', { class: 'wm-pill play-wm', 'data-mastery': wm.prop, text: wm.prop })
+        ]));
+      } else {
+        q.push(el('button', { class: 'chip', id: 'qr-atk' + i, text: nm + ' ' + sgn(b), onclick: function () { rollPrompt(nm + ' attack', b, { damage: d['attack_' + i + '_damage'] }); } }));
+      }
     })(i);
     if (castAbility(d) || String(d.spell_attack || '').trim()) q.push(el('button', { class: 'chip', id: 'qr-spell', text: 'Spell attack ' + sgn(spellAtkMod(d)), onclick: function () { rollPrompt('Spell attack', spellAtkMod(d)); } }));
     var saves = ABIL.map(function (a) { return el('button', { class: 'chip', id: 'qr-save-' + a[0], text: a[1] + ' ' + sgn(saveMod(d, a[0])), onclick: function () { rollPrompt(a[2] + ' save', saveMod(d, a[0])); } }); });
     var checks = ABIL.map(function (a) { return el('button', { class: 'chip', id: 'qr-check-' + a[0], text: a[1] + ' ' + sgn(abilMod(d, a[0])), onclick: function () { rollPrompt(a[2] + ' check', abilMod(d, a[0])); } }); });
     var skills = SKILLS.map(function (s) { return el('button', { class: 'chip', id: 'qr-skill-' + s[0], text: s[1] + ' ' + sgn(skillMod(d, s)), onclick: function () { rollPrompt(s[1] + ' check', skillMod(d, s)); } }); });
-    kids.push(card('Quick rolls', [el('div', { class: 'chips' }, q), el('div', { class: 'lbl', text: 'Saving throws' }), el('div', { class: 'chips' }, saves),
+    kids.push(card('Quick rolls', [el('div', { class: 'chips' }, q),
+      playWmNotes.length ? el('div', { class: 'wm-play-notes', id: 'play-wm-notes' }, playWmNotes.map(function (w) { return el('p', {}, [el('b', { text: w.prop + ': ' }), w.desc]); })) : null,
+      el('div', { class: 'lbl', text: 'Saving throws' }), el('div', { class: 'chips' }, saves),
       el('div', { class: 'lbl', text: 'Ability checks' }), el('div', { class: 'chips' }, checks),
       el('div', { class: 'lbl', text: 'Skills' }), el('div', { class: 'chips' }, skills)], 'play-rolls'));
   }
-  kids.push(card('Conditions & concentration', [conditionsBlock(sheet)], 'play-conds'));
+  kids.push(card('Conditions & concentration', [conditionsBlock(sheet, r24 ? function () { rerender(); } : null)], 'play-conds'));
   panel.replaceChildren.apply(panel, kids);
 }
 function shortRest(sheet, done) {
@@ -1669,15 +1753,19 @@ function loadSpells() {
 }
 function findSpell(db, name) { var k = spellKey(name); return db.map[k] || db.map[k.replace(/^[a-z]+'s /, '')] || null; }
 function ordinal(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'); }
-function showSpell(name) {
+function showSpell(name, is24) {
   openModal('Spell', [el('p', { class: 'mmsg', text: 'Loading\u2026' })]);
   var m0 = modalEl;
   loadSpells().then(function (db) {
     if (modalEl !== m0) return;
-    var s = findSpell(db, name), kids;
-    if (!s) kids = [el('p', { class: 'mmsg', id: 'spell-none', text: 'No details for \u201C' + (spellKey(name) || name) + '\u201D. It may be from a book outside the free SRD 5.1, or spelled differently.' })];
+    var s24 = is24 && spells24() ? spells24() : null;
+    var s = s24 ? s24.find(db.map, name) : findSpell(db, name), kids;
+    if (!s) kids = [el('p', { class: 'mmsg', id: 'spell-none', text: 'No details for \u201C' + (spellKey(name) || name) + '\u201D. It may be from a book outside the free SRD, or spelled differently.' })];
     else {
-      kids = [el('p', { class: 'spmeta', id: 'spell-meta', text: (s.l ? ordinal(s.l) + '-level ' + s.s.toLowerCase() : s.s + ' cantrip') + (s.ri ? ' (ritual)' : '') }),
+      kids = [el('p', { class: 'spmeta', id: 'spell-meta' }, [
+          (s.l ? ordinal(s.l) + '-level ' + s.s.toLowerCase() : s.s + ' cantrip') + (s.ri ? ' (ritual)' : ''),
+          s._r24 ? el('span', { class: 'badge ruleset2024', id: 'spell-2024-badge', text: '2024 Rules' }) : null
+        ]),
         el('dl', { class: 'spdl' }, [el('dt', { text: 'Casting time' }), el('dd', { text: s.t }), el('dt', { text: 'Range' }), el('dd', { text: s.r }),
           el('dt', { text: 'Components' }), el('dd', { text: s.c }), el('dt', { text: 'Duration' }), el('dd', { id: 'spell-dur', text: s.d })]),
         s.co ? el('p', { class: 'concbadge', id: 'spell-conc', text: '\u25C9 Concentration' }) : null]
@@ -1685,7 +1773,7 @@ function showSpell(name) {
         .concat(s.h ? [el('p', { class: 'sptext' }, [el('b', { text: 'At higher levels. ' }), s.h])] : [])
         .concat(s.cl && s.cl.length ? [el('p', { class: 'mmsg', text: 'Classes: ' + s.cl.join(', ') })] : []);
     }
-    kids.push(el('p', { class: 'attrib', text: db.attribution }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal }));
+    kids.push(el('p', { class: 'attrib', text: (s && s._r24 && s24) ? s24.attribution : db.attribution }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal }));
     openModal(s ? s.n : 'No details', kids);
     modalEl.classList.add('tall');
   }).catch(function () {
@@ -1956,7 +2044,7 @@ function loadRules() {
     .then(function (j) { RULES = addExtraRaces(addPhbBackgrounds(j)); return j; }).catch(function (e) { rulesP = null; throw e; });
   return rulesP;
 }
-function spellList() { return loadSpells().then(function (db) { return Object.keys(db.map).map(function (k) { return db.map[k]; }); }); }
+function spellList(is24) { return loadSpells().then(function (db) { var base = Object.keys(db.map).map(function (k) { return db.map[k]; }); return is24 && spells24() ? spells24().overlayList(base) : base; }); }
 function hasClass(sp, cls) { var c = sp.cl; return Array.isArray(c) ? c.indexOf(cls) >= 0 : String(c || '').indexOf(cls) >= 0; }
 function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 function modOf(score) { var n = parseInt(score, 10); return isFinite(n) ? Math.floor((n - 10) / 2) : 0; }
@@ -2900,7 +2988,7 @@ var STEPR = [
       c.append(srch);
       var lists = el('div');
       c.append(lists);
-      spellList().then(function (all) {
+      spellList(bIs2024()).then(function (all) {
         function grp(lv, store, max, pre) {
           var items = all.filter(function (s) { return s.l === lv && hasClass(s, ci.name); }).sort(function (a, b) { return a.n < b.n ? -1 : 1; });
           var g = el('div', { class: 'spgrid' });
@@ -2909,7 +2997,7 @@ var STEPR = [
             var cb = el('input', { type: 'checkbox', id: pre + slug(s.n), 'aria-label': s.n }); cb.checked = on; cb.disabled = !on && key.length >= max;
             cb.addEventListener('change', function () { if (cb.checked) key.push(s.n); else key.splice(key.indexOf(s.n), 1); rer(); });
             g.append(el('label', { class: 'skrow sprowpick', 'data-n': s.n.toLowerCase() }, [cb, el('span', { text: s.n + ' ' }), el('small', { text: s.s }),
-              el('button', { type: 'button', class: 'spinfo', 'aria-label': 'Spell details: ' + s.n, text: 'i', onclick: function (e) { e.preventDefault(); showSpell(s.n); } })]));
+              el('button', { type: 'button', class: 'spinfo', 'aria-label': 'Spell details: ' + s.n, text: 'i', onclick: function (e) { e.preventDefault(); showSpell(s.n, bIs2024()); } })]));
           });
           return g;
         }
@@ -2952,7 +3040,7 @@ function levelUp(sheet) {
       el('button', { class: 'btn alt', id: 'lu-unlock-cancel', text: 'Cancel', onclick: closeModal })]);
     return;
   }
-  loadRules().then(function (R) { return spellList().then(function (sp) { return [R, sp]; }, function () { return [R, []]; }); }).then(function (x) { luStart(sheet, x[0], x[1]); })
+  loadRules().then(function (R) { return spellList(is2024Sheet(sheet)).then(function (sp) { return [R, sp]; }, function () { return [R, []]; }); }).then(function (x) { luStart(sheet, x[0], x[1]); })
     .catch(function () { toast('Could not load the rules data. Check your connection.', 4000); });
 }
 function luStart(sheet, R, allSpells) {
@@ -2970,7 +3058,18 @@ function luStart(sheet, R, allSpells) {
   var srdSub = cls && subName ? cls.sub.filter(function (s) { return s.n.toLowerCase() === subName.toLowerCase() || subName.toLowerCase().indexOf(s.n.toLowerCase()) >= 0; })[0] : null;
   var hdm = /d(\d+)/i.exec(d.hd_total || ''), hd = cls ? cls.hd : (hdm ? +hdm[1] : 8);
   var conM = abilMod(d, 'con');
-  var L = { hpMode: 'avg', roll: null, asiMode: '2', asiA: 'str', asiB: 'dex', feat: '', subclass: '', cantrips: [], spells: [], featTxt: '' };
+  var isEpic24 = r24 && to === 19;
+  var gFeats24 = r24 && rules24().generalFeats ? rules24().generalFeats : [];
+  var eBoons24 = r24 && rules24().epicBoons ? rules24().epicBoons : [];
+  var L = {
+    hpMode: 'avg', roll: null,
+    asiMode: isEpic24 ? 'boon' : '2',
+    asiA: 'str', asiB: 'dex', feat: '', subclass: '', cantrips: [], spells: [], featTxt: '',
+    featPick: gFeats24.length ? gFeats24[0].n : '__custom',
+    featAb: gFeats24.length ? gFeats24[0].ab[0] : 'str',
+    boonPick: eBoons24.length ? eBoons24[0].n : '',
+    boonAb: 'str'
+  };
   var newLv = cls ? cls.lv[to - 1] : null, oldLv = cls ? cls.lv[from - 1] : null;
   var pbOld = cls ? oldLv.pb : Math.ceil(from / 4) + 1, pbNew = cls ? newLv.pb : Math.ceil(to / 4) + 1;
   var asi = cls ? newLv.asi : [4, 8, 12, 16, 19].indexOf(to) >= 0;
@@ -3008,12 +3107,58 @@ function luStart(sheet, R, allSpells) {
     k.push(el('h3', { text: 'New features' }));
     if (fl2.length) fl2.forEach(function (f) { k.push(el('details', { class: 'chelp' }, [el('summary', { text: f.n }), el('p', { class: 'sptext', text: f.d })])); });
     else k.push(el('p', { class: 'cnote', id: 'lu-nofeat', text: cls ? 'No new class features at level ' + to + '.' : 'Type any new features into Features & traits.' }));
-    // ASI
+    // ASI / 2024 General Feats & Level-19 Epic Boons
     if (asi) {
       var ab = ABIL.map(function (a) { return [a[0], a[2]]; });
-      k.push(el('h3', { text: 'Ability Score Improvement' }), sel('lu-asi-mode', [['2', '+2 to one ability'], ['11', '+1 to two abilities'], ['feat', 'Take a feat instead']], L.asiMode, function (v) { L.asiMode = v; render(); }, 'ASI choice'));
-      if (L.asiMode === 'feat') k.push(tin('lu-feat', L.featTxt, function (v) { L.featTxt = v; }, 'Feat', 'Feat name and what it does (SRD: ' + R.feats.map(function (f) { return f.n; }).join(', ') + ')'));
-      else k.push(el('div', { class: 'r2' }, [sel('lu-asi-a', ab, L.asiA, function (v) { L.asiA = v; }, 'Ability A'), L.asiMode === '11' ? sel('lu-asi-b', ab, L.asiB, function (v) { L.asiB = v; }, 'Ability B') : el('span')]));
+      var abName = function (code) { var f = ABIL.filter(function (a) { return a[0] === code; })[0]; return f ? f[2] : code.toUpperCase(); };
+      if (r24) {
+        var modeOpts = isEpic24
+          ? [['boon', 'Epic Boon Feat (+1 ability, max 30)'], ['feat', '2024 General Feat (+1 ability)'], ['2', '+2 to one ability'], ['11', '+1 to two abilities']]
+          : [['2', '+2 to one ability'], ['11', '+1 to two abilities'], ['feat', '2024 General Feat (+1 ability)']];
+        k.push(el('h3', { text: isEpic24 ? 'Epic Boon (Level 19)' : 'Ability Score Improvement or 2024 Feat' }),
+          sel('lu-asi-mode', modeOpts, L.asiMode, function (v) { L.asiMode = v; render(); }, 'ASI or Feat choice'));
+        if (L.asiMode === 'boon' && eBoons24.length) {
+          var bObj = eBoons24.filter(function (b) { return b.n === L.boonPick; })[0] || eBoons24[0];
+          if (bObj.ab.indexOf(L.boonAb) < 0) L.boonAb = bObj.ab[0];
+          k.push(
+            sel('lu-boon-pick', eBoons24.map(function (b) { return [b.n, b.n]; }), bObj.n, function (v) {
+              L.boonPick = v;
+              var nb = eBoons24.filter(function (b) { return b.n === v; })[0];
+              if (nb && nb.ab.indexOf(L.boonAb) < 0) L.boonAb = nb.ab[0];
+              render();
+            }, 'Epic Boon'),
+            sel('lu-boon-ab', bObj.ab.map(function (c) { return [c, '+1 ' + abName(c) + ' (max 30)']; }), L.boonAb, function (v) { L.boonAb = v; }, 'Epic Boon ability boost'),
+            el('p', { class: 'cnote', id: 'lu-boon-desc', text: bObj.d })
+          );
+        } else if (L.asiMode === 'feat') {
+          var fOpts = gFeats24.map(function (f) { return [f.n, f.n]; }).concat([['__custom', 'Custom feat\u2026']]);
+          k.push(sel('lu-feat-pick', fOpts, L.featPick, function (v) {
+            L.featPick = v;
+            var nf = gFeats24.filter(function (f) { return f.n === v; })[0];
+            if (nf && nf.ab.indexOf(L.featAb) < 0) L.featAb = nf.ab[0];
+            render();
+          }, '2024 General Feat'));
+          var fObj = gFeats24.filter(function (f) { return f.n === L.featPick; })[0] || null;
+          if (fObj) {
+            if (fObj.ab.indexOf(L.featAb) < 0) L.featAb = fObj.ab[0];
+            k.push(
+              sel('lu-feat-ab', fObj.ab.map(function (c) { return [c, '+1 ' + abName(c) + ' (max 20)']; }), L.featAb, function (v) { L.featAb = v; }, 'Feat ability boost'),
+              el('p', { class: 'cnote', id: 'lu-feat-desc', text: fObj.d })
+            );
+          } else {
+            k.push(
+              tin('lu-feat', L.featTxt, function (v) { L.featTxt = v; }, 'Custom feat', 'Feat name and what it does'),
+              sel('lu-feat-ab', [['', 'No ability boost']].concat(ab.map(function (x) { return [x[0], '+1 ' + x[1] + ' (max 20)']; })), L.featAb, function (v) { L.featAb = v; }, 'Feat ability boost')
+            );
+          }
+        } else {
+          k.push(el('div', { class: 'r2' }, [sel('lu-asi-a', ab, L.asiA, function (v) { L.asiA = v; }, 'Ability A'), L.asiMode === '11' ? sel('lu-asi-b', ab, L.asiB, function (v) { L.asiB = v; }, 'Ability B') : el('span')]));
+        }
+      } else {
+        k.push(el('h3', { text: 'Ability Score Improvement' }), sel('lu-asi-mode', [['2', '+2 to one ability'], ['11', '+1 to two abilities'], ['feat', 'Take a feat instead']], L.asiMode, function (v) { L.asiMode = v; render(); }, 'ASI choice'));
+        if (L.asiMode === 'feat') k.push(tin('lu-feat', L.featTxt, function (v) { L.featTxt = v; }, 'Feat', 'Feat name and what it does (SRD: ' + R.feats.map(function (f) { return f.n; }).join(', ') + ')'));
+        else k.push(el('div', { class: 'r2' }, [sel('lu-asi-a', ab, L.asiA, function (v) { L.asiA = v; }, 'Ability A'), L.asiMode === '11' ? sel('lu-asi-b', ab, L.asiB, function (v) { L.asiB = v; }, 'Ability B') : el('span')]));
+      }
     }
     // spells
     function pick(title, lvMax, lvMin, n, store, pre) {
@@ -3045,16 +3190,42 @@ function luStart(sheet, R, allSpells) {
     if (L.subclass.trim()) cl = cl.replace(/\s*$/, ' (' + L.subclass.trim() + ')');
     set('class_level', cl);
     var g = hpGain(), conDelta = 0;
-    // ASI
-    var inc = {};
-    if (asi && L.asiMode !== 'feat') { inc[L.asiA] = (inc[L.asiA] || 0) + (L.asiMode === '2' ? 2 : 1); if (L.asiMode === '11') inc[L.asiB] = (inc[L.asiB] || 0) + 1; }
+    // ASI / 2024 General Feats / Epic Boons
+    var inc = {}, abCap = 20, extraHp24 = 0, extraSpd24 = 0, saveProf24 = '';
+    var chosenFeat24 = null, chosenBoon24 = null;
+    if (asi) {
+      if (r24 && L.asiMode === 'boon' && eBoons24.length) {
+        chosenBoon24 = eBoons24.filter(function (b) { return b.n === L.boonPick; })[0] || eBoons24[0];
+        abCap = chosenBoon24.max || 30;
+        if (L.boonAb) inc[L.boonAb] = 1;
+        if (chosenBoon24.hp) extraHp24 += chosenBoon24.hp;
+        if (chosenBoon24.speed) extraSpd24 += chosenBoon24.speed;
+      } else if (r24 && L.asiMode === 'feat') {
+        chosenFeat24 = gFeats24.filter(function (f) { return f.n === L.featPick; })[0] || null;
+        if (L.featAb) inc[L.featAb] = 1;
+        if (chosenFeat24 && chosenFeat24.speed) extraSpd24 += chosenFeat24.speed;
+        if (chosenFeat24 && chosenFeat24.saveProf && L.featAb) saveProf24 = L.featAb;
+      } else if (L.asiMode !== 'feat' && L.asiMode !== 'boon') {
+        inc[L.asiA] = (inc[L.asiA] || 0) + (L.asiMode === '2' ? 2 : 1);
+        if (L.asiMode === '11') inc[L.asiB] = (inc[L.asiB] || 0) + 1;
+      }
+    }
     var modDelta = {};
     Object.keys(inc).forEach(function (a) {
-      var old = n(d[a]); if (old == null) return; var nv = Math.min(20, old + inc[a]);
+      var old = n(d[a]); if (old == null) return; var nv = Math.min(abCap, old + inc[a]);
       set(a, nv); var md = modOf(nv) - modOf(old); modDelta[a] = md; if (md) set(a + '_mod', sgn(modOf(nv)));
     });
+    if (saveProf24) {
+      ch['save_' + saveProf24 + '_p'] = true;
+      var svOld = n(d['save_' + saveProf24 + '_v']);
+      if (!d['save_' + saveProf24 + '_p'] && svOld != null) set('save_' + saveProf24 + '_v', sgn(svOld + pbNew + (modDelta[saveProf24] || 0)));
+    }
+    if (extraSpd24) {
+      var spM = /^(\s*)(\d+)(.*)$/.exec(String(d.speed || ''));
+      if (spM) set('speed', spM[1] + (parseInt(spM[2], 10) + extraSpd24) + spM[3]);
+    }
     conDelta = modDelta.con || 0;
-    var hpAdd = g + conDelta * to; // a higher CON raises HP retroactively
+    var hpAdd = g + conDelta * to + extraHp24; // a higher CON raises HP retroactively; Boon of Fortitude adds +40
     if (n(d.hp_max) != null) set('hp_max', n(d.hp_max) + hpAdd);
     if (n(d.hp_current) != null) set('hp_current', n(d.hp_current) + hpAdd);
     var hdT = /^\s*(\d+)\s*d\s*(\d+)/i.exec(d.hd_total || '');
@@ -3079,7 +3250,13 @@ function luStart(sheet, R, allSpells) {
     if (cls) newLv.f.forEach(function (fi) { var f = luFeat(fi); if (f) add.push(f.n + ' (' + cls.n + ' ' + to + '). ' + firstSentence(f.d)); });
     var sub2 = srdSub || (L.subclass && cls ? cls.sub.filter(function (s) { return s.n.toLowerCase() === L.subclass.trim().toLowerCase(); })[0] : null);
     if (cls && sub2 && sub2.lv[String(to)]) sub2.lv[String(to)].forEach(function (fi) { var f = luFeat(fi); if (f) add.push(f.n + ' (' + sub2.n + ' ' + to + '). ' + firstSentence(f.d)); });
-    if (asi && L.asiMode === 'feat' && L.featTxt.trim()) add.push('Feat (level ' + to + '): ' + L.featTxt.trim());
+    if (asi && r24 && chosenBoon24) {
+      add.push('Epic Boon (level ' + to + '): ' + chosenBoon24.n + ' (+1 ' + L.boonAb.toUpperCase() + '). ' + chosenBoon24.d);
+    } else if (asi && r24 && chosenFeat24) {
+      add.push('Feat (level ' + to + '): ' + chosenFeat24.n + ' (+1 ' + L.featAb.toUpperCase() + '). ' + chosenFeat24.d);
+    } else if (asi && L.asiMode === 'feat' && L.featTxt.trim()) {
+      add.push('Feat (level ' + to + '): ' + L.featTxt.trim() + (r24 && L.featAb ? ' (+1 ' + L.featAb.toUpperCase() + ')' : ''));
+    }
     if (add.length) set('features', (String(d.features || '').replace(/\s+$/, '') + (d.features ? '\n' : '') + add.join('\n')));
     if (L.cantrips.length) { var cr = String(d.cantrips || '').split('\n').filter(function (s) { return s.trim(); }); set('cantrips', cr.concat(L.cantrips).slice(0, SPELL_MAX[0]).join('\n')); }
     if (L.spells.length) {
@@ -3949,7 +4126,8 @@ function qcGenerate(R, allSpells, level, opts) {
     if (cls.n === 'Cleric') tools += '\nHeavy armor (Life Domain)';
     BLD.tools = tools;
     // spells
-    var sp = allSpells && allSpells.length ? qcSpells(cls, level, fin, allSpells) : null;
+    var spPool = bIs2024() && spells24() ? spells24().overlayList(allSpells) : allSpells;
+    var sp = spPool && spPool.length ? qcSpells(cls, level, fin, spPool) : null;
     if (sp) { BLD.cantrips = sp.cantrips; BLD.spellsByLv = sp.byLv; BLD.prepSet = sp.prep; }
     BLD.hpPerLevel = (cls.n === 'Sorcerer' ? 1 : 0) + (BLD.sub === 'Hill Dwarf' ? 1 : 0);
     var d = buildData();

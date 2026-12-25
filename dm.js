@@ -1001,6 +1001,52 @@
     for (var i = 0; i < MONSTERS_2014.length; i++) if (MONSTERS_2014[i][0].toLowerCase() === n) return MONSTERS_2014[i][1];
     return '';
   }
+  var monRuleset = '2014';
+  function monsterStat(name, ruleset) {
+    return window.MONSTERS_2024 ? window.MONSTERS_2024.get(name, ruleset || '2014') : null;
+  }
+  function openMonsterStats(t) {
+    closeDmDlg('dm-monster-stats');
+    var rs = t.ruleset === '2024' ? '2024' : '2014';
+    function draw(curRs) {
+      closeDmDlg('dm-monster-stats');
+      var st = monsterStat(t.name, curRs);
+      var body = [];
+      if (st) {
+        body.push(
+          el('div', { class: 'dmmonmeta' }, [
+            el('span', { class: 'badge' + (curRs === '2024' ? ' ruleset2024' : ''), id: 'dm-mon-rs-badge', text: curRs + ' Rules' }),
+            el('span', { text: st.size + ' ' + st.type + ' \u00B7 CR ' + st.cr })
+          ]),
+          el('div', { class: 'dmmonstats', id: 'dm-mon-stat-grid' }, [
+            stat('AC', String(st.ac)),
+            stat('HP', String(st.hp), 'hp'),
+            stat('Init', String(st.init)),
+            stat('Speed', st.speed)
+          ]),
+          el('p', { class: 'dmmontraits', id: 'dm-mon-traits', text: st.traits })
+        );
+      } else {
+        body.push(el('p', { class: 'phint', text: 'Custom monster (' + (t.size || 'Medium') + ', ' + curRs + ' rules). No bundled stat block.' }));
+      }
+      var altRs = curRs === '2024' ? '2014' : '2024';
+      var dlg = el('div', { class: 'dmoverlay', id: 'dm-monster-stats', role: 'dialog', 'aria-modal': 'true', 'aria-label': t.name + ' stats' }, [
+        el('div', { class: 'dmbox' }, [
+          el('div', { class: 'dmhd' }, [el('h2', { text: t.name }), el('button', { type: 'button', class: 'btn alt small', text: 'Close', onclick: function () { closeDmDlg('dm-monster-stats'); } })])
+        ].concat(body, [
+          el('div', { class: 'dmmonfoot' }, [
+            el('button', { type: 'button', class: 'btn alt small', id: 'dm-mon-swap-rs', text: 'Use ' + altRs + ' stats', onclick: function () {
+              t.ruleset = altRs;
+              saveMap(); renderTokenList(); draw(altRs);
+            } })
+          ])
+        ]))
+      ]);
+      dlg.addEventListener('click', function (e) { if (e.target === dlg) closeDmDlg('dm-monster-stats'); });
+      document.body.append(dlg);
+    }
+    draw(rs);
+  }
   function addNamedMonster() {
     var inp = document.getElementById('map-monster-pick'), sz = document.getElementById('map-monster-size');
     var name = (inp && inp.value.trim()) || '';
@@ -1011,14 +1057,16 @@
     var n = M.tokens.filter(function (x) { return x.kind === 'monster'; }).length;
     var same = M.tokens.filter(function (x) { return x.kind === 'monster' && String(x.name).replace(/\s+\d+$/, '') === name.slice(0, 20); }).length;
     var label = (same ? name + ' ' + (same + 1) : name).slice(0, 20);
-    M.tokens.push({ id: 'm-' + uid(), kind: 'monster', name: label, color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: 0.12 + (n % 4) * 0.25, y: 0.2 + (Math.floor(n / 4) % 3) * 0.27, hidden: false, size: window.CSMap.normSize(size), monster: true });
+    var tok = { id: 'm-' + uid(), kind: 'monster', name: label, color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: 0.12 + (n % 4) * 0.25, y: 0.2 + (Math.floor(n / 4) % 3) * 0.27, hidden: false, size: window.CSMap.normSize(size), monster: true };
+    if (monRuleset === '2024') tok.ruleset = '2024';
+    M.tokens.push(tok);
     if (pick) {
-      var mt = M.tokens[M.tokens.length - 1];
-      mt.mini = pick;
-      if (/-(m|f)$/.test(pick) && !/^fam-/.test(pick)) mt.sex = /-f$/.test(pick) ? 'f' : 'm';
+      tok.mini = pick;
+      if (/-(m|f)$/.test(pick) && !/^fam-/.test(pick)) tok.sex = /-f$/.test(pick) ? 'f' : 'm';
     }
     if (inp) inp.value = '';
     if (sz) sz.value = 'auto';
+    var pv = document.getElementById('map-monster-preview'); if (pv) { pv.hidden = true; pv.textContent = ''; }
     saveMap(); drawMap(); broadcastMap(); renderTokenList();
   }
   function monsterAddRow() {
@@ -1026,11 +1074,35 @@
     var inp = el('input', { type: 'text', id: 'map-monster-pick', list: 'map-monster-list', placeholder: 'Monster name (e.g. Owlbear)', maxlength: '20', 'aria-label': 'Monster name', class: 'mapmonster', autocomplete: 'off' });
     var sz = el('select', { id: 'map-monster-size', class: 'mapsizesel', 'aria-label': 'Monster size' }, [el('option', { value: 'auto', text: 'Size: by name' })].concat(
       window.CSMap.SIZES.map(function (z) { return el('option', { value: z, text: z }); })));
-    inp.addEventListener('input', function () { var z = monsterSize(inp.value); sz.options[0].textContent = z ? 'Size: ' + z : 'Size: by name'; });
+    var pv = el('div', { class: 'mapmonpv', id: 'map-monster-preview', hidden: true });
+    function updatePreview() {
+      var z = monsterSize(inp.value);
+      sz.options[0].textContent = z ? 'Size: ' + z : 'Size: by name';
+      var st = monsterStat(inp.value, monRuleset);
+      if (st) {
+        pv.hidden = false;
+        pv.textContent = monRuleset + ' \u00B7 AC ' + st.ac + ' \u00B7 HP ' + st.hp + ' \u00B7 Init ' + st.init + ' \u00B7 CR ' + st.cr + ' (' + st.type + ')';
+      } else {
+        pv.hidden = true;
+        pv.textContent = '';
+      }
+    }
+    var b14 = el('button', { type: 'button', class: 'ruleset-btn' + (monRuleset === '2014' ? ' on' : ''), id: 'map-monster-ruleset-2014', 'aria-pressed': String(monRuleset === '2014'), text: '2014' });
+    var b24 = el('button', { type: 'button', class: 'ruleset-btn' + (monRuleset === '2024' ? ' on' : ''), id: 'map-monster-ruleset-2024', 'aria-pressed': String(monRuleset === '2024'), text: '2024' });
+    function setRs(rs) {
+      monRuleset = rs;
+      b14.classList.toggle('on', rs === '2014'); b14.setAttribute('aria-pressed', String(rs === '2014'));
+      b24.classList.toggle('on', rs === '2024'); b24.setAttribute('aria-pressed', String(rs === '2024'));
+      updatePreview();
+    }
+    b14.onclick = function () { setRs('2014'); };
+    b24.onclick = function () { setRs('2024'); };
+    var rsSeg = el('div', { class: 'ruleset-seg dm-mon-rs', id: 'map-monster-ruleset', role: 'group', 'aria-label': 'Monster ruleset' }, [b14, b24]);
+    inp.addEventListener('input', updatePreview);
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addNamedMonster(); } });
-    return el('div', { class: 'maprow mapmonsterrow', id: 'map-monster-add' }, [inp, dl, sz,
+    return el('div', { class: 'maprow mapmonsterrow', id: 'map-monster-add' }, [inp, dl, sz, rsSeg,
       el('button', { type: 'button', class: 'btn small', id: 'map-add-named-monster', text: 'Add monster', onclick: addNamedMonster })].concat(
-      minisMaster() ? [anyPickBtn('monster'), anyChip('monster')] : []));
+      minisMaster() ? [anyPickBtn('monster'), anyChip('monster')] : [], [pv]));
   }
   /* =====================================================================
      v46: bundled sculpted 3D minis (minis/*.webp) replace v44's painted standee art.
@@ -1555,6 +1627,8 @@
       return el('div', { class: 'maptok' + (t.id === selectedTok ? ' sel' : ''), 'data-token': t.id }, [
         MAP_ON && TBL ? colorDot(t) : null,
         el('span', { class: 'maptokname' + (t.ghost && ghostsOn() ? ' maptokghost' : ''), text: t.name + (t.ghost && ghostsOn() ? ' (ghost)' : t.kind === 'pc' && !t.online ? ' (offline)' : '') }),
+        t.kind === 'monster' && t.ruleset === '2024' ? el('span', { class: 'badge ruleset2024 maptok24', text: '2024' }) : null,
+        t.kind === 'monster' && monsterStat(t.name, t.ruleset || '2014') ? el('button', { type: 'button', class: 'btn alt small maptokstat', 'data-monster-stats': t.id, text: 'Stats', onclick: function () { openMonsterStats(t); } }) : null,
         ].concat(miniControls(t) || [], [
         el('button', { type: 'button', class: 'btn alt small', text: t.hidden ? 'Show' : 'Hide', 'aria-label': (t.hidden ? 'Show ' : 'Hide ') + t.name, onclick: function () { t.hidden = !t.hidden; saveMap(); drawMap(); broadcastMap(); renderTokenList(); } }),
         t.kind === 'pc' ? tablePicker(t.sheetId, t.name, 'mappick') : null,

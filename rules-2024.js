@@ -719,11 +719,75 @@ window.RULES_2024 = (function () {
     };
   }
 
+
+  // v60: Core 2024 General Feats (each grants +1 to an allowed ability score, max 20).
+  var GENERAL_FEATS = [
+    { n: 'Actor', ab: ['cha'], d: '+1 Cha (max 20). Advantage on Deception and Performance checks to pass as a different person, and mimic speech or sounds heard for at least 1 minute.' },
+    { n: 'Athlete', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Gain a Climb Speed equal to your Speed, stand from Prone using only 5 ft. of movement, and make running jumps with only 5 ft. of movement.' },
+    { n: 'Charger', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). +10 ft. speed when you Dash; after moving 10+ ft. straight before a melee hit, deal +1d8 damage or push target 10 ft.' },
+    { n: 'Chef', ab: ['con', 'wis'], d: '+1 Con or Wis (max 20). Cook\u2019s Utensils proficiency; Short Rest meal grants +1d8 HP when spending Hit Dice, and prepare PB treats granting PB Temp HP as a Bonus Action.' },
+    { n: 'Crossbow Expert', ab: ['dex'], d: '+1 Dex (max 20). Ignore Loading on crossbows, no Disadvantage firing in 5 ft., and add ability mod to extra Light crossbow attacks.' },
+    { n: 'Crusher', ab: ['str', 'con'], d: '+1 Str or Con (max 20). Once per turn on bludgeoning hit, move target 5 ft.; on a critical hit, attacks against the target have Advantage until your next turn.' },
+    { n: 'Defensive Duelist', ab: ['dex'], d: '+1 Dex (max 20). Reaction when hit by a melee attack while holding a Finesse weapon: add your Proficiency Bonus to AC against melee attacks until your next turn.' },
+    { n: 'Dual Wielder', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Make a Bonus Action attack with a different non-Two-Handed melee weapon after attacking with a Light weapon; draw/stow two weapons at once.' },
+    { n: 'Durable', ab: ['con'], d: '+1 Con (max 20). Advantage on Death Saving Throws; as a Bonus Action, expend one Hit Point Die to regain HP equal to the roll.' },
+    { n: 'Elemental Adept', ab: ['int', 'wis', 'cha'], d: '+1 Int, Wis, or Cha (max 20). Choose Acid, Cold, Fire, Lightning, or Thunder: your spells ignore Resistance to that type and treat 1s on damage dice as 2s.' },
+    { n: 'Fey-Touched', ab: ['int', 'wis', 'cha'], d: '+1 Int, Wis, or Cha (max 20). Always have Misty Step and one 1st-level Divination or Enchantment spell prepared (each 1/LR free and castable with slots).' },
+    { n: 'Grappler', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Deal damage and initiate a Grapple on the same Unarmed Strike (1/turn); Advantage on attacks against a creature you grapple; full speed moving a grappled creature.' },
+    { n: 'Great Weapon Master', ab: ['str'], d: '+1 Str (max 20). Add Proficiency Bonus to damage with Heavy weapons on your turn; on a critical hit or reducing a creature to 0 HP, make one melee attack as a Bonus Action.' },
+    { n: 'Heavy Armor Master', ab: ['str', 'con'], d: '+1 Str or Con (max 20). While wearing Heavy armor, reduce bludgeoning, piercing, and slashing damage you take from attacks by your Proficiency Bonus.' },
+    { n: 'Inspiring Leader', ab: ['wis', 'cha'], d: '+1 Wis or Cha (max 20). After a Short or Long Rest, grant up to 6 allies within 30 ft. Temporary HP equal to your level + Wis or Cha modifier.' },
+    { n: 'Keen Mind', ab: ['int'], d: '+1 Int (max 20). Gain proficiency or Expertise in Arcana, History, Investigation, Nature, or Religion; take the Study action as a Bonus Action.' },
+    { n: 'Lightly Armored', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Gain training with Light armor and Shields.' },
+    { n: 'Mage Slayer', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Creatures you damage have Disadvantage on Concentration saves; 1/SR or LR, automatically succeed on a failed Int, Wis, or Cha save.' },
+    { n: 'Martial Weapon Training', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Gain proficiency with Martial weapons.' },
+    { n: 'Medium Armor Master', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). While wearing Medium armor, add up to +3 from Dexterity (instead of +2) to your Armor Class.' },
+    { n: 'Moderately Armored', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Gain training with Medium armor.' },
+    { n: 'Mounted Combatant', ab: ['str', 'dex', 'wis'], d: '+1 Str, Dex, or Wis (max 20). Advantage on melee attacks against unmounted foes smaller than your mount; redirect attacks targeting your mount to yourself; mount takes half/no damage on Dex saves.' },
+    { n: 'Observant', ab: ['int', 'wis'], d: '+1 Int or Wis (max 20). Gain proficiency or Expertise in Insight, Investigation, or Perception; take the Search action as a Bonus Action.' },
+    { n: 'Piercer', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Once per turn reroll one piercing damage die; on a piercing critical hit, roll one additional damage die.' },
+    { n: 'Polearm Master', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Bonus Action butt-end attack (1d4 bludgeoning) with glaive, halberd, pike, quarterstaff, or spear; Reaction attack when an enemy enters your reach.' },
+    { n: 'Resilient', ab: ['str', 'dex', 'con', 'int', 'wis', 'cha'], saveProf: true, d: '+1 to one ability you lack saving throw proficiency in (max 20), and gain saving throw proficiency in that ability.' },
+    { n: 'Ritual Caster', ab: ['int', 'wis', 'cha'], d: '+1 Int, Wis, or Cha (max 20). Always have PB 1st-level Ritual spells prepared; cast one of them with its normal casting time without a slot once per Long Rest.' },
+    { n: 'Sentinel', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Reaction attack when a creature within 5 ft. Disengages or attacks another target; Opportunity Attack hits reduce the target\u2019s Speed to 0.' },
+    { n: 'Shadow-Touched', ab: ['int', 'wis', 'cha'], d: '+1 Int, Wis, or Cha (max 20). Always have Invisibility and one 1st-level Illusion or Necromancy spell prepared (each 1/LR free and castable with slots).' },
+    { n: 'Sharpshooter', ab: ['dex'], d: '+1 Dex (max 20). Ranged weapon attacks ignore Half and Three-Quarters Cover, have no Disadvantage within 5 ft. of an enemy, and have no Disadvantage at long range.' },
+    { n: 'Shield Master', ab: ['str'], d: '+1 Str (max 20). Once per turn on melee hit while holding a Shield, force Str save or push target 5 ft. / knock Prone; Reaction to take 0 damage on a successful Dex save.' },
+    { n: 'Skill Expert', ab: ['str', 'dex', 'con', 'int', 'wis', 'cha'], d: '+1 to any ability (max 20). Gain proficiency in one skill, and gain Expertise in one skill you are proficient in.' },
+    { n: 'Skulker', ab: ['dex'], d: '+1 Dex (max 20). Blindsight 10 ft.; Advantage on Stealth checks to Hide in combat; missing a ranged attack while hidden doesn\u2019t reveal your location.' },
+    { n: 'Slasher', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Once per turn on slashing hit, reduce target\u2019s Speed by 10 ft.; on a slashing critical hit, target has Disadvantage on attacks until your next turn.' },
+    { n: 'Speedy', ab: ['dex', 'con'], speed: 10, d: '+1 Dex or Con (max 20). Speed increases by +10 ft.; Dash ignores Difficult Terrain; Opportunity Attacks against you have Disadvantage.' },
+    { n: 'Spell Sniper', ab: ['int', 'wis', 'cha'], d: '+1 Int, Wis, or Cha (max 20). Spell attack rolls ignore Half and Three-Quarters Cover, have no Disadvantage in melee, and spells with 10+ ft. range gain +60 ft. range.' },
+    { n: 'Telekinetic', ab: ['int', 'wis', 'cha'], d: '+1 Int, Wis, or Cha (max 20). Know Mage Hand (invisible, +30 ft. range); Bonus Action to telekinetically shove a creature within 30 ft. 5 ft. (Str save).' },
+    { n: 'Telepathic', ab: ['int', 'wis', 'cha'], d: '+1 Int, Wis, or Cha (max 20). Telepathy 60 ft.; always have Detect Thoughts prepared (1/LR without a slot or components).' },
+    { n: 'War Caster', ab: ['int', 'wis', 'cha'], d: '+1 Int, Wis, or Cha (max 20). Advantage on Con saves for Concentration; cast a single-target spell as an Opportunity Attack; perform Somatic components with hands full.' },
+    { n: 'Weapon Master', ab: ['str', 'dex'], d: '+1 Str or Dex (max 20). Gain the Mastery property of one Simple or Martial weapon you have proficiency with (swappable after a Long Rest).' }
+  ];
+
+  // v60: Core 2024 Epic Boon Feats (Level 19; each grants +1 to any ability score, max 30).
+  var ALL_AB = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+  var EPIC_BOONS = [
+    { n: 'Boon of Combat Prowess', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). When you miss with an attack roll, you can hit instead (once per turn).' },
+    { n: 'Boon of Dimensional Travel', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). Immediately after you take the Attack or Magic action, teleport up to 30 ft. to an unoccupied space you can see.' },
+    { n: 'Boon of Energy Resistance', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). Gain Resistance to two damage types (swappable after a Long Rest); Reaction when taking that damage to redirect 2d12 + Con damage to a creature within 60 ft.' },
+    { n: 'Boon of Fate', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). When you or a creature within 60 ft. succeeds or fails a d20 Test, roll 2d4 and add or subtract it (recharges on Initiative or Short/Long Rest).' },
+    { n: 'Boon of Fortitude', ab: ALL_AB, max: 30, hp: 40, d: '+1 to any ability (max 30). Your Hit Point maximum increases by 40; once per turn when you regain HP, regain extra HP equal to your Con modifier.' },
+    { n: 'Boon of Irresistible Offense', ab: ['str', 'dex'], max: 30, d: '+1 Str or Dex (max 30). Your bludgeoning, piercing, and slashing damage ignores Resistance; on a natural 20 attack roll, deal extra damage equal to the chosen ability score.' },
+    { n: 'Boon of Recovery', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). 1/LR when reduced to 0 HP, drop to half your HP max instead; pool of 10d10 healing dice spendable as a Bonus Action (regained on Long Rest).' },
+    { n: 'Boon of Skill', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). Gain proficiency in all skills, and gain Expertise in one skill of your choice.' },
+    { n: 'Boon of Speed', ab: ALL_AB, max: 30, speed: 30, d: '+1 to any ability (max 30). Your Speed increases by +30 ft.; as a Bonus Action, take the Disengage action and end the Grappled condition on yourself.' },
+    { n: 'Boon of Spell Recall', ab: ['int', 'wis', 'cha'], max: 30, d: '+1 Int, Wis, or Cha (max 30). Whenever you cast a spell with a level 1\u20134 slot, roll 1d4: if the roll equals the slot\u2019s level, the slot isn\u2019t expended.' },
+    { n: 'Boon of the Night Spirit', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). While in Dim Light or Darkness, turn Invisible as a Bonus Action and gain Resistance to all damage except Psychic and Radiant.' },
+    { n: 'Boon of Truesight', ab: ALL_AB, max: 30, d: '+1 to any ability (max 30). Gain Truesight out to a range of 60 feet.' }
+  ];
+
   function feature(id) {
     return FEATURES[id] || null;
   }
 
   return {
+    generalFeats: GENERAL_FEATS,
+    epicBoons: EPIC_BOONS,
     species: SPECIES,
     backgrounds: BACKGROUNDS,
     originFeats: ORIGIN_FEATS,
