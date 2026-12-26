@@ -62,7 +62,7 @@ window.RULES_2024 = (function () {
 
   var ORIGIN_FEAT_LIST = Object.keys(ORIGIN_FEATS);
 
-  // All 31 playable species (synced 1:1 with the 31 token/mini races).
+  // All 41 playable species (synced 1:1 with the 41 token/mini races).
   // No fixed ability score bonuses in 2024 rules — ability boosts come from Background.
   var SPECIES = [
     {
@@ -402,6 +402,115 @@ window.RULES_2024 = (function () {
         { n: 'Darkvision', d: 'You have Darkvision with a range of 120 feet.' },
         { n: 'Relentless Endurance', d: 'When you are reduced to 0 Hit Points but not killed outright, drop to 1 Hit Point instead. Once per Long Rest.' },
         { n: 'Powerful Build', d: 'You have Advantage on saving throws to end the Grappled condition, and you count as one size larger for carrying capacity and the weight you can push, drag, or lift.' }
+      ],
+      sub: []
+    },
+    /* v69: Batch 2 - 2024-compatible species entries for 10 more 2014-era races.
+       No species ability bonuses in 2024. Short trait names and mechanics only. */
+    {
+      n: "Githyanki", spd: 30, size: "Medium", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Astral Knowledge", "d": "After a Long Rest, gain proficiency in one skill or tool of your choice, until your next Long Rest."},
+        {"n": "Githyanki Psionics", "d": "You know Mage Hand (invisible). From level 3, Jump; from level 5, Misty Step. Each once per Long Rest (or with spell slots). Choose Intelligence, Wisdom, or Charisma as the spellcasting ability."},
+        {"n": "Psychic Resilience", "d": "You have Resistance to Psychic damage."},
+      ],
+      sub: []
+    },
+    {
+      n: "Githzerai", spd: 30, size: "Medium", lang: ["Common"], langn: 0, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Mental Discipline", "d": "You have Resistance to Psychic damage, and Advantage on saving throws to avoid or end the Charmed or Frightened condition."},
+        {"n": "Githzerai Psionics", "d": "You know Mage Hand (invisible). From level 3, Shield; from level 5, Detect Thoughts. Each once per Long Rest (or with spell slots). Choose Intelligence, Wisdom, or Charisma as the spellcasting ability."},
+      ],
+      sub: []
+    },
+    {
+      n: "Minotaur", spd: 30, size: "Medium", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Horns", "d": "Unarmed Strikes with your horns deal 1d6 + Strength modifier Piercing damage."},
+        {"n": "Goring Rush", "d": "Right after you take the Dash action on your turn, you can make a Horns attack as a Bonus Action."},
+        {"n": "Hammering Horns", "d": "Right after you hit a creature with a melee attack on your turn, you can use a Bonus Action to push it with your horns (Strength save)."},
+      ],
+      sub: []
+    },
+    {
+      n: "Satyr", spd: 35, size: "Medium", lang: ["Common", "Sylvan"], langn: 0, sk: ["performance", "persuasion"], op: [], ab: {},
+      tr: [
+        {"n": "Creature Type", "d": "You are a Fey."},
+        {"n": "Ram", "d": "Unarmed Strikes with your ram horns deal 1d4 + Strength modifier Bludgeoning damage."},
+        {"n": "Magic Resistance", "d": "You have Advantage on saving throws against spells and other magical effects."},
+        {"n": "Mirthful Leaps", "d": "When you make a Long or High Jump, add 1d8 to the distance."},
+        {"n": "Reveler", "d": "You have proficiency in Performance, Persuasion, and one musical instrument."},
+      ],
+      sub: []
+    },
+    {
+      n: "Shadar-kai", spd: 30, size: "Medium", lang: ["Common", "Elvish"], langn: 0, sk: [], op: [], ab: {},
+      sko: {"n": 1, "sk": ["insight", "perception", "survival"]},
+      tr: [
+        {"n": "Creature Type", "d": "You are a Humanoid."},
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Fey Ancestry", "d": "You have Advantage on saving throws to avoid or end the Charmed condition."},
+        {"n": "Keen Senses", "d": "You have proficiency in Insight, Perception, or Survival."},
+        {"n": "Trance", "d": "You don’t need to sleep, and you finish a Long Rest in 4 hours of meditation."},
+        {"n": "Necrotic Resistance", "d": "You have Resistance to Necrotic damage."},
+        {"n": "Blessing of the Raven Queen", "d": "As a Bonus Action, teleport up to 30 feet to an unoccupied space you can see (Proficiency Bonus uses per Long Rest). From level 3, you also have Resistance to all damage until the start of your next turn."},
+      ],
+      sub: []
+    },
+    {
+      n: "Shifter", spd: 30, size: "Medium", lang: ["Common"], langn: 0, sk: [], op: [], ab: {},
+      sko: {"n": 1, "sk": ["acrobatics", "athletics", "intimidation", "survival"]},
+      tr: [
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Bestial Instincts", "d": "You have proficiency in one of Acrobatics, Athletics, Intimidation, or Survival."},
+        {"n": "Shifting", "d": "As a Bonus Action, shift for 1 minute: gain Temporary Hit Points equal to twice your Proficiency Bonus, plus your form’s benefit. Proficiency Bonus uses per Long Rest."},
+      ],
+      sub: [
+        {"n": "Beasthide Shifter", "ab": {}, "sk": [], "op": [], "langn": 0, "tr": [{"n": "Shifting (Beasthide)", "d": "While shifted, gain 1d6 extra Temporary Hit Points and +1 AC."}]},
+        {"n": "Longtooth Shifter", "ab": {}, "sk": [], "op": [], "langn": 0, "tr": [{"n": "Shifting (Longtooth)", "d": "While shifted, you can use a Bonus Action to bite: 1d6 + Strength modifier Piercing damage."}]},
+        {"n": "Swiftstride Shifter", "ab": {}, "sk": [], "op": [], "langn": 0, "tr": [{"n": "Swiftstride", "d": "Your Speed increases by 5 feet."}, {"n": "Shifting (Swiftstride)", "d": "While shifted, as a Reaction when a creature ends its turn within 5 feet of you, move up to 10 feet without provoking Opportunity Attacks."}]},
+        {"n": "Wildhunt Shifter", "ab": {}, "sk": [], "op": [], "langn": 0, "tr": [{"n": "Shifting (Wildhunt)", "d": "While shifted, you have Advantage on Wisdom checks, and no creature within 30 feet can make an attack roll with Advantage against you unless you are Incapacitated."}]},
+      ]
+    },
+    {
+      n: "Triton", spd: 30, mv: "30 ft., swim 30 ft.", size: "Medium", lang: ["Common", "Primordial"], langn: 0, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Amphibious", "d": "You can breathe air and water."},
+        {"n": "Control Air and Water", "d": "You can cast Fog Cloud. From level 3, Gust of Wind; from level 5, Wall of Water. Each once per Long Rest (or with spell slots). Choose Intelligence, Wisdom, or Charisma as the spellcasting ability."},
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Emissary of the Sea", "d": "You can communicate simple ideas with Beasts that can breathe water."},
+        {"n": "Guardians of the Depths", "d": "You have Resistance to Cold damage."},
+      ],
+      sub: []
+    },
+    {
+      n: "Yuan-ti", spd: 30, size: "Medium", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Magic Resistance", "d": "You have Advantage on saving throws against spells and other magical effects."},
+        {"n": "Poison Resilience", "d": "You have Advantage on saving throws to avoid or end the Poisoned condition, and Resistance to Poison damage."},
+        {"n": "Serpentine Spellcasting", "d": "You know Poison Spray. You can cast Animal Friendship an unlimited number of times, but only targeting snakes. From level 3, Suggestion once per Long Rest. Choose Intelligence, Wisdom, or Charisma as the spellcasting ability."},
+      ],
+      sub: []
+    },
+    {
+      n: "Leonin", spd: 35, size: "Medium", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      sko: {"n": 1, "sk": ["athletics", "intimidation", "perception", "survival"]},
+      tr: [
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Claws", "d": "Unarmed Strikes with your claws deal 1d4 + Strength modifier Slashing damage."},
+        {"n": "Daunting Roar", "d": "As a Bonus Action, creatures of your choice within 10 feet that can hear you make a Wisdom save or be Frightened until the end of your next turn. Proficiency Bonus uses per Long Rest."},
+        {"n": "Hunter’s Instincts", "d": "You have proficiency in one of Athletics, Intimidation, Perception, or Survival."},
+      ],
+      sub: []
+    },
+    {
+      n: "Owlin", spd: 30, mv: "30 ft., fly 30 ft.", size: "Medium", lang: ["Common"], langn: 1, sk: ["stealth"], op: [], ab: {},
+      tr: [
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 120 feet."},
+        {"n": "Flight", "d": "You have a Fly Speed equal to your Speed. You can’t use it while wearing medium or heavy armor."},
+        {"n": "Silent Feathers", "d": "You have proficiency in Stealth."},
       ],
       sub: []
     },

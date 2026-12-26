@@ -1296,7 +1296,7 @@
     return (o ? o[1] : key) + (t.mini ? '' : ' (auto)');
   }
   function closeMiniPop() { var p = document.getElementById('tok-mini-pop'); if (p) p.remove(); var b = document.getElementById('tok-mini-back'); if (b) b.remove(); }
-  /* v55: any bundled sculpted mini (NPCs, Heroes = 31 races x 12 classes x M/F, Monsters, Familiars). */
+  /* v55: any bundled sculpted mini (NPCs, Heroes = 41 races x 12 classes x M/F, Monsters, Familiars). */
   function anyMiniCatalog() {
     var C = window.CSMap, out = { npcs: [], heroes: [], monsters: [], fams: [] };
     C.MINI_NPC_GROUPS.forEach(function (g) { g[1].forEach(function (r) { out.npcs.push({ v: 'npc-' + r[0], label: r[1], short: r[2], group: g[0], cat: 'npcs' }); }); });
