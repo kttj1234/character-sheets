@@ -984,3 +984,30 @@ button.book-page-badge.link:hover,button.book-page-badge.link:focus-visible{opac
   .cslrow .csl-level{grid-column:2;grid-row:1}
   .cslrow .csl-sub{grid-column:1 / -1;grid-row:2}
 }
+
+/* v75: red book-page reminders at Features & traits and Spells */
+.booktodo-wrap{grid-column:1/-1;min-width:0}
+.booktodo-wrap>.f{margin-top:0}
+.booktodo{margin:0 0 10px;padding:10px 12px;border:2px solid #c62828;border-left-width:6px;border-radius:10px;background:rgba(198,40,40,.07);color:#b71c1c}
+.booktodo-head{font-size:14px;margin-bottom:4px;color:#b71c1c}
+.booktodo-list{list-style:none;margin:0;padding:0}
+.booktodo-item{display:flex;align-items:center;gap:10px;padding:5px 0}
+.booktodo-item+.booktodo-item{border-top:1px dashed rgba(198,40,40,.35)}
+.booktodo-text{flex:1 1 auto;min-width:0;font-weight:700;font-size:15px;line-height:1.35;color:#c62828;overflow-wrap:anywhere}
+.booktodo-done{flex:0 0 auto;min-height:34px;padding:4px 12px;border-radius:8px;border:1.5px solid #c62828;background:transparent;color:#b71c1c;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.booktodo-done:disabled{opacity:.5;cursor:default}
+.booktodo-foot{display:flex;justify-content:flex-end;margin-top:4px}
+.booktodo-pill{display:inline-block;min-width:18px;height:18px;margin-left:5px;padding:0 5px;border-radius:999px;background:#d32f2f;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;vertical-align:middle}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]) .booktodo{border-color:#ff6b6b;background:rgba(255,107,107,.12);color:#ff8a80}
+  :root:not([data-theme=light]) .booktodo-head,:root:not([data-theme=light]) .booktodo-done{color:#ff8a80}
+  :root:not([data-theme=light]) .booktodo-text{color:#ff7b72}
+  :root:not([data-theme=light]) .booktodo-done{border-color:#ff6b6b}
+}
+:root[data-theme=dark] .booktodo{border-color:#ff6b6b;background:rgba(255,107,107,.12);color:#ff8a80}
+:root[data-theme=dark] .booktodo-head,:root[data-theme=dark] .booktodo-done{color:#ff8a80}
+:root[data-theme=dark] .booktodo-text{color:#ff7b72}
+:root[data-theme=dark] .booktodo-done{border-color:#ff6b6b}
+@media print{
+  .booktodo,.booktodo-pill{display:none !important}
+}

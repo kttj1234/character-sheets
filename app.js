@@ -616,6 +616,120 @@ function v74SetNote(id, text) {
   n.textContent = text || '';
   n.hidden = !text;
 }
+/* =====================================================================
+   v75: red book-page reminders right at Features & traits and Spells.
+   Stored on the sheet as a JSON string in data.book_todos (a string, so Export / Import /
+   Backup / Restore keep it like bookNotes). Never written into d.features or spell rows.
+   ===================================================================== */
+var BOOK_TODOS_KEY = 'book_todos';
+function bookTodos(d) {
+  var raw = d && d[BOOK_TODOS_KEY], arr = [];
+  if (typeof raw !== 'string' || !raw) return [];
+  try { arr = JSON.parse(raw); } catch (e) { return []; }
+  if (!Array.isArray(arr)) return [];
+  return arr.filter(function (t) { return t && (t.spot === 'features' || t.spot === 'spells') && typeof t.text === 'string' && t.text; });
+}
+function bookTodosWrite(d, list) {
+  if (list && list.length) d[BOOK_TODOS_KEY] = JSON.stringify(list.map(function (t) { return { id: t.id, spot: t.spot, text: t.text }; }));
+  else delete d[BOOK_TODOS_KEY];
+}
+function bookTodosAdd(d, add) {
+  var list = bookTodos(d), seen = {};
+  list.forEach(function (t) { seen[t.spot + '\n' + t.text] = true; });
+  (add || []).forEach(function (t) {
+    if (!t || !t.text) return;
+    var k = t.spot + '\n' + t.text;
+    if (seen[k]) return;
+    seen[k] = true;
+    list.push({ id: 'bt' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), spot: t.spot, text: t.text });
+  });
+  bookTodosWrite(d, list);
+}
+function bookTodoDismiss(sheetId, ids) {
+  var cur = loadOne(sheetId); if (!cur || isLocked(cur)) return;
+  bookTodosWrite(cur.data, bookTodos(cur.data).filter(function (t) { return ids.indexOf(t.id) < 0; }));
+  save(cur);
+  route();
+}
+function bookTodoBox(sheet, spot) {
+  if (!sheet || sheet.type !== 'character') return null;
+  var list = bookTodos(sheet.data).filter(function (t) { return t.spot === spot; });
+  if (!list.length) return null;
+  var locked = isLocked(sheet);
+  var box = el('div', { class: 'booktodo', 'data-spot': spot, role: 'note', 'aria-label': 'Reminders to add from your book' });
+  box.append(el('div', { class: 'booktodo-head' }, [el('b', { text: spot === 'features' ? 'Add from your book to Features & traits:' : 'Add from your book to Spells:' })]));
+  var ul = el('ul', { class: 'booktodo-list' });
+  list.forEach(function (t) {
+    var btn = el('button', { type: 'button', class: 'booktodo-done', text: 'Done', 'aria-label': 'Done: ' + t.text, title: locked ? 'Unlock the sheet to clear this reminder' : 'Clear this reminder' });
+    if (locked) { btn.disabled = true; btn.setAttribute('aria-disabled', 'true'); }
+    else btn.addEventListener('click', function (e) { e.preventDefault(); bookTodoDismiss(sheet.id, [t.id]); });
+    ul.append(el('li', { class: 'booktodo-item' }, [el('span', { class: 'booktodo-text', text: t.text }), btn]));
+  });
+  box.append(ul);
+  if (list.length >= 2) {
+    var all = el('button', { type: 'button', class: 'booktodo-done booktodo-all', text: 'Clear all' });
+    if (locked) { all.disabled = true; all.setAttribute('aria-disabled', 'true'); }
+    else all.addEventListener('click', function (e) { e.preventDefault(); bookTodoDismiss(sheet.id, list.map(function (t) { return t.id; })); });
+    box.append(el('div', { class: 'booktodo-foot' }, [all]));
+  }
+  return box;
+}
+function bookTodoPaintTabs(sheet, tabsEl) {
+  if (!tabsEl || !sheet || sheet.type !== 'character') return;
+  var list = bookTodos(sheet.data);
+  [['details', 'features'], ['spells', 'spells']].forEach(function (pair) {
+    var b = tabsEl.querySelector('.tab[data-tab="' + pair[0] + '"]'); if (!b) return;
+    var old = b.querySelector('.booktodo-pill'); if (old) old.remove();
+    var n = list.filter(function (t) { return t.spot === pair[1]; }).length;
+    if (n) b.append(el('span', { class: 'booktodo-pill', 'aria-label': n + ' reminder' + (n > 1 ? 's' : '') + ' to add from your book', text: String(n) }));
+  });
+}
+/* page phrase helpers */
+function v75PagePhrase(clsName, sub, r24, prep) {
+  var ref = v74SubRef(clsName, sub, r24);
+  if (ref.subPage != null) return { from: ' from ' + v74Book(r24) + ' p. ' + ref.subPage, paren: ' (' + v74Book(r24) + ' p. ' + ref.subPage + ')' };
+  if (ref.classPage != null) return { from: ' (' + ref.cls + ': ' + v74Book(r24) + ' p. ' + ref.classPage + ')', paren: ' (' + ref.cls + ': ' + v74Book(r24) + ' p. ' + ref.classPage + ')', clsOnly: true };
+  return { from: ' from your sourcebook', paren: ' (your sourcebook)' };
+}
+function v75ClassPage(clsName, r24) {
+  var ref = v74SubRef(clsName, '', r24);
+  return ref.classPage != null ? ' (' + v74Book(r24) + ' p. ' + ref.classPage + ')' : '';
+}
+function v75IsThird(clsName, sub) {
+  var c = cslCoreClass(clsName);
+  return (c === 'Fighter' && /eldritch knight/i.test(sub || '')) || (c === 'Rogue' && /arcane trickster/i.test(sub || ''));
+}
+var V75_BONUS_CLASSES = ['Cleric', 'Paladin', 'Druid', 'Warlock', 'Ranger', 'Sorcerer', 'Bard'];
+// third-caster cantrips / spells known (or prepared, 2024) by character level 3..20
+var V75_THIRD_CANTRIPS = [2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3];
+var V75_THIRD_SPELLS = [3, 4, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 11, 11, 12, 13];
+function v75ThirdGain(from, to) {
+  if (to < 3) return false;
+  if (from < 3) return true;
+  return V75_THIRD_CANTRIPS[to - 3] > V75_THIRD_CANTRIPS[from - 3] || V75_THIRD_SPELLS[to - 3] > V75_THIRD_SPELLS[from - 3];
+}
+function v75FeatName(txt) {
+  var raw = String(txt || '').trim();
+  var name = raw.split(/\n/)[0].replace(/\s*[.:;,\u2014].*$/, '').replace(/\s*\(.*$/, '').trim();
+  return name || raw;
+}
+function v75FeatTodo(txt, r24, srdNames) {
+  var B = bookRefs(), name = v75FeatName(txt);
+  if (!name) return null;
+  var low = name.toLowerCase();
+  if ((srdNames || []).some(function (n) { return String(n).toLowerCase() === low; })) return null;
+  var pg = null;
+  try { pg = B ? B.featPage(name, !!r24) : null; } catch (e) { pg = null; }
+  return { spot: 'features', text: 'Add ' + name + ' feat from ' + (typeof pg === 'number' ? v74Book(r24) + ' p. ' + pg : 'your sourcebook') };
+}
+function v75SubTodos(out, clsName, sub, lvl, r24, isSrd) {
+  if (!sub || isSrd) return;
+  var pp = v75PagePhrase(clsName, sub, r24);
+  out.push({ spot: 'features', text: 'Add your level ' + lvl + ' ' + sub + ' feature' + pp.from });
+  var c = cslCoreClass(clsName);
+  if (v75IsThird(clsName, sub)) out.push({ spot: 'spells', text: 'Add your ' + sub + ' cantrips & spells' + pp.from });
+  else if (c && V75_BONUS_CLASSES.indexOf(c) >= 0) out.push({ spot: 'spells', text: 'Check ' + sub + ' bonus spells' + pp.from });
+}
 function cslSlotsFor(cls, lvl, sub, r24) {
   var c = cslCoreClass(cls), L = parseInt(lvl, 10);
   if (!c || !(L >= 1 && L <= 20)) return null;
@@ -846,7 +960,9 @@ function field(sheet, it) {
     var ta = el('textarea', { rows: it.rows || 3, autocapitalize: 'sentences', 'aria-label': it.l });
     bindText(sheet, it.k, ta);
     var fb = it.k === 'features' && sheet.type === 'character' ? bookFeatBadges(sheet) : null;
-    return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), ta])].concat(fb ? [fb] : []));
+    var fnode = el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), ta])].concat(fb ? [fb] : []));
+    var ftodo = it.k === 'features' && sheet.type === 'character' ? bookTodoBox(sheet, 'features') : null;   // v75
+    return ftodo ? el('div', { class: 'booktodo-wrap full' }, [ftodo, fnode]) : fnode;
   }
   if (it.k === 'class_level' && sheet.type === 'character') return cslField(sheet);   // v71: separate Class, Subclass and Level
   if (it.k === 'background' && sheet.type === 'character') return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }, [bookBadgeFor(sheet, 'background')]), bgField(sheet)])]);
@@ -1409,6 +1525,7 @@ function viewSheet(id) {
     var panel = el('div', { class: 'panel', 'data-tab': tab.id, role: 'tabpanel' });
     if (tab.play) playPanel = panel;
     if (tab.notes) notesPanel = panel;
+    if (tab.id === 'spells') { var stodo = bookTodoBox(sheet, 'spells'); if (stodo) panel.append(stodo); }   // v75
     if (tab.id === 'spells') panel.append(spellClassToggle(sheet));
     if (tab.id === type.tabs[0].id) panel.append(el('div', { class: 'actrow' }, [
       el('button', { class: 'btn alt small', id: 'share-btn', text: 'Share', onclick: function () { shareSheet(sheet); } }),
@@ -1420,6 +1537,7 @@ function viewSheet(id) {
     panels.push(panel);
     body.append(panel);
   });
+  bookTodoPaintTabs(sheet, tabsEl);   // v75
   var bpRow = bookPagesRow(sheet);
   if (bpRow) body.insertBefore(bpRow, body.firstChild);
   body.append(el('div', { class: 'printrow' }, [
@@ -3363,6 +3481,33 @@ function buildData() {
   Object.keys(d).forEach(function (k) { if (d[k] === '' || d[k] === 'NaN') delete d[k]; });
   return d;
 }
+function v75BuildTodos() {
+  var out = [], ci = clsInfo(), r24 = bIs2024(), L = BLD.level || 1;
+  if (!ci) return out;
+  var sub = String(BLD.subclass || '').trim();
+  if (ci.c && sub) {
+    var unlock = cslUnlock(ci.c.n, r24) || 1;
+    var lvls = (ci.c.subl || []).filter(function (x) { return x <= L; });
+    var lvl = L >= unlock ? (lvls.length ? lvls[lvls.length - 1] : L) : unlock;
+    v75SubTodos(out, ci.c.n, sub, lvl, r24, !!srdSubFor(ci.c, sub, r24));
+  }
+  if (BLD.bg === '__custom' && String(BLD.bgFeat || '').trim() && !r24) {
+    var bf = v75FeatTodo(BLD.bgFeat, r24, []);
+    if (bf) out.push(bf);
+  }
+  var sc = ci.cast ? spellCounts() : null;
+  if (sc && ci.c) {
+    var cp = v75ClassPage(ci.c.n, r24);
+    var gotC = BLD.cantrips.length + BLD.cantripsCustom.split('\n').filter(function (x) { return x.trim(); }).length;
+    var gotS = BLD.spells.length + BLD.spellsCustom.split('\n').filter(function (x) { return x.trim(); }).length;
+    if (sc.c > 0 && gotC < sc.c) { var m1 = sc.c - gotC; out.push({ spot: 'spells', text: 'Add ' + m1 + ' ' + ci.c.n + ' cantrip' + (m1 > 1 ? 's' : '') + cp }); }
+    if (sc.n > 0 && gotS < sc.n) {
+      var m2 = sc.n - gotS;
+      out.push({ spot: 'spells', text: (ci.style === 'prepared' ? 'Prepare ' : 'Add ') + m2 + ' level 1 ' + ci.c.n + ' spell' + (m2 > 1 ? 's' : '') + (ci.style === 'spellbook' ? ' in your spellbook' : '') + cp });
+    }
+  }
+  return out;
+}
 var BSTEPS = ['Name', 'Race', 'Class', 'Background', 'Ability scores', 'Skills & tools', 'Languages', 'Equipment', 'Spells', 'Summary'];
 function bStepOn(i) { return i !== 8 || !!spellCounts() || (BLD.cls === '__custom' && !!BLD.cast); }
 function viewBuild() {
@@ -3436,7 +3581,9 @@ function bCreate() {
   var d = buildData();
   var s = createSheet('character'); if (!s) return;
   if (bIs2024()) s.ruleset = '2024';
-  s.data = cleanData(d); touch(s);
+  s.data = cleanData(d);
+  try { bookTodosAdd(s.data, v75BuildTodos()); } catch (e) { /* reminders are optional */ }   // v75
+  touch(s);
   BLD = null; toast('Character created'); go('#/sheet/' + s.id);
 }
 var STEPR = [
@@ -4002,6 +4149,41 @@ function luStart(sheet, R, allSpells) {
     }
     return ch;
   }
+  function v75LevelUpTodos() {
+    var out = [];
+    if (!cls) return out;
+    var pick = L.subclass.trim().replace(/[()]/g, '').trim();
+    var changed = !!pick && cslNorm(pick) !== cslNorm(subName);
+    var finalSub = changed ? pick : subName;
+    var subl = cls.subl || [];
+    if (finalSub) {
+      var isSrd = !!srdSubFor(cls, finalSub, r24);
+      var atFeat = subl.indexOf(to) >= 0;
+      if (!isSrd && (atFeat || (changed && to >= (subUnlock || 1)))) v75SubTodos(out, cls.n, finalSub, to, r24, false);
+      else if (v75IsThird(cls.n, finalSub) && (changed ? to >= 3 : v75ThirdGain(from, to))) {
+        var pp = v75PagePhrase(cls.n, finalSub, r24);
+        out.push({ spot: 'spells', text: 'Add your ' + finalSub + ' cantrips & spells' + pp.from });
+      }
+    }
+    if (asi && L.asiMode === 'feat' && L.featTxt.trim() && !(r24 && gFeats24.filter(function (f) { return f.n === L.featPick; }).length)) {
+      var ft = v75FeatTodo(L.featTxt, r24, r24 ? [] : (R.feats || []).map(function (f) { return f.n; }));
+      if (ft) out.push(ft);
+    }
+    if (newCantrips > 0 && L.cantrips.length < newCantrips) {
+      var mc = newCantrips - L.cantrips.length;
+      out.push({ spot: 'spells', text: 'Add ' + mc + ' new ' + cls.n + ' cantrip' + (mc > 1 ? 's' : '') + v75ClassPage(cls.n, r24) });
+    }
+    if (newSpells > 0 && L.spells.length < newSpells) {
+      var ms = newSpells - L.spells.length;
+      out.push({ spot: 'spells', text: 'Add ' + ms + ' new ' + cls.n + ' spell' + (ms > 1 ? 's' : '') + (cls.style === 'spellbook' ? ' to your spellbook' : '') + v75ClassPage(cls.n, r24) });
+    }
+    if (cls.style === 'prepared' && ['Cleric', 'Druid', 'Paladin'].indexOf(cls.n) >= 0) {
+      function maxSlotOf(lv) { var m = 0; if (lv && lv.sc) for (var q = 9; q >= 1; q--) if (lv.sc[q + 1]) { m = q; break; } return m; }
+      var mo = maxSlotOf(oldLv), mn = maxSlotOf(newLv);
+      if (mn > mo) out.push({ spot: 'spells', text: 'Prepare new level ' + mn + ' ' + cls.n + ' spells' + v75ClassPage(cls.n, r24) });
+    }
+    return out;
+  }
   function preview() {
     if (needSubCheck()) return;
     var ch = changes(), keys = Object.keys(ch);
@@ -4021,6 +4203,8 @@ function luStart(sheet, R, allSpells) {
   function apply(ch) {
     var prev = {};
     Object.keys(ch).forEach(function (k2) { prev[k2] = d.hasOwnProperty(k2) ? d[k2] : null; d[k2] = ch[k2]; if (ch[k2] === '') delete d[k2]; });
+    prev[BOOK_TODOS_KEY] = d.hasOwnProperty(BOOK_TODOS_KEY) ? d[BOOK_TODOS_KEY] : null;   // v75: undo also removes the reminders this level up added
+    try { bookTodosAdd(d, v75LevelUpTodos()); } catch (e) { /* reminders are optional */ }
     try { localStorage.setItem(UNDO_KEY + sheet.id, JSON.stringify({ at: Date.now(), label: 'Level ' + to, prev: prev })); } catch (e) { /* ignore */ }
     touch(sheet);
     var relk = !!LU_RELOCK[sheet.id]; delete LU_RELOCK[sheet.id];
