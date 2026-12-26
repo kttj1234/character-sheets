@@ -109,7 +109,7 @@
     box.replaceChildren.apply(box, ids.map(function (id) { return partyCard(id, session.peers[id]); }));
   }
   function render() {
-    var bar = el('div', { class: 'bar' }, [el('a', { class: 'back', href: 'index.html', text: '\u2039 Sheets' }), el('h1', { text: 'DM tools' }), el('a', { class: 'hdr-pdf gear helpbtn', id: 'help-btn', href: 'help.html', 'aria-label': 'Help', title: 'Help', text: '?' })]);
+    var bar = el('div', { class: 'bar' }, [el('a', { class: 'back', href: 'index.html', text: '\u2039 Sheets' }), el('h1', { text: 'DM tools' }), window.CSDmSound ? (window.CSDmSound.headerBtn() || '') : '', el('a', { class: 'hdr-pdf gear helpbtn', id: 'help-btn', href: 'help.html', 'aria-label': 'Help', title: 'Help', text: '?' })]);
     var body = el('div', { class: 'home dmbody' });
     mapCanvas = null;
     if (session && MAP_ON) body.append(tabBar());

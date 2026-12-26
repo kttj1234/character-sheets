@@ -31,6 +31,7 @@ const FILES = [
   'assets/srd-rules.json',
   'vendor/qrcode.js',
   'dm.html',
+  'sound.js',
   'dm.js',
   'table.js',
   'vendor/peerjs.min.js',

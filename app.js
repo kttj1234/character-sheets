@@ -2316,6 +2316,7 @@ function renderSettings() {
     'set-haptics': function () { return sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }); },
     'set-table': function () { return sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'); },
     'set-map': function () { return sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'); },
+    'set-dm-board': function () { return sw('set-dm-board', 'dmBoard', 'Movable DM panels (desktop)', 'On a computer, arrange the collapsible DM panels into 2 or 3 columns by dragging a panel by its header. Your layout is saved on that computer, with 2 cols / 3 cols and Reset layout buttons. Phones keep the usual stacked layout. Off: the DM page stays exactly as before.'); },
     'set-ghosts': function () { return sw('set-ghosts', 'ghosts', 'Keep ghost tokens', 'DM map: when a player disconnects or leaves, their token (and their familiar\u2019s) stays on the map as a faded ghost instead of being removed. It comes back to normal when the same character rejoins. Off: tokens are removed as before.'); },
     'set-clouds': function () { return sw('set-clouds', 'clouds', 'Drifting clouds', 'DM map add-on: soft, see-through clouds drift slowly across the map with faint shadows. On the DM page’s Map tab you choose how many, how visible, and whether players see them too.'); },
     'set-birds': function () { return sw('set-birds', 'birds', 'Birds', 'DM map add-on: every so often a small flock or a lone raven glides across the map with a small shadow, then nothing for a while. On the DM page’s Map tab you choose how often, and whether players see them too.'); },
@@ -2443,7 +2444,8 @@ function renderSettings() {
         }
         var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn', 'set-book-pages-drawer', 'set-book-page-badges'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-dm-board', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib', 'set-aoe', 'set-ruler', 'set-lights', 'set-pins', 'set-draw', 'set-statuses', 'set-hazards', 'set-dragons'] }[sec.id];
         ids.forEach(function (sid) {
-          var row = sid === 'set-amb' ? ambSettingsBlock()[0] : SW[sid]();
+          var row = sid === 'set-amb' ? ambSettingsBlock()[0] : (SW[sid] ? SW[sid]() : null);
+          if (!row) return;
           var txt = (row.textContent || '').toLowerCase();
           if (txt.indexOf(q) >= 0) hits.push(el('p', { class: 'setfrom', text: sec.title + (sid === 'set-clouds' || sid === 'set-birds' || sid === 'set-minis' || /^set-(snow|rain|mist|embers|tint|ping|props|wildlife|maplib|aoe|ruler|lights|pins|draw|statuses|hazards|dragons)$/.test(sid) ? ' \u203a Map add-ons' : '') }), row);
         });
