@@ -437,6 +437,318 @@ function checkbox(sheet, key, label) {
   c.addEventListener('change', function () { sheet.data[key] = c.checked; touch(sheet); afterEdit(sheet, key); });
   return c;
 }
+
+/* =====================================================================
+   v71: separate Class, Subclass and Level fields on the main character sheet.
+   d.class_level stays the stored value ("Wizard 3 (Evocation)"), so print / PDF,
+   Play, Home cards, export, Level up and Book Pages keep working unchanged.
+   ===================================================================== */
+var CSL_CLASSES = ['Barbarian', 'Bard', 'Cleric', 'Druid', 'Fighter', 'Monk', 'Paladin', 'Ranger', 'Rogue', 'Sorcerer', 'Warlock', 'Wizard'];
+var CSL_HD = { Barbarian: 12, Bard: 8, Cleric: 8, Druid: 8, Fighter: 10, Monk: 8, Paladin: 10, Ranger: 10, Rogue: 8, Sorcerer: 6, Warlock: 8, Wizard: 6 };
+var CSL_CAST = { Bard: 'cha', Cleric: 'wis', Druid: 'wis', Paladin: 'cha', Ranger: 'wis', Sorcerer: 'cha', Warlock: 'cha', Wizard: 'int' };
+var CSL_CAST_NAME = { int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+var CSL_UNLOCK_2014 = { Cleric: 1, Sorcerer: 1, Warlock: 1, Druid: 2, Wizard: 2, Barbarian: 3, Bard: 3, Fighter: 3, Monk: 3, Paladin: 3, Ranger: 3, Rogue: 3 };
+// third-caster (Eldritch Knight / Arcane Trickster) slots, levels 3-20: [1st, 2nd, 3rd, 4th]
+var CSL_THIRD = [[2, 0, 0, 0], [3, 0, 0, 0], [3, 0, 0, 0], [3, 0, 0, 0], [4, 2, 0, 0], [4, 2, 0, 0], [4, 2, 0, 0], [4, 3, 0, 0], [4, 3, 0, 0], [4, 3, 0, 0],
+  [4, 3, 2, 0], [4, 3, 2, 0], [4, 3, 2, 0], [4, 3, 3, 0], [4, 3, 3, 0], [4, 3, 3, 0], [4, 3, 3, 1], [4, 3, 3, 1]];
+function cslNorm(s) { return String(s == null ? '' : s).toLowerCase().replace(/[\u2019\u2018]/g, "'").replace(/\s+/g, ' ').trim(); }
+function cslCoreClass(name) {
+  var t = cslNorm(name); if (!t) return null;
+  for (var i = 0; i < CSL_CLASSES.length; i++) if (CSL_CLASSES[i].toLowerCase() === t) return CSL_CLASSES[i];
+  return null;
+}
+/* "Wizard 3 (Evocation)" -> { cls, lvl, sub, multi } */
+function cslParse(raw) {
+  var s = String(raw == null ? '' : raw).trim();
+  var out = { cls: '', lvl: '', sub: '', multi: false };
+  if (!s) return out;
+  var stripped = s.replace(/\([^)]*\)/g, ' ');
+  var levels = stripped.match(/\b\d{1,2}\b/g) || [];
+  if (/[\/|;+]|\band\b/i.test(stripped) && (levels.length > 1 || /[A-Za-z]\s*[\/|;+]\s*[A-Za-z]/.test(stripped)) || levels.length > 1) { out.multi = true; return out; }
+  var subs = [], m, re = /\(([^)]*)\)/g;
+  while ((m = re.exec(s))) if (m[1].trim()) subs.push(m[1].trim());
+  out.sub = subs.join(', ');
+  var body = s.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  var lm = /^(.*?)[\s,]*\b(\d{1,2})\b\s*(?:st|nd|rd|th)?\s*(?:level)?\s*$/i.exec(body);
+  if (lm && +lm[2] >= 1 && +lm[2] <= 20) { out.cls = lm[1].replace(/[\s,]+$/, '').trim(); out.lvl = String(+lm[2]); }
+  else {
+    var fm = /^(?:level\s+)?(\d{1,2})\s+(.+)$/i.exec(body);
+    if (fm && +fm[1] >= 1 && +fm[1] <= 20) { out.lvl = String(+fm[1]); out.cls = fm[2].trim(); }
+    else out.cls = body;
+  }
+  out.cls = out.cls.replace(/^level\s+/i, '').trim();
+  return out;
+}
+function cslFormat(cls, lvl, sub) {
+  cls = String(cls || '').trim(); sub = String(sub || '').trim(); lvl = String(lvl || '').trim();
+  var s = cls;
+  if (lvl) s += (s ? ' ' : '') + lvl;
+  if (sub) s += (s ? ' ' : '') + '(' + sub + ')';
+  return s;
+}
+function cslUnlock(cls, r24) {
+  var c = cslCoreClass(cls); if (!c) return null;
+  return r24 ? 3 : CSL_UNLOCK_2014[c];
+}
+function cslTitle(k) {
+  return String(k).replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); }).replace(/(?!^)\b(Of|The)\b/g, function (w) { return w.toLowerCase(); });
+}
+/* PHB subclass display names for a core class in the sheet's ruleset */
+function cslSubList(cls, r24) {
+  var B = bookRefs(), c = cslCoreClass(cls);
+  if (!B || !c) return [];
+  var m = B.data.SUBCLASSES[r24 ? '2024' : '2014'][c] || {};
+  return Object.keys(m).sort(function (a, b) { return m[a] - m[b] || a.localeCompare(b); }).map(cslTitle);
+}
+/* which list entry a stored subclass text means ("Evocation" -> "School of Evocation"), or null */
+function cslSubMatch(cls, sub, r24) {
+  var list = cslSubList(cls, r24), t = cslNorm(sub), c = cslCoreClass(cls);
+  if (!t || !list.length) return null;
+  var i;
+  for (i = 0; i < list.length; i++) if (cslNorm(list[i]) === t) return list[i];
+  var B = bookRefs();
+  for (i = 0; i < list.length; i++) {
+    var words = cslNorm(list[i]).replace(/^(path of the|college of|school of|circle of the|circle of|way of the|way of|oath of the|oath of|warrior of the|warrior of|the)\s+/, '').replace(/\s+(domain|patron)$/, '');
+    if (words === t) return list[i];
+  }
+  if (B && c) {
+    var pg = null;
+    try { pg = B.classRefs(c + ' 1 (' + sub + ')', r24); } catch (e) { pg = null; }
+    if (pg && pg[0] && pg[0].subPage) {
+      var mm = B.data.SUBCLASSES[r24 ? '2024' : '2014'][c];
+      for (i = 0; i < list.length; i++) if (mm[cslNorm(list[i])] === pg[0].subPage) {
+        // only accept when the text is a genuine alias / containment, not a loose guess
+        var k = cslNorm(list[i]);
+        if (k.indexOf(t) >= 0 || t.indexOf(k) >= 0 || /^(evoker|abjurer|diviner|illusionist)$/.test(k) || /sorcery$/.test(k)) return list[i];
+      }
+    }
+  }
+  return null;
+}
+function cslSlotsFor(cls, lvl, sub, r24) {
+  var c = cslCoreClass(cls), L = parseInt(lvl, 10);
+  if (!c || !(L >= 1 && L <= 20)) return null;
+  var out = [0, 0, 0, 0, 0, 0, 0, 0, 0], i;
+  var third = (c === 'Fighter' && /eldritch knight/i.test(sub || '')) || (c === 'Rogue' && /arcane trickster/i.test(sub || ''));
+  if (third) {
+    if (L >= 3) for (i = 0; i < 4; i++) out[i] = CSL_THIRD[L - 3][i];
+    return out;
+  }
+  if (!RULES) return undefined;   // rules not loaded yet
+  var base = RULES.classes.filter(function (x) { return x.n === c; })[0];
+  if (!base) return null;
+  var ci = r24 && rules24() ? rules24().class2024(base) : base;
+  var sc = ci.lv[L - 1] && ci.lv[L - 1].sc;
+  if (sc) for (i = 1; i <= 9; i++) out[i - 1] = sc[i + 1] || 0;
+  return out;
+}
+function cslReadSlots(d) { var o = []; for (var i = 1; i <= 9; i++) { var v = num(d['slots_' + i + '_total']); o.push(isFinite(v) ? v : 0); } return o; }
+function cslSameSlots(a, b) { if (!a || !b) return false; for (var i = 0; i < 9; i++) if ((a[i] || 0) !== (b[i] || 0)) return false; return true; }
+function cslWriteSlots(sheet, slots) {
+  var d = sheet.data;
+  for (var i = 1; i <= 9; i++) {
+    var v = slots[i - 1] || 0;
+    setVal(sheet, 'slots_' + i + '_total', v ? String(v) : '');
+    var e = num(d['slots_' + i + '_expended']);
+    if (isFinite(e) && e > v) setVal(sheet, 'slots_' + i + '_expended', v ? String(v) : '');
+  }
+}
+function cslHdParts(v) { var m = /^\s*(\d+)\s*d\s*(\d+)\s*$/i.exec(String(v == null ? '' : v)); return m ? { n: +m[1], die: +m[2] } : null; }
+/* Apply a change made in the Class / Subclass / Level fields. prev = parsed state before the change. */
+function cslApply(sheet, next, prev, opts) {
+  opts = opts || {};
+  var d = sheet.data, r24 = is2024Sheet(sheet);
+  if (isLocked(sheet)) return;
+  var before = { prof: profOf(d), slots: cslReadSlots(d), hdT: String(d.hd_total == null ? '' : d.hd_total), hdC: String(d.hd_current == null ? '' : d.hd_current) };
+  var prevCore = cslCoreClass(prev.cls), nextCore = cslCoreClass(next.cls);
+  d.class_level = cslFormat(next.cls, next.lvl, next.sub);
+  touch(sheet);
+  var L = parseInt(next.lvl, 10), PL = parseInt(prev.lvl, 10);
+  // hit dice: only when the stored dice look automatic (empty, or count = old level with the old class's die)
+  if (L >= 1 && L <= 20 && nextCore) {
+    var newHd = L + 'd' + CSL_HD[nextCore], tp = cslHdParts(before.hdT), cp = cslHdParts(before.hdC);
+    var autoT = !before.hdT.trim() || (tp && (!PL || tp.n === PL) && (!prevCore || tp.die === CSL_HD[prevCore]));
+    if (autoT && before.hdT !== newHd) {
+      setVal(sheet, 'hd_total', newHd);
+      var autoC = !before.hdC.trim() || before.hdC.trim() === before.hdT.trim() || (cp && tp && cp.n === tp.n && cp.die === tp.die);
+      if (autoC) setVal(sheet, 'hd_current', newHd);
+      else if (cp && cp.die !== CSL_HD[nextCore]) setVal(sheet, 'hd_current', Math.min(cp.n, L) + 'd' + CSL_HD[nextCore]);
+    }
+  }
+  // spellcasting class / ability text, only when it named the old class
+  if (prevCore !== nextCore || cslNorm(prev.cls) !== cslNorm(next.cls)) {
+    var spc = String(d.spell_class || '').trim();
+    if (spc && cslNorm(spc) === cslNorm(prev.cls)) {
+      setVal(sheet, 'spell_class', nextCore && CSL_CAST[nextCore] ? nextCore : (nextCore ? '' : next.cls));
+      var spa = String(d.spell_ability || '').trim(), oldAb = prevCore ? CSL_CAST[prevCore] : null;
+      if (spa && oldAb && AB_NAMES[oldAb].test(spa)) setVal(sheet, 'spell_ability', nextCore && CSL_CAST[nextCore] ? CSL_CAST_NAME[CSL_CAST[nextCore]] : '');
+    }
+  }
+  // proficiency + derived numbers when Auto-math is off (Auto-math recalculates by itself)
+  var newProf = L >= 1 ? Math.ceil(L / 4) + 1 : before.prof;
+  if (!ST.auto && L >= 1 && newProf !== before.prof && same(d.prof_bonus, sgn(before.prof))) {
+    var pbD = newProf - before.prof, n = function (v) { var x = num(v); return isFinite(x) ? x : null; };
+    var bump = function (key, delta) { if (!delta) return; var v = n(d[key]); if (v != null) setVal(sheet, key, sgn(v + delta)); };
+    setVal(sheet, 'prof_bonus', sgn(newProf));
+    ABIL.forEach(function (a) { bump('save_' + a[0] + '_v', d['save_' + a[0] + '_p'] ? pbD : 0); });
+    SKILLS.forEach(function (s) { bump('skill_' + s[0] + '_v', d['skill_' + s[0] + '_p'] ? pbD : 0); });
+    if (r24 && (sheetHasAlert(d) || sheetIsHarengon(d))) bump('initiative', pbD);
+    bump('passive_perception', d['skill_perception_p'] ? pbD : 0);
+    var ca = castAbility(d);
+    if (ca) { var dc = n(d.spell_dc); if (dc != null) setVal(sheet, 'spell_dc', String(dc + pbD)); bump('spell_attack', pbD); }
+    for (var ai = 1; ai <= 6; ai++) {
+      var ab = num(d['attack_' + ai + '_bonus']);
+      if (!isFinite(ab)) continue;
+      var hit = ['str', 'dex'].some(function (k) { return ab === abilMod(d, k) + before.prof; });
+      if (hit) setVal(sheet, 'attack_' + ai + '_bonus', sgn(ab + pbD));
+    }
+  }
+  recalc(sheet);
+  // spell slots: update when they are empty or still match the old class / level / subclass table
+  var finish = function () {
+    var ns = cslSlotsFor(next.cls, next.lvl || '1', next.sub, r24);
+    var prevSlots = cslSlotsFor(prev.cls, prev.lvl || '1', prev.sub, r24);
+    if (ns === undefined || ns === null) { touch(sheet); if (opts.rerender) cslRefresh(sheet, opts.focus); return; }
+    var cur = cslReadSlots(d);
+    var empty = cur.every(function (x) { return !x; });
+    var wasAuto = prevSlots && prevSlots !== undefined && cslSameSlots(cur, prevSlots);
+    if ((empty || wasAuto) && !cslSameSlots(cur, ns)) cslWriteSlots(sheet, ns);
+    touch(sheet);   // persist hit dice / proficiency / slot changes before any re-render reloads the sheet
+    if (opts.rerender) cslRefresh(sheet, opts.focus);
+  };
+  if (!RULES) loadRules().then(finish, function () { touch(sheet); if (opts.rerender) cslRefresh(sheet, opts.focus); });
+  else finish();
+}
+function cslRefresh(sheet, focusId) {
+  var row = document.getElementById('csl-row');
+  if (!row || !row.isConnected) return;
+  var fresh = loadOne(sheet.id) || sheet;
+  sheet.data = fresh.data;
+  var neu = cslField(sheet);
+  row.replaceWith(neu);
+  var panel = neu.closest('.panel');
+  if (panel && isLocked(sheet)) applySheetLock(panel);
+  if (focusId) { var f = document.getElementById(focusId); if (f && !f.hidden) { f.focus(); if (f.setSelectionRange && f.value) try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} } }
+}
+function cslField(sheet) {
+  var d = sheet.data, r24 = is2024Sheet(sheet), p = cslParse(d.class_level);
+  var row = el('div', { class: 'f full cslrow', id: 'csl-row' });
+  if (p.multi) {
+    var inp = textInput(sheet, 'class_level', 'text', 'Class & level');
+    inp.id = 'csl-multi';
+    row.append(el('div', { class: 'f full' }, [el('label', {}, [el('span', { class: 'lbl', text: 'Class & level' }, [bookBadgeFor(sheet, 'class_level')]), inp]),
+      el('p', { class: 'cslnote', id: 'csl-multi-note', text: 'Multiclass: kept as one line so nothing is lost. Write a single class with its level to use the separate Class, Subclass and Level fields.' })]));
+    return row;
+  }
+  var state = { cls: p.cls, lvl: p.lvl, sub: p.sub };
+  var core = cslCoreClass(p.cls);
+  function commit(next, o) { var prev = cslParse(d.class_level); cslApply(sheet, next, prev, o); }
+
+  // ---- Class
+  var clsSel = el('select', { id: 'csl-class', 'aria-label': 'Class' });
+  clsSel.append(el('option', { value: '', text: 'Choose class\u2026' }));
+  CSL_CLASSES.forEach(function (c) { clsSel.append(el('option', { value: c, text: c })); });
+  clsSel.append(el('option', { value: '__custom', text: 'Custom\u2026' }));
+  clsSel.value = core ? core : (p.cls ? '__custom' : '');
+  var clsCustom = el('input', { type: 'text', id: 'csl-class-custom', 'aria-label': 'Custom class', placeholder: 'Type a class', autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false' });
+  clsCustom.value = core ? '' : p.cls;
+  clsCustom.hidden = clsSel.value !== '__custom';
+  clsSel.addEventListener('change', function () {
+    if (isLocked(sheet) || clsSel.disabled) return;
+    var v = clsSel.value, prev = cslParse(d.class_level);
+    if (v === '__custom') {
+      clsCustom.hidden = false; clsCustom.value = cslCoreClass(prev.cls) ? '' : prev.cls;
+      if (cslCoreClass(prev.cls) || !prev.cls) { /* keep stored value until typed */ }
+      clsCustom.focus();
+      return;
+    }
+    var nextCls = v;
+    var lvl = prev.lvl || (nextCls ? '1' : '');
+    var sub = cslNorm(nextCls) === cslNorm(prev.cls) ? prev.sub : '';
+    commit({ cls: nextCls, lvl: nextCls ? lvl : prev.lvl, sub: nextCls ? sub : '' }, { rerender: true });
+  });
+  clsCustom.addEventListener('input', function () {
+    if (isLocked(sheet) || clsCustom.readOnly) return;
+    var prev = cslParse(d.class_level);
+    var wasCore = !!cslCoreClass(prev.cls);
+    commit({ cls: clsCustom.value, lvl: prev.lvl || (clsCustom.value.trim() ? '1' : ''), sub: wasCore ? '' : prev.sub }, {});
+    cslPaintBadges(sheet);
+  });
+  clsCustom.addEventListener('change', function () { if (!isLocked(sheet)) cslRefresh(sheet); });
+
+  // ---- Level
+  var lvlSel = el('select', { id: 'csl-level', 'aria-label': 'Level' });
+  lvlSel.append(el('option', { value: '', text: '\u2014' }));
+  for (var i = 1; i <= 20; i++) lvlSel.append(el('option', { value: String(i), text: String(i) }));
+  lvlSel.value = p.lvl || '';
+  lvlSel.addEventListener('change', function () {
+    if (isLocked(sheet) || lvlSel.disabled) return;
+    var prev = cslParse(d.class_level);
+    commit({ cls: prev.cls, lvl: lvlSel.value, sub: prev.sub }, { rerender: true });
+  });
+
+  // ---- Subclass
+  var subs = core ? cslSubList(core, r24) : [];
+  var matched = core && p.sub ? cslSubMatch(core, p.sub, r24) : null;
+  var subSel = el('select', { id: 'csl-sub', 'aria-label': 'Subclass' });
+  var unlock = cslUnlock(p.cls, r24), L = parseInt(p.lvl, 10) || 1;
+  var ph = unlock && L < unlock ? 'Unlocks at level ' + unlock + ' (optional)' : (core ? 'Choose subclass\u2026' : (p.cls ? 'Custom subclass\u2026' : 'Choose subclass\u2026'));
+  subSel.append(el('option', { value: '', text: ph }));
+  subs.forEach(function (s) { subSel.append(el('option', { value: s, text: s })); });
+  subSel.append(el('option', { value: '__custom', text: 'Custom\u2026' }));
+  var isCustomSub = !!p.sub && !matched;
+  subSel.value = matched ? matched : (isCustomSub ? '__custom' : '');
+  var subCustom = el('input', { type: 'text', id: 'csl-sub-custom', 'aria-label': 'Custom subclass', placeholder: 'Type a subclass', autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false' });
+  subCustom.value = isCustomSub ? p.sub : '';
+  subCustom.hidden = !(isCustomSub || (!core && subSel.value === '__custom'));
+  if (!core && !p.sub) subCustom.hidden = true;
+  subSel.addEventListener('change', function () {
+    if (isLocked(sheet) || subSel.disabled) return;
+    var v = subSel.value, prev = cslParse(d.class_level);
+    if (v === '__custom') {
+      subCustom.hidden = false;
+      if (cslSubMatch(prev.cls, prev.sub, r24) || !prev.sub) subCustom.value = '';
+      subCustom.focus();
+      return;
+    }
+    commit({ cls: prev.cls, lvl: prev.lvl, sub: v }, { rerender: true });
+  });
+  subCustom.addEventListener('input', function () {
+    if (isLocked(sheet) || subCustom.readOnly) return;
+    var prev = cslParse(d.class_level);
+    commit({ cls: prev.cls, lvl: prev.lvl, sub: subCustom.value.replace(/[()]/g, '') }, {});
+    cslPaintBadges(sheet);
+  });
+  subCustom.addEventListener('change', function () { if (!isLocked(sheet)) cslRefresh(sheet); });
+
+  var clsBadge = bookSplitBadge(sheet, 'class'), subBadge = bookSplitBadge(sheet, 'sub');
+  row.append(
+    el('div', { class: 'f csl-class' }, [el('label', {}, [el('span', { class: 'lbl', text: 'Class' }, clsBadge ? [clsBadge] : null), el('div', { class: 'bgpick' }, [clsSel, clsCustom])])]),
+    el('div', { class: 'f csl-sub' }, [el('label', {}, [el('span', { class: 'lbl', text: 'Subclass' }, subBadge ? [subBadge] : null), el('div', { class: 'bgpick' }, [subSel, subCustom])])]),
+    el('div', { class: 'f csl-level' }, [el('label', {}, [el('span', { class: 'lbl', text: 'Level' }), lvlSel])])
+  );
+  return row;
+}
+function bookSplitBadge(sheet, which) {
+  if (!bookBadgesOn() || sheet.type !== 'character') return null;
+  var B = bookRefs(); if (!B) return null;
+  var r24 = is2024Sheet(sheet), bk = r24 ? 'PHB24' : 'PHB', ab = B.abbr(bk);
+  var cs = B.classRefs(sheet.data.class_level, r24);
+  if (!cs.length) return null;
+  var c = cs[0];
+  if (which === 'class') return bookBadgeEl(ab + ' p. ' + c.page, c.cls + ': ' + B.bookName(bk) + ', page ' + c.page, sheet, 'book-badge-class');
+  if (!c.sub) return null;
+  return bookBadgeEl(c.subPage ? ab + ' p. ' + c.subPage : 'Custom', c.subPage ? c.sub + ': ' + B.bookName(bk) + ', page ' + c.subPage : c.sub + ': not in the ' + B.bookName(bk) + ' subclass list', sheet, 'book-badge-subclass');
+}
+function cslPaintBadges(sheet) {
+  var row = document.getElementById('csl-row'); if (!row) return;
+  [['.csl-class', 'class'], ['.csl-sub', 'sub']].forEach(function (pair) {
+    var lab = row.querySelector(pair[0] + ' .lbl'); if (!lab) return;
+    var old = lab.querySelector('.book-page-badge'); if (old) old.remove();
+    var b = bookSplitBadge(sheet, pair[1]); if (b) lab.append(b);
+  });
+}
+
 function field(sheet, it) {
   var cls = 'f' + (it.w === 'full' ? ' full' : '') + (it.big ? ' big' : '');
   if (it.t === 'area') {
@@ -445,6 +757,7 @@ function field(sheet, it) {
     var fb = it.k === 'features' && sheet.type === 'character' ? bookFeatBadges(sheet) : null;
     return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), ta])].concat(fb ? [fb] : []));
   }
+  if (it.k === 'class_level' && sheet.type === 'character') return cslField(sheet);   // v71: separate Class, Subclass and Level
   if (it.k === 'background' && sheet.type === 'character') return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }, [bookBadgeFor(sheet, 'background')]), bgField(sheet)])]);
   if (it.k === 'type' && sheet.type === 'familiar') return famSheetTypeField(sheet, it);
   var ctr = it.t !== 'text' ? ' ctr' : '';

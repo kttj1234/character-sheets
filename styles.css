@@ -972,3 +972,15 @@ button.book-page-badge.link:hover,button.book-page-badge.link:focus-visible{opac
 @media print{
   .book-page-badge,.book-feat-badges,.book-spell-badge,.bookpagesrow{display:none !important}
 }
+
+/* v71: separate Class, Subclass and Level fields */
+.cslrow{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.5fr) minmax(64px,.55fr);gap:10px;align-items:start}
+.cslrow .csl-level select{text-align:center}
+.cslrow select{text-overflow:ellipsis}
+.cslnote{font-size:12.5px;color:var(--muted);margin:6px 2px 0}
+@media (max-width:560px){
+  .cslrow{grid-template-columns:minmax(0,1fr) minmax(84px,.42fr)}
+  .cslrow .csl-class{grid-column:1;grid-row:1}
+  .cslrow .csl-level{grid-column:2;grid-row:1}
+  .cslrow .csl-sub{grid-column:1 / -1;grid-row:2}
+}
