@@ -14,6 +14,7 @@ const FILES = [
   'spells-2024.js',
   'familiars-2024.js',
   'monsters-2024.js',
+  'book-refs.js',
   'app.js',
   'styles.css',
   'manifest.webmanifest',

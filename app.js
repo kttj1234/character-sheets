@@ -442,9 +442,10 @@ function field(sheet, it) {
   if (it.t === 'area') {
     var ta = el('textarea', { rows: it.rows || 3, autocapitalize: 'sentences', 'aria-label': it.l });
     bindText(sheet, it.k, ta);
-    return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), ta])]);
+    var fb = it.k === 'features' && sheet.type === 'character' ? bookFeatBadges(sheet) : null;
+    return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), ta])].concat(fb ? [fb] : []));
   }
-  if (it.k === 'background' && sheet.type === 'character') return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }), bgField(sheet)])]);
+  if (it.k === 'background' && sheet.type === 'character') return el('div', { class: cls }, [el('label', {}, [el('span', { class: 'lbl', text: it.l }, [bookBadgeFor(sheet, 'background')]), bgField(sheet)])]);
   if (it.k === 'type' && sheet.type === 'familiar') return famSheetTypeField(sheet, it);
   var ctr = it.t !== 'text' ? ' ctr' : '';
   var lbl = (it.k === 'inspiration' && is2024Sheet(sheet)) ? 'Heroic Inspiration' : it.l;
@@ -454,7 +455,8 @@ function field(sheet, it) {
       if (it.k === 'initiative') rollPrompt('Initiative', initMod(sheet.data)); else rollPrompt('Spell attack', spellAtkMod(sheet.data));
     })]);
   }
-  return el('div', { class: cls + ctr }, [el('label', {}, [el('span', { class: 'lbl', text: lbl }), inner])]);
+  var bb = sheet.type === 'character' && (it.k === 'race' || it.k === 'class_level') ? bookBadgeFor(sheet, it.k) : null;
+  return el('div', { class: cls + ctr }, [el('label', {}, [el('span', { class: 'lbl', text: lbl }, bb ? [bb] : null), inner])]);
 }
 function abilities(sheet) {
   var g = el('div', { class: 'grid' });
@@ -690,7 +692,10 @@ function spellRows(sheet, it) {
         kids.push(c);
       }
       var wrap = el('div', { class: 'spcombo' }, [inp]); attachSpellCombo(sheet, inp, wrap, it.n);
-      kids.push(wrap, el('button', { type: 'button', class: 'spinfo', 'aria-label': 'Spell details: ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: 'i',
+      var spb = bookSpellBadge(sheet, inp, it.n);
+      kids.push(wrap);
+      if (spb) kids.push(spb);
+      kids.push(el('button', { type: 'button', class: 'spinfo', 'aria-label': 'Spell details: ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: 'i',
         onclick: function () { if (String(rows[i] || '').trim()) showSpell(rows[i], is2024Sheet(sheet)); else toast('Type a spell name first.'); } }), el('button', { type: 'button', class: 'sprm', 'aria-label': 'Remove ' + (it.n ? 'level ' + it.n + ' spell ' : 'cantrip ') + (i + 1), text: '×', onclick: function () { removeRow(i); } }));
       box.append(el('div', { class: 'sprow' }, kids));
       if (focusAt === i) setTimeout(function () { inp.focus(); }, 0);
@@ -1011,6 +1016,8 @@ function viewSheet(id) {
     panels.push(panel);
     body.append(panel);
   });
+  var bpRow = bookPagesRow(sheet);
+  if (bpRow) body.insertBefore(bpRow, body.firstChild);
   body.append(el('div', { class: 'printrow' }, [
     el('button', { class: 'btn', id: 'print-btn', text: 'Print / PDF', onclick: function () { printSheet(sheet); } }),
     el('p', { text: sheet.type === 'character'
@@ -1227,7 +1234,7 @@ function normSettings(s) {
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true,
     snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true, props: s.props === true, wildlife: s.wildlife === true, maplib: s.maplib === true,
-    aoe: s.aoe === true, ruler: s.ruler === true, lights: s.lights === true, pins: s.pins === true, draw: s.draw === true, statuses: s.statuses === true, hazards: s.hazards === true, dragons: s.dragons === true, dmBoard: s.dmBoard === true };   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
+    aoe: s.aoe === true, ruler: s.ruler === true, lights: s.lights === true, pins: s.pins === true, draw: s.draw === true, statuses: s.statuses === true, hazards: s.hazards === true, dragons: s.dragons === true, dmBoard: s.dmBoard === true, bookPagesDrawer: s.bookPagesDrawer === true, bookPageBadges: s.bookPageBadges === true };   // v70: Book Pages drawer and inline page badges, off by default   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -1805,12 +1812,167 @@ function showSpell(name, is24) {
   });
 }
 
+/* ---------- v70: Book page references (Settings > Playing: Book Pages drawer, Inline page badges; both off by default) ---------- */
+var BOOK_NOTES_KEY = 'bookNotes';
+function bookRefs() { return window.BOOK_REFS || null; }
+function bookDrawerOn() { return !!ST.bookPagesDrawer && !!bookRefs(); }
+function bookBadgesOn() { return !!ST.bookPageBadges && !!bookRefs(); }
+function bookBadgeEl(text, title, sheet, extra) {
+  var canOpen = bookDrawerOn() && sheet;
+  var b = el(canOpen ? 'button' : 'span', { class: 'book-page-badge' + (canOpen ? ' link' : '') + (extra ? ' ' + extra : ''), title: title });
+  b.textContent = text;
+  if (canOpen) { b.type = 'button'; b.setAttribute('aria-label', title + '. Open Book Pages'); b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openBookPages(sheet.id); }); }
+  else b.setAttribute('aria-label', title);
+  return b;
+}
+function bookFullTitle(refs) {
+  var B = bookRefs();
+  return refs.map(function (x) { return B.bookName(x[0]) + ', page ' + x[1]; }).join(' / ');
+}
+function bookBadgeFor(sheet, key) {
+  if (!bookBadgesOn() || sheet.type !== 'character') return null;
+  var B = bookRefs(), r24 = is2024Sheet(sheet), d = sheet.data, bk = r24 ? 'PHB24' : 'PHB', ab = B.abbr(bk);
+  if (key === 'race') {
+    var rr = B.raceRef(d.race, r24);
+    if (!rr) return null;
+    return bookBadgeEl(rr.text, rr.name + ': ' + bookFullTitle(rr.refs) + (rr.note ? ' (' + rr.note + ')' : ''), sheet, 'book-badge-race');
+  }
+  if (key === 'class_level') {
+    var cs = B.classRefs(d.class_level, r24);
+    if (!cs.length) return null;
+    var txt = cs.map(function (c) { return ab + ' p. ' + c.page; }).join(' / ');
+    var title = cs.map(function (c) { return c.cls + ': ' + B.bookName(bk) + ', page ' + c.page + (c.sub ? (c.subPage ? '; ' + c.sub + ': page ' + c.subPage : '; ' + c.sub) : ''); }).join(' / ');
+    return bookBadgeEl(txt, title, sheet, 'book-badge-class');
+  }
+  if (key === 'background') {
+    var bg = B.backgroundRef(d.background, r24);
+    if (!bg) return null;
+    return bookBadgeEl(ab + ' p. ' + bg.page, String(d.background).trim() + ': ' + B.bookName(bk) + ', page ' + bg.page, sheet, 'book-badge-bg');
+  }
+  return null;
+}
+function bookFeatBadges(sheet) {
+  if (!bookBadgesOn() || sheet.type !== 'character') return null;
+  var B = bookRefs(), r24 = is2024Sheet(sheet), bk = r24 ? 'PHB24' : 'PHB';
+  var feats = B.featsOnSheet(sheet.data, r24);
+  if (!feats.length) return null;
+  return el('div', { class: 'book-feat-badges', id: 'book-feat-badges' }, feats.map(function (f) {
+    return el('span', { class: 'book-feat-item' }, [el('span', { class: 'book-feat-name', text: f.name }),
+      bookBadgeEl(f.page ? B.abbr(bk) + ' p. ' + f.page : 'Custom', f.page ? f.name + ': ' + B.bookName(bk) + ', page ' + f.page : f.name + ': not in the ' + B.bookName(bk) + ' feat list', sheet)]);
+  }));
+}
+function bookSpellBadge(sheet, inp, level) {
+  if (!bookBadgesOn() || sheet.type !== 'character') return null;
+  var B = bookRefs(), r24 = is2024Sheet(sheet), bk = r24 ? 'PHB24' : 'PHB';
+  var holder = el('span', { class: 'book-spell-badge' });
+  function paint() {
+    var nm = String(inp.value || '').trim();
+    holder.replaceChildren();
+    holder.hidden = !nm;
+    if (!nm) return;
+    var pg = B.spellPage(nm, r24);
+    holder.append(bookBadgeEl(pg ? B.abbr(bk) + ' p. ' + pg : 'Custom', pg ? nm + ': ' + B.bookName(bk) + ', page ' + pg : nm + ': not in the ' + B.bookName(bk) + ' spell list', sheet));
+  }
+  inp.addEventListener('input', paint);
+  inp.addEventListener('change', paint);
+  paint();
+  return holder;
+}
+function bookPagesRow(sheet) {
+  if (!bookDrawerOn()) return null;
+  return el('div', { class: 'bookpagesrow', id: 'book-pages-row' }, [
+    el('button', { type: 'button', class: 'btn alt small', id: 'book-pages-btn', text: '\uD83D\uDCD6 Book Pages', onclick: function () { openBookPages(sheet.id); } })]);
+}
+function saveBookNotes(id, text) {
+  var cur = loadOne(id); if (!cur) return false;
+  if (text) cur.data[BOOK_NOTES_KEY] = text; else delete cur.data[BOOK_NOTES_KEY];
+  return save(cur);   // like Notes: does not change "Edited" or the card order
+}
+function openBookPages(id) {
+  var sheet = loadOne(id); if (!sheet) return;
+  var B = bookRefs(); if (!B) return;
+  var r24 = is2024Sheet(sheet), d = sheet.data, bk = r24 ? 'PHB24' : 'PHB', ab = B.abbr(bk), used = {};
+  function mark(refs) { refs.forEach(function (x) { used[x[0]] = true; }); }
+  var rows = [];
+  function row(label, value, refs, note, cls) {
+    if (refs) mark(refs);
+    rows.push({ label: label, value: value, refs: refs, note: note || '', cls: cls || '' });
+  }
+  var spellGroups = [];
+  if (sheet.type === 'familiar') {
+    row('Find Familiar', 'Familiar rules', [[bk, B.familiarPage(r24)]]);
+  } else {
+    var rr = B.raceRef(d.race, r24);
+    if (String(d.race || '').trim()) row('Race / Species', String(d.race).trim(), rr ? rr.refs : null, rr ? rr.note : 'Custom race');
+    var cs = B.classRefs(d.class_level, r24);
+    if (cs.length) cs.forEach(function (c) {
+      row('Class', c.cls, [[bk, c.page]]);
+      if (c.sub) row('Subclass', c.sub, c.subPage ? [[bk, c.subPage]] : null, c.subPage ? '' : 'Not in the ' + B.bookName(bk) + ' subclass list');
+    });
+    else if (String(d.class_level || '').trim()) row('Class', String(d.class_level).trim(), null, 'Custom class');
+    if (String(d.background || '').trim()) {
+      var bg = B.backgroundRef(d.background, r24);
+      row('Background', String(d.background).trim(), bg ? [[bk, bg.page]] : null, bg ? '' : 'Custom background');
+    }
+    B.featsOnSheet(d, r24).forEach(function (f) { row('Feat', f.name, f.page ? [[bk, f.page]] : null, f.page ? '' : 'Custom feat'); });
+    var sps = B.spellsOnSheet(d), groups = {};
+    sps.forEach(function (s) { (groups[s.level] = groups[s.level] || []).push(s); });
+    Object.keys(groups).map(Number).sort(function (a, b) { return a - b; }).forEach(function (lv) {
+      spellGroups.push({ level: lv, title: lv === 0 ? 'Cantrips' : 'Level ' + lv, items: groups[lv].map(function (s) {
+        var pg = B.spellPage(s.name, r24); if (pg) used[bk] = true;
+        return { name: s.name, page: pg };
+      }) });
+    });
+  }
+  var quick = B.quick(r24); used[bk] = true;
+  var head = el('div', { class: 'bphead', id: 'book-pages-head' }, [
+    el('b', { class: 'bpname', id: 'book-pages-name', text: sheetName(sheet) }),
+    el('span', { class: 'badge bookrules' + (r24 ? ' ruleset2024' : ''), id: 'book-pages-ruleset', text: r24 ? '2024 Rules' : '2014 Rules' })]);
+  var legend = el('p', { class: 'bplegend', id: 'book-pages-legend' });
+  function list(items) {
+    return el('dl', { class: 'bplist' }, items.reduce(function (acc, it) {
+      acc.push(el('dt', {}, [el('span', { class: 'bpkind', text: it.label }), el('span', { class: 'bpval', text: it.value })]));
+      acc.push(el('dd', {}, [it.refs ? el('span', { class: 'bpref', text: B.refText(it.refs) }) : el('span', { class: 'bpref custom', text: 'Custom' }), it.note ? el('small', { class: 'bpnote', text: it.note }) : null]));
+      return acc;
+    }, []));
+  }
+  var kids = [head, legend];
+  kids.push(el('section', { class: 'bpsec', id: 'book-pages-main' }, [rows.length ? list(rows) : el('p', { class: 'mmsg', text: 'Fill in Race, Class & level and Background on the sheet to see their pages here.' })]));
+  if (sheet.type !== 'familiar') {
+    var sk = [el('h3', { text: 'Your Spells' })];
+    if (!spellGroups.length) sk.push(el('p', { class: 'mmsg', text: 'No spells on this sheet yet.' }));
+    spellGroups.forEach(function (g) {
+      sk.push(el('h4', { class: 'bpgroup', text: g.title }));
+      sk.push(el('dl', { class: 'bplist bpspells' }, g.items.reduce(function (acc, s) {
+        acc.push(el('dt', {}, [el('span', { class: 'bpval', text: s.name })]));
+        acc.push(el('dd', {}, [s.page ? el('span', { class: 'bpref', text: ab + ' p. ' + s.page }) : el('span', { class: 'bpref custom', text: 'Custom' })]));
+        return acc;
+      }, [])));
+    });
+    kids.push(el('section', { class: 'bpsec', id: 'book-pages-spells' }, sk));
+  }
+  kids.push(el('section', { class: 'bpsec', id: 'book-pages-quick' }, [el('h3', { text: 'Quick Table Rules' }),
+    el('dl', { class: 'bplist' }, quick.reduce(function (acc, q) { acc.push(el('dt', {}, [el('span', { class: 'bpval', text: q[0] })]), el('dd', {}, [el('span', { class: 'bpref', text: ab + ' p. ' + q[1] })])); return acc; }, []))]));
+  var ta = el('textarea', { id: 'book-pages-notes', rows: 3, 'aria-label': 'My page notes', placeholder: 'Campaign books, supplements or homebrew pages\u2026' });
+  ta.value = typeof d[BOOK_NOTES_KEY] === 'string' ? d[BOOK_NOTES_KEY] : '';
+  var st = el('span', { class: 'nedst', id: 'book-pages-notes-status', text: 'Saved automatically' });
+  var timer = null;
+  function persist() { clearTimeout(timer); timer = null; st.textContent = saveBookNotes(sheet.id, ta.value) ? 'Saved \u2713' : 'NOT SAVED \u2013 storage full?'; }
+  ta.addEventListener('input', function () { st.textContent = 'Saving\u2026'; clearTimeout(timer); timer = setTimeout(persist, 300); });
+  kids.push(el('section', { class: 'bpsec', id: 'book-pages-notes-sec' }, [el('h3', {}, [el('label', { for: 'book-pages-notes', text: 'My page notes' })]), ta, el('div', { class: 'bpnotesfoot' }, [st])]));
+  kids.push(el('button', { class: 'btn alt', id: 'book-pages-close', text: 'Close', onclick: function () { if (timer) persist(); closeModal(); } }));
+  legend.textContent = B.legend(used).join(' \u00b7 ');
+  openModal('Book Pages', kids);
+  modalEl.classList.add('tall', 'bookpagesmodal');
+  modalEl.id = 'book-pages-modal';
+}
+
 /* ---------- settings ---------- */
 /* v43: Settings is organized into sections. The cog opens a section menu; a section opens inside the same modal with a Back button. */
 var SETTINGS_VIEW = 'menu', SETTINGS_QUERY = '';
 var SETTINGS_SECTIONS = [
   { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink'] },
-  { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button', keys: ['play', 'dice', 'lock', 'notesBtn'] },
+  { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button, Book page references', keys: ['play', 'dice', 'lock', 'notesBtn', 'bookPagesDrawer', 'bookPageBadges'] },
   { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
   { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'dmBoard', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife', 'maplib', 'aoe', 'ruler', 'lights', 'pins', 'draw', 'statuses', 'hazards', 'dragons'] },
   { id: 'backup', title: 'Backup & data', desc: 'Export all / Import, Back up all / Restore', keys: [] }
@@ -1835,6 +1997,8 @@ function renderSettings() {
     'set-sounds': function () { return sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }); },
     'set-famlink': function () { return sw('set-famlink', 'famlink', 'Familiar link', 'Link a familiar sheet to its character: a Familiar row on the character, a "Familiar of" line on the familiar, and a tag on the home screen. The sheets stay separate.'); },
     'set-lock': function () { return sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'); },
+    'set-book-pages-drawer': function () { return sw('set-book-pages-drawer', 'bookPagesDrawer', 'Book Pages drawer', 'A Book Pages button on each character sheet (and familiar sheet). It opens a page-number cheat sheet for that character: race, class & subclass, background, feats and spells, using the 2014 or 2024 book that matches the sheet, plus quick table rules pages and your own page notes.'); },
+    'set-book-page-badges': function () { return sw('set-book-page-badges', 'bookPageBadges', 'Inline page badges', 'Small muted page tags (for example "PHB p. 112") next to Race, Class & level, Background, feats and each spell on the character sheet. Printed PDFs stay unchanged.'); },
     'set-notesbtn': function () { return sw('set-notesbtn', 'notesBtn', 'Notes button', 'A floating 📝 Notes button on character and familiar screens, next to the Ambient noise button. It opens the same notes as the Notes button on the home-screen card, in a pop-up over the current screen; closing it returns you to where you were.'); },
     'set-haptics': function () { return sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }); },
     'set-table': function () { return sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'); },
@@ -1904,6 +2068,8 @@ function renderSettings() {
     sw('set-dice', 'dice', 'Dice roller', 'Tap skills, saves, abilities, initiative and attacks to roll. Adds the dice tray button.'),
     sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'),
     sw('set-notesbtn', 'notesBtn', 'Notes button', 'A floating 📝 Notes button on character and familiar screens, next to the Ambient noise button. It opens the same notes as the Notes button on the home-screen card, in a pop-up over the current screen; closing it returns you to where you were.'),
+    sw('set-book-pages-drawer', 'bookPagesDrawer', 'Book Pages drawer', 'A Book Pages button on each character sheet (and familiar sheet). It opens a page-number cheat sheet for that character: race, class & subclass, background, feats and spells, using the 2014 or 2024 book that matches the sheet, plus quick table rules pages and your own page notes.'),
+    sw('set-book-page-badges', 'bookPageBadges', 'Inline page badges', 'Small muted page tags (for example "PHB p. 112") next to Race, Class & level, Background, feats and each spell on the character sheet. Printed PDFs stay unchanged.'),
     ];
     if (id === 'sound') return [
     sw('set-sounds', 'sounds', 'Sounds', 'Dice clatter on every roll, with a flourish for a natural 20 and a low drop for a natural 1. Also damage, heal and long rest. On iPhone the ring/silent switch mutes web sounds.', function () { unlockAudio(); playSound('roll'); }),
@@ -1962,7 +2128,7 @@ function renderSettings() {
           if ('backup data export all import back up restore'.indexOf(q) >= 0 || sec.title.toLowerCase().indexOf(q) >= 0) hits.push(el('h3', { class: 'setsub', text: 'Backup & data' }), backupBlock());
           return;
         }
-        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-dm-board', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib', 'set-aoe', 'set-ruler', 'set-lights', 'set-pins', 'set-draw', 'set-statuses', 'set-hazards', 'set-dragons'] }[sec.id];
+        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn', 'set-book-pages-drawer', 'set-book-page-badges'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-dm-board', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib', 'set-aoe', 'set-ruler', 'set-lights', 'set-pins', 'set-draw', 'set-statuses', 'set-hazards', 'set-dragons'] }[sec.id];
         ids.forEach(function (sid) {
           var row = sid === 'set-amb' ? ambSettingsBlock()[0] : SW[sid]();
           var txt = (row.textContent || '').toLowerCase();

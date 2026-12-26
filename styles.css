@@ -926,3 +926,49 @@ h2.dmfoldhd > .dmfoldbtn, .helphd.dmfoldhd > .dmfoldbtn, .dmcodehead.dmfoldhd > 
   .dmboard .dmqr { width: min(220px, 100%); }
   .dmboard .dmcode .dmbtnrow .btn { flex: 1 1 auto; }
 }
+
+/* v70: Book page references (Book Pages drawer + inline page badges), off by default */
+.bookpagesrow{display:flex;justify-content:flex-end;margin:0 0 10px}
+.book-page-badge{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;border:1px solid var(--line, rgba(128,128,128,.35));background:transparent;color:var(--muted);font:inherit;font-size:10.5px;font-weight:600;line-height:1.5;letter-spacing:.02em;text-transform:none;white-space:nowrap;vertical-align:middle;opacity:.85}
+button.book-page-badge.link{cursor:pointer}
+button.book-page-badge.link:hover,button.book-page-badge.link:focus-visible{opacity:1;text-decoration:underline}
+.book-spell-badge{flex:0 0 auto;display:inline-flex;align-items:center}
+.book-spell-badge .book-page-badge{margin-left:0}
+.book-feat-badges{display:flex;flex-wrap:wrap;gap:4px 10px;margin:6px 0 0 2px}
+.book-feat-item{display:inline-flex;align-items:center;font-size:12px;color:var(--muted)}
+.book-feat-item .book-page-badge{margin-left:4px}
+.modal.bookpagesmodal .mbox{max-width:560px}
+.bphead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bphead .bpname{font-size:17px}
+.bphead .badge{margin-left:0}
+.badge.bookrules{background:var(--line, #d8c9a8);color:var(--ink)}
+.badge.bookrules.ruleset2024{background:var(--accent);color:var(--accent-ink)}
+.bplegend{margin:0;font-size:12px;color:var(--muted)}
+.bpsec h3{margin:8px 0 4px}
+.bpgroup{margin:8px 0 2px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.bplist{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;margin:0}
+.bplist dt{min-width:0;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;padding:3px 0;border-bottom:1px dotted var(--line, rgba(128,128,128,.3))}
+.bplist dd{margin:0;text-align:right;padding:3px 0;border-bottom:1px dotted var(--line, rgba(128,128,128,.3));white-space:nowrap}
+.bplist .bpkind{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);min-width:92px}
+.bplist .bpval{font-weight:600}
+.bplist .bpref{font-variant-numeric:tabular-nums}
+.bplist .bpref.custom{color:var(--muted);font-style:italic}
+.bplist .bpnote{display:block;font-size:11px;color:var(--muted);white-space:normal}
+#book-pages-notes{width:100%;box-sizing:border-box;resize:vertical}
+.bpnotesfoot{font-size:12px;color:var(--muted);text-align:right}
+@media (max-width:420px){
+  .bplist .bpkind{min-width:0;flex-basis:100%}
+}
+/* phones: the spell page badge drops under its spell so the spell name keeps its full width */
+@media (max-width:560px){
+  .sprow:has(.book-spell-badge:not([hidden])){flex-wrap:wrap}
+  .sprow .book-spell-badge:not([hidden]){order:10;flex:1 0 100%;justify-content:flex-end;margin-top:-4px;padding-right:76px;box-sizing:border-box}
+}
+/* wide screens: Book Pages opens as a side drawer on the right so the sheet and its inline badges stay visible */
+@media (min-width:900px){
+  .modal.bookpagesmodal{justify-content:flex-end;align-items:stretch;background:rgba(0,0,0,.28)}
+  .modal.bookpagesmodal .mbox{margin:0;max-width:500px;max-height:100vh;border-radius:18px 0 0 18px}
+}
+@media print{
+  .book-page-badge,.book-feat-badges,.book-spell-badge,.bookpagesrow{display:none !important}
+}
