@@ -1097,7 +1097,12 @@
     ['Adult Black Dragon', 'Huge'], ['Adult Blue Dragon', 'Huge'], ['Adult Green Dragon', 'Huge'], ['Adult Gold Dragon', 'Huge'],
     ['Adult Silver Dragon', 'Huge'], ['Imp', 'Tiny'], ['Quasit', 'Tiny'], ['Hell Hound', 'Medium'],
     ['Succubus', 'Medium'], ['Pit Fiend', 'Large'], ['Balor', 'Huge'], ['Hydra', 'Huge'],
-    ['Purple Worm', 'Gargantuan'], ['Treant', 'Huge'], ['Beholder', 'Large'], ['Mind Flayer', 'Medium'], ['Tarrasque', 'Gargantuan']];
+    ['Purple Worm', 'Gargantuan'], ['Treant', 'Huge'], ['Beholder', 'Large'], ['Mind Flayer', 'Medium'], ['Tarrasque', 'Gargantuan'],
+    // v68: Monster Batch 1 - Dungeon Crawlers & Oozes (2014 Monster Manual sizes)
+    ['Displacer Beast', 'Large'], ['Carrion Crawler', 'Large'], ['Cloaker', 'Large'], ['Roper', 'Large'], ['Darkmantle', 'Small'], ['Piercer', 'Medium'],
+    ['Umber Hulk', 'Large'], ['Hook Horror', 'Large'], ['Gibbering Mouther', 'Medium'], ['Intellect Devourer', 'Tiny'], ['Grick', 'Medium'], ['Grell', 'Medium'],
+    ['Chuul', 'Large'], ['Nothic', 'Medium'], ['Spectator', 'Medium'], ['Otyugh', 'Large'], ['Black Pudding', 'Large'], ['Ochre Jelly', 'Large'],
+    ['Gray Ooze', 'Medium'], ['Flying Sword', 'Small'], ['Helmed Horror', 'Medium'], ['Shield Guardian', 'Large'], ['Clay Golem', 'Large'], ['Bulette', 'Large']];
   /* v52: map props. Master switch Settings > Table & DM > Map add-ons > "Map props" (off by default). */
   var selectedProp = null;
   var propAddKey = 'prop-campfire', propAddN = 0;
