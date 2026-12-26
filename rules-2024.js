@@ -62,7 +62,7 @@ window.RULES_2024 = (function () {
 
   var ORIGIN_FEAT_LIST = Object.keys(ORIGIN_FEATS);
 
-  // All 20 playable species (synced 1:1 with the 20 token/mini races).
+  // All 31 playable species (synced 1:1 with the 31 token/mini races).
   // No fixed ability score bonuses in 2024 rules — ability boosts come from Background.
   var SPECIES = [
     {
@@ -282,7 +282,129 @@ window.RULES_2024 = (function () {
         { n: 'Rabbit Hop', d: 'As a Bonus Action, jump up to 5 \u00d7 Proficiency Bonus feet without provoking opportunity attacks (PB uses/LR).' }
       ],
       sub: []
-    }
+    },
+    /* v66: Batch 1 - Orc (2024 PHB core species) plus 2024-compatible entries for the other 10 Batch 1 races.
+       No species ability bonuses in 2024. Short trait names and mechanics only. */
+    {
+      n: 'Aarakocra', spd: 30, mv: '30 ft., fly 30 ft.', size: 'Medium', lang: ['Common'], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        { n: 'Flight', d: 'You have a Fly Speed equal to your Speed. You can\u2019t use it while wearing medium or heavy armor.' },
+        { n: 'Talons', d: 'Unarmed Strikes with your talons deal 1d6 + Strength modifier Slashing damage.' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Bugbear', spd: 30, size: 'Medium', lang: ['Common', 'Goblin'], langn: 0, sk: ['stealth'], op: [], ab: {},
+      tr: [
+        { n: 'Darkvision', d: 'You have Darkvision with a range of 60 feet.' },
+        { n: 'Fey Ancestry', d: 'You have Advantage on saving throws to avoid or end the Charmed condition.' },
+        { n: 'Long-Limbed', d: 'Your reach is 5 feet greater on your turn when you make a melee attack.' },
+        { n: 'Powerful Build', d: 'You count as one size larger for carrying capacity and the weight you can push, drag, or lift.' },
+        { n: 'Sneaky', d: 'You have proficiency in Stealth.' },
+        { n: 'Surprise Attack', d: 'If you hit a creature with an attack on the first round of combat and it hasn\u2019t taken a turn yet, the hit deals an extra 2d6 damage (once per combat).' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Centaur', spd: 40, size: 'Medium', lang: ['Common', 'Sylvan'], langn: 0, sk: [], op: [], ab: {},
+      sko: { n: 1, sk: ['animal_handling', 'medicine', 'nature', 'survival'] },
+      tr: [
+        { n: 'Creature Type', d: 'You are a Fey.' },
+        { n: 'Charge', d: 'If you move at least 30 feet straight toward a target and hit it with a melee attack on the same turn, you can make a Hooves attack as a Bonus Action.' },
+        { n: 'Hooves', d: 'Unarmed Strikes with your hooves deal 1d6 + Strength modifier Bludgeoning damage.' },
+        { n: 'Equine Build', d: 'You count as one size larger for carrying capacity. Climbing that needs hands and feet costs 4 extra feet per foot.' },
+        { n: 'Natural Affinity', d: 'You have proficiency in one of Animal Handling, Medicine, Nature, or Survival.' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Changeling', spd: 30, size: 'Medium', lang: ['Common'], langn: 1, sk: [], op: [], ab: {},
+      sko: { n: 2, sk: ['deception', 'insight', 'intimidation', 'persuasion'] },
+      tr: [
+        { n: 'Creature Type', d: 'You are a Fey.' },
+        { n: 'Shapechanger', d: 'As an action, change your appearance and voice, including height and weight within your size. You stay in the new form until you revert as an action or die.' },
+        { n: 'Changeling Instincts', d: 'You have proficiency in two of Deception, Insight, Intimidation, or Persuasion.' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Deep Gnome', spd: 30, size: 'Small', lang: ['Common', 'Gnomish', 'Undercommon'], langn: 0, sk: [], op: [], ab: {},
+      tr: [
+        { n: 'Darkvision', d: 'You have Darkvision with a range of 120 feet.' },
+        { n: 'Gnomish Magic Resistance', d: 'You have Advantage on Intelligence, Wisdom, and Charisma saving throws against magic.' },
+        { n: 'Svirfneblin Camouflage', d: 'You have Advantage on Dexterity (Stealth) checks to hide in rocky terrain.' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Duergar', spd: 30, size: 'Medium', lang: ['Common', 'Dwarvish', 'Undercommon'], langn: 0, sk: [], op: [], ab: {},
+      tr: [
+        { n: 'Darkvision', d: 'You have Darkvision with a range of 120 feet.' },
+        { n: 'Dwarven Resilience', d: 'You have Resistance to Poison damage and Advantage on saving throws to avoid or end the Poisoned condition.' },
+        { n: 'Duergar Magic', d: 'From level 3, Enlarge/Reduce on yourself; from level 5, Invisibility on yourself. Each once per Long Rest (or with spell slots). Intelligence is the spellcasting ability.' },
+        { n: 'Psionic Fortitude', d: 'You have Advantage on saving throws to avoid or end the Charmed or Stunned condition.' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Eladrin', spd: 30, size: 'Medium', lang: ['Common', 'Elvish'], langn: 0, sk: [], op: [], ab: {},
+      sko: { n: 1, sk: ['insight', 'perception', 'survival'] },
+      tr: [
+        { n: 'Creature Type', d: 'You are a Fey.' },
+        { n: 'Darkvision', d: 'You have Darkvision with a range of 60 feet.' },
+        { n: 'Fey Ancestry', d: 'You have Advantage on saving throws to avoid or end the Charmed condition.' },
+        { n: 'Keen Senses', d: 'You have proficiency in Insight, Perception, or Survival.' },
+        { n: 'Trance', d: 'You don\u2019t need to sleep, and you finish a Long Rest in 4 hours of meditation.' },
+        { n: 'Fey Step', d: 'As a Bonus Action, teleport up to 30 feet to an unoccupied space you can see (Proficiency Bonus uses per Long Rest). Your season adds an effect from level 3.' }
+      ],
+      sub: [
+        { n: 'Autumn Eladrin', ab: {}, sk: [], op: [], langn: 0, tr: [{ n: 'Fey Step (Autumn)', d: 'From level 3, right after Fey Step, up to two creatures you can see within 10 feet make a Wisdom save or be Charmed for 1 minute.' }] },
+        { n: 'Winter Eladrin', ab: {}, sk: [], op: [], langn: 0, tr: [{ n: 'Fey Step (Winter)', d: 'From level 3, one creature within 5 feet before you teleport makes a Wisdom save or be Frightened until the end of your next turn.' }] },
+        { n: 'Spring Eladrin', ab: {}, sk: [], op: [], langn: 0, tr: [{ n: 'Fey Step (Spring)', d: 'From level 3, you can touch a willing creature within 5 feet and teleport it instead of yourself.' }] },
+        { n: 'Summer Eladrin', ab: {}, sk: [], op: [], langn: 0, tr: [{ n: 'Fey Step (Summer)', d: 'From level 3, right after Fey Step, each creature of your choice within 5 feet takes Fire damage equal to your spellcasting modifier (minimum 1).' }] }
+      ]
+    },
+    {
+      n: 'Fairy', spd: 30, mv: '30 ft., fly 30 ft.', size: 'Small', lang: ['Common', 'Sylvan'], langn: 0, sk: [], op: [], ab: {},
+      tr: [
+        { n: 'Creature Type', d: 'You are a Fey.' },
+        { n: 'Fairy Magic', d: 'You know Druidcraft. From level 3, Faerie Fire; from level 5, Enlarge/Reduce. Each once per Long Rest (or with spell slots). Choose Intelligence, Wisdom, or Charisma as the spellcasting ability.' },
+        { n: 'Flight', d: 'You have a Fly Speed equal to your Speed. You can\u2019t use it while wearing medium or heavy armor.' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Hobgoblin', spd: 30, size: 'Medium', lang: ['Common', 'Goblin'], langn: 0, sk: [], op: [], ab: {},
+      tr: [
+        { n: 'Darkvision', d: 'You have Darkvision with a range of 60 feet.' },
+        { n: 'Fey Ancestry', d: 'You have Advantage on saving throws to avoid or end the Charmed condition.' },
+        { n: 'Fey Gift', d: 'When you take the Help action, you and the helped creature gain a small bonus (such as temporary HP or extra movement). Proficiency Bonus uses per Long Rest.' },
+        { n: 'Fortune from the Many', d: 'If you miss an attack or fail a check or save, add a bonus equal to allies you can see within 30 feet (maximum +3). Proficiency Bonus uses per Long Rest.' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Lizardfolk', spd: 30, mv: '30 ft., swim 30 ft.', size: 'Medium', lang: ['Common', 'Draconic'], langn: 0, sk: [], op: [], ab: {},
+      sko: { n: 2, sk: ['animal_handling', 'nature', 'perception', 'stealth', 'survival'] },
+      tr: [
+        { n: 'Bite', d: 'Unarmed Strikes with your bite deal 1d6 + Strength modifier Piercing damage.' },
+        { n: 'Hold Breath', d: 'You can hold your breath for up to 15 minutes.' },
+        { n: 'Natural Armor', d: 'When you aren\u2019t wearing armor, your base AC is 13 + your Dexterity modifier. You can use a shield and still gain this benefit.' },
+        { n: 'Hungry Jaws', d: 'As a Bonus Action, make a Bite attack. On a hit, gain Temporary Hit Points equal to your Proficiency Bonus. Proficiency Bonus uses per Long Rest.' },
+        { n: 'Nature\u2019s Intuition', d: 'You have proficiency in two of Animal Handling, Nature, Perception, Stealth, or Survival.' }
+      ],
+      sub: []
+    },
+    {
+      n: 'Orc', spd: 30, size: 'Medium', lang: ['Common', 'Orc'], langn: 0, sk: [], op: [], ab: {},
+      tr: [
+        { n: 'Adrenaline Rush', d: 'As a Bonus Action, take the Dash action and gain Temporary Hit Points equal to your Proficiency Bonus. Proficiency Bonus uses per Short or Long Rest.' },
+        { n: 'Darkvision', d: 'You have Darkvision with a range of 120 feet.' },
+        { n: 'Relentless Endurance', d: 'When you are reduced to 0 Hit Points but not killed outright, drop to 1 Hit Point instead. Once per Long Rest.' },
+        { n: 'Powerful Build', d: 'You have Advantage on saving throws to end the Grappled condition, and you count as one size larger for carrying capacity and the weight you can push, drag, or lift.' }
+      ],
+      sub: []
+    },
   ];
 
   // 16 core 2024 backgrounds (SRD 5.2 / core 2024 structure)
