@@ -306,6 +306,14 @@ select:focus,input[type=search]:focus,input[type=date]:focus{outline:none;border
 .note .acts{display:flex;gap:8px;justify-content:flex-end}
 .noteform{border-color:var(--accent)}
 .lu-pick{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 8px}
+/* v76: the modal box is a flex column, and a scrollable picker (overflow:auto) may shrink below its content,
+   so when the Level up popup had more content than fit on screen the cantrip/spell lists were squashed to a thin line.
+   Keep every child at its natural height and let the modal body itself scroll. */
+.mbox>*{flex-shrink:0}
+.lu-pick{flex-shrink:0;min-height:min(220px,40vh);max-height:min(300px,46vh);padding:2px 10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.lu-pick .skrow{min-height:44px}
+.mbox details.chelp{flex-shrink:0}
+.mbox details.chelp[open]{overflow:visible}
 .mbox h3{font-size:17px;margin:12px 0 4px}
 .rvv s{color:var(--muted)}
 :root[data-theme=dark] .cardimg,:root[data-theme=dark] .pimg{filter:none}
