@@ -569,6 +569,53 @@ function subPickEl(o) {
   box.append(selE, cust);
   return box;
 }
+/* =====================================================================
+   v74: book page numbers on non-SRD helper notes in Level up and Build a character.
+   Always shown (helper text, not tied to the Settings > Playing Book Pages switches).
+   ===================================================================== */
+function v74Book(r24) { return r24 ? '2024 PHB' : '2014 PHB'; }
+/* -> { subPage, classPage, cls } ; pages are null when unknown. Uses the exported BOOK_REFS.classRefs (subclassPage is internal). */
+function v74SubRef(clsName, sub, r24) {
+  var B = bookRefs(), core = cslCoreClass(clsName), out = { subPage: null, classPage: null, cls: core || String(clsName || '') };
+  if (!B || !core) return out;
+  try { var cr = B.classRefs(core + (sub ? ' 1 (' + String(sub).replace(/[()]/g, '') + ')' : ''), !!r24);
+    if (cr && cr[0]) { if (typeof cr[0].page === 'number') out.classPage = cr[0].page; if (sub && typeof cr[0].subPage === 'number') out.subPage = cr[0].subPage; } } catch (e) {}
+  return out;
+}
+function v74LuSubNote(name, to, clsName, r24) {
+  var ref = v74SubRef(clsName, name, r24), head = 'Your ' + name + ' subclass gains a feature at level ' + to;
+  if (ref.subPage != null) return head + ' (see ' + v74Book(r24) + ' p. ' + ref.subPage + '). Type it into Features & traits after applying.';
+  if (ref.classPage != null) return head + '. It isn\u2019t in the SRD (see your subclass sourcebook; ' + ref.cls + ' is in ' + v74Book(r24) + ' p. ' + ref.classPage + '). Type it into Features & traits after applying.';
+  return head + '. It isn\u2019t in the SRD, so type it into Features & traits after applying.';
+}
+/* Build a character: note for a picked non-SRD subclass ('' when blank or the SRD subclass) */
+function v74BuildSubNote(clsObj, sub, r24) {
+  var name = String(sub || '').trim();
+  if (!clsObj || !name || srdSubFor(clsObj, name, r24)) return '';
+  var ref = v74SubRef(clsObj.n, name, r24);
+  if (ref.subPage != null) return name + ' isn\u2019t in the SRD \u2014 see ' + v74Book(r24) + ' p. ' + ref.subPage + ' to add its features to Features & traits.';
+  if (ref.classPage != null) return name + ' isn\u2019t in the SRD \u2014 see your subclass sourcebook (' + ref.cls + ' is in ' + v74Book(r24) + ' p. ' + ref.classPage + ') and add its features to Features & traits.';
+  return name + ' isn\u2019t in the SRD \u2014 add its features to Features & traits from your subclass sourcebook.';
+}
+/* Feat page note: '' when blank, unknown, or one of the SRD feats whose text the app already has */
+function v74FeatNote(txt, r24, srdNames) {
+  var B = bookRefs(), raw = String(txt || '').trim();
+  if (!B || !raw) return '';
+  var name = raw.split(/\n/)[0].replace(/\s*[.:;,\u2014].*$/, '').replace(/\s*\(.*$/, '').trim();
+  if (!name) name = raw;
+  var low = name.toLowerCase();
+  if ((srdNames || []).some(function (n) { return String(n).toLowerCase() === low; })) return '';
+  var pg = null;
+  try { pg = B.featPage(name, !!r24); } catch (e) { pg = null; }
+  if (typeof pg !== 'number') return '';
+  return name + ': see ' + v74Book(r24) + ' p. ' + pg + '.';
+}
+function v74SetNote(id, text) {
+  var n = document.getElementById(id);
+  if (!n) return;
+  n.textContent = text || '';
+  n.hidden = !text;
+}
 function cslSlotsFor(cls, lvl, sub, r24) {
   var c = cslCoreClass(cls), L = parseInt(lvl, 10);
   if (!c || !(L >= 1 && L <= 20)) return null;
@@ -3470,7 +3517,9 @@ var STEPR = [
       } else {
         var bUnlock = cslUnlock(cl.n, false) || cl.subl[0];
         var bPh = bUnlock === 1 ? 'Choose subclass\u2026' : 'Unlocks at level ' + bUnlock + ' (optional)';
-        c.append(fl('Subclass', subPickEl({ id: 'b-subclass', cls: cl.n, r24: false, value: BLD.subclass, placeholder: bPh, onchange: function (v, custom) { BLD.subclass = v; BLD.subPickCustom = !!custom; }, forceCustom: !!BLD.subPickCustom })));
+        c.append(fl('Subclass', subPickEl({ id: 'b-subclass', cls: cl.n, r24: false, value: BLD.subclass, placeholder: bPh, onchange: function (v, custom) { BLD.subclass = v; BLD.subPickCustom = !!custom; v74SetNote('b-subnote', v74BuildSubNote(cl, v, false)); }, forceCustom: !!BLD.subPickCustom })));
+        var bsn = v74BuildSubNote(cl, BLD.subclass, false);
+        c.append(el('p', { class: 'phint', id: 'b-subnote', text: bsn, hidden: !bsn }));
       }
       var l1 = cl.lv[0];
       c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Hit die' }), el('dd', { text: 'd' + cl.hd }), el('dt', { text: 'Saves' }), el('dd', { text: cl.saves.map(function (k) { return ABN[k]; }).join(', ') }),
@@ -3754,12 +3803,16 @@ function luStart(sheet, R, allSpells) {
     var needSub = !!subUnlock && !subName && (to === subUnlock || to > subUnlock);
     var showSubPick = !!subUnlock && (to === subUnlock || (to > subUnlock && !subName));
     var pickedSub = L.subclass.trim();
-    var effName = subName || pickedSub;
-    var effSrd = srdSub || (pickedSub && cls ? srdSubFor(cls, pickedSub, r24) : null);
+    // v74: a subclass just picked in the Level up dropdown wins over the one already on the sheet
+    var userPicked = showSubPick && (!!pickedSub || !!L.subCustom);
+    var effName = userPicked ? pickedSub : (subName || pickedSub);
+    var effSrd = effName && cls ? srdSubFor(cls, effName, r24) : null;
+    var subNoteEl = null;
     if (cls && cls.subl.indexOf(to) >= 0) {
       if (effSrd && effSrd.lv[String(to)]) effSrd.lv[String(to)].forEach(function (fi) { var f = luFeat(fi); if (f) fl2.push({ n: f.n + ' (' + effSrd.n + ')', d: f.d }); });
-      else if (effName && !effSrd) k.push(el('p', { class: 'pnote', id: 'lu-subnote', text: 'Your ' + effName + ' subclass gains a feature at level ' + to + '. It isn\u2019t in the SRD, so type it into Features & traits after applying.' }));
+      else if (effName && !effSrd) subNoteEl = el('p', { class: 'pnote', id: 'lu-subnote', text: v74LuSubNote(effName, to, cls.n, r24) });
     }
+    if (subNoteEl && !showSubPick) k.push(subNoteEl);
     if (showSubPick) {
       var subHead = to === subUnlock ? 'Subclass' : 'Subclass (chosen at level ' + subUnlock + ')';
       k.push(el('h3', { text: subHead }));
@@ -3767,6 +3820,7 @@ function luStart(sheet, R, allSpells) {
       k.push(subPickEl({ id: 'lu-subclass', cls: cls.n, r24: r24, value: L.subCustom ? pickedSub : (pickedSub || subName), forceCustom: !!L.subCustom, placeholder: 'Choose subclass\u2026',
         onchange: function (v, custom) { L.subclass = v; L.subCustom = !!custom; render(); if (custom) { var c3 = document.getElementById('lu-subclass-custom'); if (c3 && document.activeElement !== c3) c3.focus(); } } }));
       if (!subName && !pickedSub && to > subUnlock) k.push(el('p', { class: 'phint', id: 'lu-sub-missing', text: 'No subclass is set yet. Pick one now, or leave it blank and set it later on the Main tab.' }));
+      if (subNoteEl) k.push(subNoteEl);   // v74: right under the Subclass dropdown
     }
     k.push(el('h3', { text: 'New features' }));
     if (fl2.length) fl2.forEach(function (f) { k.push(el('details', { class: 'chelp' }, [el('summary', { text: f.n }), el('p', { class: 'sptext', text: f.d })])); });
@@ -3811,16 +3865,23 @@ function luStart(sheet, R, allSpells) {
             );
           } else {
             k.push(
-              tin('lu-feat', L.featTxt, function (v) { L.featTxt = v; }, 'Custom feat', 'Feat name and what it does'),
+              tin('lu-feat', L.featTxt, function (v) { L.featTxt = v; v74SetNote('lu-feat-note', v74FeatNote(v, true, [])); }, 'Custom feat', 'Feat name and what it does'),
               sel('lu-feat-ab', [['', 'No ability boost']].concat(ab.map(function (x) { return [x[0], '+1 ' + x[1] + ' (max 20)']; })), L.featAb, function (v) { L.featAb = v; }, 'Feat ability boost')
             );
+            var fn24 = v74FeatNote(L.featTxt, true, []);
+            k.push(el('p', { class: 'phint', id: 'lu-feat-note', text: fn24, hidden: !fn24 }));
           }
         } else {
           k.push(el('div', { class: 'r2' }, [sel('lu-asi-a', ab, L.asiA, function (v) { L.asiA = v; }, 'Ability A'), L.asiMode === '11' ? sel('lu-asi-b', ab, L.asiB, function (v) { L.asiB = v; }, 'Ability B') : el('span')]));
         }
       } else {
         k.push(el('h3', { text: 'Ability Score Improvement' }), sel('lu-asi-mode', [['2', '+2 to one ability'], ['11', '+1 to two abilities'], ['feat', 'Take a feat instead']], L.asiMode, function (v) { L.asiMode = v; render(); }, 'ASI choice'));
-        if (L.asiMode === 'feat') k.push(tin('lu-feat', L.featTxt, function (v) { L.featTxt = v; }, 'Feat', 'Feat name and what it does (SRD: ' + R.feats.map(function (f) { return f.n; }).join(', ') + ')'));
+        if (L.asiMode === 'feat') {
+          var srdFeatNames14 = (R.feats || []).map(function (f) { return f.n; });
+          k.push(tin('lu-feat', L.featTxt, function (v) { L.featTxt = v; v74SetNote('lu-feat-note', v74FeatNote(v, false, srdFeatNames14)); }, 'Feat', 'Feat name and what it does (SRD: ' + srdFeatNames14.join(', ') + ')'));
+          var fn14 = v74FeatNote(L.featTxt, false, srdFeatNames14);
+          k.push(el('p', { class: 'phint', id: 'lu-feat-note', text: fn14, hidden: !fn14 }));
+        }
         else k.push(el('div', { class: 'r2' }, [sel('lu-asi-a', ab, L.asiA, function (v) { L.asiA = v; }, 'Ability A'), L.asiMode === '11' ? sel('lu-asi-b', ab, L.asiB, function (v) { L.asiB = v; }, 'Ability B') : el('span')]));
       }
     }
