@@ -525,6 +525,50 @@ function cslSubMatch(cls, sub, r24) {
   }
   return null;
 }
+/* =====================================================================
+   v73: Subclass dropdowns (native select + Custom…) in Level up and Build a character,
+   using the ruleset's subclass unlock level for every class.
+   ===================================================================== */
+/* SRD subclass of cls whose level features match a stored / picked subclass name, e.g.
+   "School of Evocation" / "Evoker" -> "Evocation", "Life Domain" -> "Life", "Fiend Patron" -> "Fiend". */
+function srdSubFor(cls, name, r24) {
+  if (!cls || !cls.sub || !name) return null;
+  var t = cslNorm(name), i, s;
+  for (i = 0; i < cls.sub.length; i++) { s = cls.sub[i]; if (cslNorm(s.n) === t) return s; }
+  for (i = 0; i < cls.sub.length; i++) { s = cls.sub[i]; if (t.indexOf(cslNorm(s.n)) >= 0) return s; }
+  var want = cslSubMatch(cls.n, name, r24);
+  if (want) for (i = 0; i < cls.sub.length; i++) {
+    s = cls.sub[i];
+    if (cslSubMatch(cls.n, s.n, r24) === want) return s;
+  }
+  return null;
+}
+/* Native <select> of the ruleset's PHB subclasses for cls + a Custom… text box.
+   o = { id, cls, r24, value, placeholder, onchange(value) }  -> element (a .bgpick column) */
+function subPickEl(o) {
+  var list = o.cls ? cslSubList(o.cls, o.r24) : [];
+  var val = String(o.value || '').trim();
+  var matched = val && o.cls ? cslSubMatch(o.cls, val, o.r24) : null;
+  var box = el('div', { class: 'bgpick subpick' });
+  var selE = el('select', { id: o.id, 'aria-label': 'Subclass' });
+  selE.append(el('option', { value: '', text: o.placeholder || 'Choose subclass\u2026' }));
+  list.forEach(function (n) { selE.append(el('option', { value: n, text: n })); });
+  selE.append(el('option', { value: '__custom', text: 'Custom\u2026' }));
+  var isCustom = o.forceCustom || (!!val && !matched);
+  selE.value = isCustom ? '__custom' : (matched ? matched : '');
+  var cust = el('input', { type: 'text', id: o.id + '-custom', 'aria-label': 'Custom subclass', placeholder: 'Type a subclass', autocomplete: 'off', autocapitalize: 'words', spellcheck: 'false' });
+  cust.value = isCustom ? val : '';
+  cust.hidden = !isCustom;
+  selE.addEventListener('change', function () {
+    var v = selE.value;
+    if (v === '__custom') { cust.hidden = false; o.onchange(cust.value.replace(/[()]/g, '').trim(), true); var c2 = document.getElementById(o.id + '-custom'); if (c2) c2.focus(); return; }
+    cust.hidden = true;
+    o.onchange(v, false);
+  });
+  cust.addEventListener('input', function () { o.onchange(cust.value.replace(/[()]/g, '').trim(), true); });
+  box.append(selE, cust);
+  return box;
+}
 function cslSlotsFor(cls, lvl, sub, r24) {
   var c = cslCoreClass(cls), L = parseInt(lvl, 10);
   if (!c || !(L >= 1 && L <= 20)) return null;
@@ -3219,7 +3263,7 @@ function buildData() {
   function getFeatDef(fi) { return (bIs2024() && rules24() && rules24().feature(fi)) || RULES.features[fi]; }
   if (ci.c) {
     for (var fli = 0; fli < L; fli++) ci.c.lv[fli].f.forEach(function (fi) { var f = getFeatDef(fi); if (f) feats.push(f.n + '. ' + firstSentence(f.d)); });
-    var sc = ci.c.sub.filter(function (x) { return x.n.toLowerCase() === BLD.subclass.trim().toLowerCase(); })[0];
+    var sc = BLD.subclass.trim() ? srdSubFor(ci.c, BLD.subclass.trim(), bIs2024()) : null;
     if (sc) for (var sli = 1; sli <= L; sli++) (sc.lv[String(sli)] || []).forEach(function (fi) { var f = getFeatDef(fi); if (f) feats.push(f.n + ' (' + sc.n + '). ' + firstSentence(f.d)); });
   } else if (BLD.cfeat.trim()) feats.push(BLD.cfeat.trim());
   if (bIs2024() && rules24()) {
@@ -3410,7 +3454,7 @@ var STEPR = [
   },
   function (c, rer) {
     var r24 = bIs2024();
-    c.append(el('h3', { text: 'Class (level 1)' }), fl('Class', sel('b-class', [['', 'Choose\u2026']].concat(RULES.classes.map(function (x) { return x.n; })).concat([['__custom', 'Custom class\u2026']]), BLD.cls, function (v) { BLD.cls = v; BLD.subclass = ''; BLD.fightStyle = ''; BLD.divineOrder = ''; BLD.primalOrder = ''; BLD.invocation = ''; BLD.masteries = (r24 && rules24() && rules24().masteryDefaults[v]) ? rules24().masteryDefaults[v].slice() : []; BLD.skills = []; BLD.eqo = {}; BLD.cantrips = []; BLD.spells = []; BLD.tools = null; rer(); }, 'Class')));
+    c.append(el('h3', { text: 'Class (level 1)' }), fl('Class', sel('b-class', [['', 'Choose\u2026']].concat(RULES.classes.map(function (x) { return x.n; })).concat([['__custom', 'Custom class\u2026']]), BLD.cls, function (v) { BLD.cls = v; BLD.subclass = ''; BLD.subPickCustom = false; BLD.fightStyle = ''; BLD.divineOrder = ''; BLD.primalOrder = ''; BLD.invocation = ''; BLD.masteries = (r24 && rules24() && rules24().masteryDefaults[v]) ? rules24().masteryDefaults[v].slice() : []; BLD.skills = []; BLD.eqo = {}; BLD.cantrips = []; BLD.spells = []; BLD.tools = null; rer(); }, 'Class')));
     var cl = bCls();
     if (BLD.cls === '__custom') {
       var abo = ABIL.map(function (a) { return [a[0], a[2]]; });
@@ -3424,10 +3468,9 @@ var STEPR = [
         BLD.subclass = '';
         c.append(el('p', { class: 'phint', id: 'b-sub-lvl3-note', text: 'Subclass unlocks at Level 3 in 2024 rules (prompted automatically when you level up to 3).' }));
       } else {
-        var dl = el('datalist', { id: 'b-sub-list' }, cl.sub.map(function (s) { return el('option', { value: s.n }); }));
-        var si = tin('b-subclass', BLD.subclass, function (v) { BLD.subclass = v; }, 'Subclass', cl.subl[0] === 1 ? 'Chosen at level 1, e.g. ' + cl.sub[0].n : 'Optional now (chosen at level ' + cl.subl[0] + ')');
-        si.setAttribute('list', 'b-sub-list');
-        c.append(fl('Subclass (SRD or type your own)', si), dl);
+        var bUnlock = cslUnlock(cl.n, false) || cl.subl[0];
+        var bPh = bUnlock === 1 ? 'Choose subclass\u2026' : 'Unlocks at level ' + bUnlock + ' (optional)';
+        c.append(fl('Subclass', subPickEl({ id: 'b-subclass', cls: cl.n, r24: false, value: BLD.subclass, placeholder: bPh, onchange: function (v, custom) { BLD.subclass = v; BLD.subPickCustom = !!custom; }, forceCustom: !!BLD.subPickCustom })));
       }
       var l1 = cl.lv[0];
       c.append(el('dl', { class: 'spdl' }, [el('dt', { text: 'Hit die' }), el('dd', { text: 'd' + cl.hd }), el('dt', { text: 'Saves' }), el('dd', { text: cl.saves.map(function (k) { return ABN[k]; }).join(', ') }),
@@ -3668,7 +3711,8 @@ function luStart(sheet, R, allSpells) {
   function luFeat(fi) { return (r24 && rules24().feature(fi)) || R.features[fi]; }
   var hpBonus24 = r24 ? ((sheetHasTough(d) ? 2 : 0) + (sheetIsDwarf(d) ? 1 : 0)) : 0;
   var subM = /\(([^)]+)\)/.exec(d.class_level || ''), subName = subM ? subM[1].trim() : '';
-  var srdSub = cls && subName ? cls.sub.filter(function (s) { return s.n.toLowerCase() === subName.toLowerCase() || subName.toLowerCase().indexOf(s.n.toLowerCase()) >= 0; })[0] : null;
+  var srdSub = cls && subName ? srdSubFor(cls, subName, r24) : null;
+  var subUnlock = cls ? (cslUnlock(cls.n, r24) || (cls.subl && cls.subl[0]) || 3) : null;
   var hdm = /d(\d+)/i.exec(d.hd_total || ''), hd = cls ? cls.hd : (hdm ? +hdm[1] : 8);
   var conM = abilMod(d, 'con');
   var isEpic24 = r24 && to === 19;
@@ -3707,15 +3751,22 @@ function luStart(sheet, R, allSpells) {
     // features
     var fl2 = [];
     if (cls) newLv.f.forEach(function (fi) { var f = luFeat(fi); if (f) fl2.push({ n: f.n, d: f.d }); });
-    var needSub = cls && cls.subl[0] === to && !subName;
+    var needSub = !!subUnlock && !subName && (to === subUnlock || to > subUnlock);
+    var showSubPick = !!subUnlock && (to === subUnlock || (to > subUnlock && !subName));
+    var pickedSub = L.subclass.trim();
+    var effName = subName || pickedSub;
+    var effSrd = srdSub || (pickedSub && cls ? srdSubFor(cls, pickedSub, r24) : null);
     if (cls && cls.subl.indexOf(to) >= 0) {
-      if (srdSub && srdSub.lv[String(to)]) srdSub.lv[String(to)].forEach(function (fi) { var f = luFeat(fi); if (f) fl2.push({ n: f.n + ' (' + srdSub.n + ')', d: f.d }); });
-      else if (subName && !srdSub) k.push(el('p', { class: 'pnote', id: 'lu-subnote', text: 'Your ' + subName + ' subclass gains a feature at level ' + to + '. It isn\u2019t in the SRD, so type it into Features & traits after applying.' }));
+      if (effSrd && effSrd.lv[String(to)]) effSrd.lv[String(to)].forEach(function (fi) { var f = luFeat(fi); if (f) fl2.push({ n: f.n + ' (' + effSrd.n + ')', d: f.d }); });
+      else if (effName && !effSrd) k.push(el('p', { class: 'pnote', id: 'lu-subnote', text: 'Your ' + effName + ' subclass gains a feature at level ' + to + '. It isn\u2019t in the SRD, so type it into Features & traits after applying.' }));
     }
-    if (needSub) {
-      var dl = el('datalist', { id: 'lu-sub-list' }, cls.sub.map(function (s) { return el('option', { value: s.n }); }));
-      var si = tin('lu-subclass', L.subclass, function (v) { L.subclass = v; }, 'Subclass', 'Choose your subclass (SRD: ' + cls.sub.map(function (s) { return s.n; }).join(', ') + ', or your own)'); si.setAttribute('list', 'lu-sub-list');
-      k.push(el('h3', { text: 'Subclass' }), si, dl);
+    if (showSubPick) {
+      var subHead = to === subUnlock ? 'Subclass' : 'Subclass (chosen at level ' + subUnlock + ')';
+      k.push(el('h3', { text: subHead }));
+      if (subName) k.push(el('p', { class: 'cnote', id: 'lu-sub-have', text: 'Current subclass: ' + subName + '. Leave it as it is, or pick a different one.' }));
+      k.push(subPickEl({ id: 'lu-subclass', cls: cls.n, r24: r24, value: L.subCustom ? pickedSub : (pickedSub || subName), forceCustom: !!L.subCustom, placeholder: 'Choose subclass\u2026',
+        onchange: function (v, custom) { L.subclass = v; L.subCustom = !!custom; render(); if (custom) { var c3 = document.getElementById('lu-subclass-custom'); if (c3 && document.activeElement !== c3) c3.focus(); } } }));
+      if (!subName && !pickedSub && to > subUnlock) k.push(el('p', { class: 'phint', id: 'lu-sub-missing', text: 'No subclass is set yet. Pick one now, or leave it blank and set it later on the Main tab.' }));
     }
     k.push(el('h3', { text: 'New features' }));
     if (fl2.length) fl2.forEach(function (f) { k.push(el('details', { class: 'chelp' }, [el('summary', { text: f.n }), el('p', { class: 'sptext', text: f.d })])); });
@@ -3800,8 +3851,13 @@ function luStart(sheet, R, allSpells) {
     function set(key, val) { val = val == null ? '' : String(val); if (String(d[key] == null ? '' : d[key]) !== val) ch[key] = val; }
     var cl = String(d.class_level);
     cl = cl.slice(0, p.index) + cl.slice(p.index).replace(/(\d{1,2})\b/, String(to));
-    if (L.subclass.trim()) cl = cl.replace(/\s*$/, ' (' + L.subclass.trim() + ')');
+    var pick = L.subclass.trim().replace(/[()]/g, '').trim();
+    if (pick && cslNorm(pick) !== cslNorm(subName)) {
+      var pc = cslParse(cl);
+      cl = pc.multi ? cl.replace(/\s*$/, ' (' + pick + ')') : cslFormat(pc.cls || p.name, pc.lvl || String(to), pick);
+    }
     set('class_level', cl);
+    var finalSub = (pick && cslNorm(pick) !== cslNorm(subName)) ? pick : subName;
     var g = hpGain(), conDelta = 0;
     // ASI / 2024 General Feats / Epic Boons
     var inc = {}, abCap = 20, extraHp24 = 0, extraSpd24 = 0, saveProf24 = '';
@@ -3859,9 +3915,16 @@ function luStart(sheet, R, allSpells) {
       if (cd) { var dc = n(d.spell_dc); if (dc != null) set('spell_dc', dc + cd); bump('spell_attack', cd); }
     }
     if (newLv && newLv.sc) for (var i = 1; i <= 9; i++) { var t = newLv.sc[i + 1]; if (t || d['slots_' + i + '_total']) set('slots_' + i + '_total', t ? t : d['slots_' + i + '_total']); }
+    if (cls && !(newLv && newLv.sc) && finalSub) {
+      var tsNew = cslSlotsFor(cls.n, String(to), finalSub, r24), tsOld = cslSlotsFor(cls.n, String(from), subName, r24);
+      if (tsNew && tsNew.some(function (x) { return x; })) {
+        var curS = cslReadSlots(d), emptyS = curS.every(function (x) { return !x; });
+        if (emptyS || (tsOld && cslSameSlots(curS, tsOld))) for (var j = 1; j <= 9; j++) { var tv = tsNew[j - 1]; if (tv || d['slots_' + j + '_total']) set('slots_' + j + '_total', tv ? String(tv) : ''); }
+      }
+    }
     var add = [];
     if (cls) newLv.f.forEach(function (fi) { var f = luFeat(fi); if (f) add.push(f.n + ' (' + cls.n + ' ' + to + '). ' + firstSentence(f.d)); });
-    var sub2 = srdSub || (L.subclass && cls ? cls.sub.filter(function (s) { return s.n.toLowerCase() === L.subclass.trim().toLowerCase(); })[0] : null);
+    var sub2 = finalSub && cls ? srdSubFor(cls, finalSub, r24) : null;   // v73: the subclass the sheet will have after this level up
     if (cls && sub2 && sub2.lv[String(to)]) sub2.lv[String(to)].forEach(function (fi) { var f = luFeat(fi); if (f) add.push(f.n + ' (' + sub2.n + ' ' + to + '). ' + firstSentence(f.d)); });
     if (asi && r24 && chosenBoon24) {
       add.push('Epic Boon (level ' + to + '): ' + chosenBoon24.n + ' (+1 ' + L.boonAb.toUpperCase() + '). ' + chosenBoon24.d);
