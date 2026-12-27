@@ -1716,6 +1716,22 @@ function makeSheetPdf(sheet) {
       ]);
     });
 }
+/* v77: Book Pages PDF. Uses the same "PDF ready" screen (Share / Print, Open PDF, Download PDF) as Print / PDF, so it opens the same way on iPhone and desktop. */
+function makeBookPagesPdf(id) {
+  var sheet = loadOne(id); if (!sheet || !bookRefs() || !bookRefs().buildPdf) return;
+  openModal('Preparing Book Pages PDF\u2026', [el('p', { class: 'mmsg', text: 'Writing the Book Pages reference. This takes a few seconds the first time.' })]);
+  var thisModal = modalEl;
+  loadScript('vendor/pdf-lib.min.js')
+    .then(function () { return bookRefs().buildPdf(sheet); })
+    .then(function (file) { if (modalEl !== thisModal) return; showReady(file); })
+    .catch(function (err) {
+      if (modalEl !== thisModal) return;
+      openModal('Could not make the PDF', [
+        el('p', { class: 'mmsg', text: String(err && err.message || err) }),
+        el('button', { class: 'btn', text: 'Close', onclick: closeModal })
+      ]);
+    });
+}
 function showReady(file) {
   modalUrl = URL.createObjectURL(file);
   var url = modalUrl;
@@ -2447,9 +2463,13 @@ function openBookPages(id) {
     });
   }
   var quick = B.quick(r24); used[bk] = true;
+  /* v77: Print PDF - a separate printer-friendly Book Pages reference PDF (works on locked sheets too, like Print / PDF). */
+  var printBtn = el('button', { type: 'button', class: 'btn small bpprint', id: 'bp-print', text: 'Print PDF', title: 'Make a printable PDF of these Book Pages',
+    'aria-label': 'Print PDF of these Book Pages', onclick: function () { if (timer) persist(); makeBookPagesPdf(sheet.id); } });
   var head = el('div', { class: 'bphead', id: 'book-pages-head' }, [
     el('b', { class: 'bpname', id: 'book-pages-name', text: sheetName(sheet) }),
-    el('span', { class: 'badge bookrules' + (r24 ? ' ruleset2024' : ''), id: 'book-pages-ruleset', text: r24 ? '2024 Rules' : '2014 Rules' })]);
+    el('span', { class: 'badge bookrules' + (r24 ? ' ruleset2024' : ''), id: 'book-pages-ruleset', text: r24 ? '2024 Rules' : '2014 Rules' }),
+    printBtn]);
   var legend = el('p', { class: 'bplegend', id: 'book-pages-legend' });
   function list(items) {
     return el('dl', { class: 'bplist' }, items.reduce(function (acc, it) {

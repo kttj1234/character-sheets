@@ -238,8 +238,250 @@ window.BOOK_REFS = (function () {
       feats2014: Object.keys(FEATS['2014']).length, feats2024: Object.keys(FEATS['2024']).length,
       spells2014: Object.keys(SPELLS['2014']).length, spells2024: Object.keys(SPELLS['2024']).length };
   }
+  /* =====================================================================
+     v77: Print PDF inside the Book Pages drawer.
+     Makes a separate, printer-friendly US Letter "Book Pages" reference PDF
+     (black / charcoal ink on white) with pdf-lib standard fonts. It never
+     touches print.js or the official sheet templates.
+     ===================================================================== */
+  var WINANSI_EXTRA = '\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178';
+  /* Standard PDF fonts only encode WinAnsi: map common symbols, drop emoji / other unsupported characters. */
+  function pdfSafe(s) {
+    var t = String(s == null ? '' : s);
+    try { t = t.normalize('NFC'); } catch (e) {}
+    t = t.replace(/[\u2010\u2011\u2012\u2015\u2212]/g, '-').replace(/[\u2024\u2027\u2219\u22C5]/g, '\u00B7')
+      .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000\t]/g, ' ').replace(/[\u200B-\u200F\u2060\uFEFF\uFE0E\uFE0F]/g, '')
+      .replace(/[\u2032\u02B9]/g, "'").replace(/[\u2033\u02BA]/g, '"').replace(/\u2044/g, '/').replace(/\r\n?/g, '\n');
+    var out = '';
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charCodeAt(i), ch = t.charAt(i);
+      if (ch === '\n') { out += '\n'; continue; }
+      if (c >= 0x20 && c <= 0x7E) { out += ch; continue; }
+      if (c >= 0xA0 && c <= 0xFF) { out += ch; continue; }
+      if (WINANSI_EXTRA.indexOf(ch) >= 0) { out += ch; continue; }
+      if (c >= 0xD800 && c <= 0xDBFF) i++;   // skip the low surrogate of an astral character (emoji)
+    }
+    return out.replace(/ {2,}/g, ' ').replace(/ +\n/g, '\n');
+  }
+  function pdfFileName(name, fallback) {
+    var n = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    return (n || fallback) + '-book-pages.pdf';
+  }
+
+  /* Collect exactly what the Book Pages drawer shows for this sheet. */
+  function pdfModel(sheet) {
+    var r24 = sheet.ruleset === '2024';
+    var d = sheet.data || {}, bk = r24 ? 'PHB24' : 'PHB', ab = abbr(bk), used = {}, rows = [], groups = [];
+    var fam = sheet.type === 'familiar';
+    function mark(refs) { (refs || []).forEach(function (x) { used[x[0]] = true; }); }
+    function row(label, value, refs, note) { mark(refs); rows.push({ label: label, value: String(value || ''), ref: refs ? refText(refs) : 'Custom', custom: !refs, note: note || '' }); }
+    var name = String(d.name || '').trim() || (fam ? 'Unnamed familiar' : 'Unnamed character');
+    var subtitle;
+    if (fam) {
+      row('Find Familiar', 'Familiar rules', [[bk, FAMILIAR[r24 ? '2024' : '2014']]]);
+      if (String(d.type || '').trim()) row('Familiar', String(d.type).trim(), null, '');
+      if (rows.length > 1) { rows[1].ref = ''; rows[1].custom = false; }
+      if (String(d.origin || '').trim()) rows.push({ label: 'Origin', value: String(d.origin).trim(), ref: '', custom: false, note: '' });
+      subtitle = ['Familiar', String(d.type || '').trim()].filter(Boolean).join(' \u00B7 ');
+    } else {
+      var rr = raceRef(d.race, r24);
+      if (String(d.race || '').trim()) row('Race / Species', String(d.race).trim(), rr ? rr.refs : null, rr ? rr.note : 'Custom race');
+      var cs = classRefs(d.class_level, r24);
+      if (cs.length) cs.forEach(function (c) {
+        row('Class', c.cls, [[bk, c.page]]);
+        if (c.sub) row('Subclass', c.sub, c.subPage ? [[bk, c.subPage]] : null, c.subPage ? '' : 'Not in the ' + BOOKS[bk] + ' subclass list');
+      });
+      else if (String(d.class_level || '').trim()) row('Class', String(d.class_level).trim(), null, 'Custom class');
+      if (String(d.background || '').trim()) {
+        var bg = backgroundRef(d.background, r24);
+        row('Background', String(d.background).trim(), bg ? [[bk, bg.page]] : null, bg ? '' : 'Custom background');
+      }
+      featsOnSheet(d, r24).forEach(function (f) { row('Feat', f.name, f.page ? [[bk, f.page]] : null, f.page ? '' : 'Custom feat'); });
+      var sps = spellsOnSheet(d), g = {};
+      sps.forEach(function (s) { (g[s.level] = g[s.level] || []).push(s); });
+      Object.keys(g).map(Number).sort(function (a, b) { return a - b; }).forEach(function (lv) {
+        groups.push({ title: lv === 0 ? 'Cantrips' : 'Level ' + lv, items: g[lv].map(function (s) {
+          var pg = spellPage(s.name, r24); if (pg) used[bk] = true;
+          return { name: s.name, ref: pg ? ab + ' p. ' + pg : 'Custom', custom: !pg };
+        }) });
+      });
+      subtitle = [String(d.race || '').trim(), String(d.class_level || '').trim()].filter(Boolean).join(' \u00B7 ');
+    }
+    used[bk] = true;
+    return { name: name, r24: r24, fam: fam, ab: ab, subtitle: subtitle, rows: rows, groups: groups,
+      quick: QUICK[r24 ? '2024' : '2014'].map(function (q) { return { name: q[0], ref: ab + ' p. ' + q[1] }; }),
+      legend: legend(used).join('  \u00B7  '), notes: typeof d[BOOK_NOTES_KEY_PDF] === 'string' ? d[BOOK_NOTES_KEY_PDF] : '' };
+  }
+  var BOOK_NOTES_KEY_PDF = 'bookNotes';
+
+  function buildBookPagesPdf(sheet) {
+    var PDFLib = window.PDFLib;
+    if (!PDFLib) return Promise.reject(new Error('pdf-lib is not loaded'));
+    var M = pdfModel(sheet || { data: {} });
+    return PDFLib.PDFDocument.create().then(function (pdf) {
+      return Promise.all([pdf.embedFont(PDFLib.StandardFonts.Helvetica), pdf.embedFont(PDFLib.StandardFonts.HelveticaBold),
+        pdf.embedFont(PDFLib.StandardFonts.HelveticaOblique)]).then(function (F) {
+        var reg = F[0], bold = F[1], ital = F[2], rgb = PDFLib.rgb;
+        var INK = rgb(0.1, 0.1, 0.1), CHAR = rgb(0.25, 0.25, 0.25), MUTED = rgb(0.42, 0.42, 0.42), LINE = rgb(0.55, 0.55, 0.55),
+          DOT = rgb(0.7, 0.7, 0.7), SHADE = rgb(0.945, 0.945, 0.945), BOXLINE = rgb(0.72, 0.72, 0.72), PILL = rgb(0.9, 0.9, 0.9);
+        var W = 612, H = 792, L = 50, R = W - 50, CW = R - L, BOTTOM = 54;
+        var pages = [], page = null, y = 0, pageNo = 0;
+        var safeName = pdfSafe(M.name).trim() || (M.fam ? 'Unnamed familiar' : 'Unnamed character');
+
+        function text(s, x, yy, size, font, color) { page.drawText(pdfSafe(s), { x: x, y: yy, size: size, font: font, color: color || INK }); }
+        function width(s, size, font) { return font.widthOfTextAtSize(pdfSafe(s), size); }
+        function right(s, xr, yy, size, font, color) { text(s, xr - width(s, size, font), yy, size, font, color); }
+        function hline(x1, x2, yy, color, th) { page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness: th || 0.6, color: color || LINE }); }
+        function dots(x1, x2, yy) { if (x2 - x1 > 6) page.drawLine({ start: { x: x1, y: yy }, end: { x: x2, y: yy }, thickness: 0.7, color: DOT, dashArray: [0.8, 2.6] }); }
+        function wrap(s, size, font, maxW) {
+          var out = [];
+          pdfSafe(s).split('\n').forEach(function (para) {
+            var words = para.split(' ').filter(function (w) { return w !== ''; }), cur = '';
+            if (!words.length) { out.push(''); return; }
+            words.forEach(function (w) {
+              while (font.widthOfTextAtSize(w, size) > maxW && w.length > 1) {   // very long unbroken word
+                var k = w.length; while (k > 1 && font.widthOfTextAtSize(w.slice(0, k), size) > maxW) k--;
+                if (cur) { out.push(cur); cur = ''; }
+                out.push(w.slice(0, k)); w = w.slice(k);
+              }
+              var t = cur ? cur + ' ' + w : w;
+              if (font.widthOfTextAtSize(t, size) <= maxW) cur = t; else { if (cur) out.push(cur); cur = w; }
+            });
+            out.push(cur);
+          });
+          return out;
+        }
+        function footer() {
+          hline(L, R, 40, DOT, 0.5);
+          text('Book Pages reference  \u00B7  ' + (M.r24 ? '2024' : '2014') + ' rules', L, 28, 7.5, reg, MUTED);
+          right('Page ' + pageNo, R, 28, 7.5, reg, MUTED);
+        }
+        function newPage() {
+          page = pdf.addPage([W, H]); pages.push(page); pageNo++;
+          if (pageNo === 1) {
+            var pill = (M.r24 ? '2024' : '2014') + ' Rules', ps = 9.5, pw = width(pill, ps, bold) + 18, ph = 18;
+            var py = H - 62;
+            page.drawRectangle({ x: R - pw, y: py - 5, width: pw, height: ph, color: PILL, borderColor: BOXLINE, borderWidth: 0.6 });
+            text(pill, R - pw + 9, py, ps, bold, INK);
+            var nameSize = 22, maxName = R - pw - 14 - L;
+            while (nameSize > 13 && width(safeName, nameSize, bold) > maxName) nameSize -= 1;
+            var nm = safeName;
+            if (width(nm, nameSize, bold) > maxName) { while (nm.length > 1 && width(nm + '...', nameSize, bold) > maxName) nm = nm.slice(0, -1); nm += '...'; }
+            text(nm, L, H - 62, nameSize, bold, INK);
+            y = H - 80;
+            if (M.subtitle) { wrap(M.subtitle, 10.5, reg, CW).slice(0, 2).forEach(function (ln) { text(ln, L, y, 10.5, reg, CHAR); y -= 14; }); }
+            y -= 2;
+            hline(L, R, y, INK, 1.1);
+            y -= 15;
+            wrap(M.legend, 8.5, reg, CW).forEach(function (ln) { text(ln, L, y, 8.5, reg, MUTED); y -= 11; });
+            y -= 8;
+          } else {
+            var run = safeName + ' \u2014 Book Pages (p. ' + pageNo + ')';
+            text(run, L, H - 46, 10, bold, CHAR);
+            right((M.r24 ? '2024' : '2014') + ' Rules', R, H - 46, 9, reg, MUTED);
+            hline(L, R, H - 53, LINE, 0.7);
+            y = H - 74;
+          }
+          footer();
+        }
+        function need(h) { if (y - h < BOTTOM) newPage(); }
+        function heading(t) { need(40); text(t, L, y - 11, 12.5, bold, INK); y -= 17; hline(L, R, y, DOT, 0.5); y -= 6; }
+
+        newPage();
+
+        /* ---- Character / Familiar reference ---- */
+        heading(M.fam ? 'Familiar Reference' : 'Character Reference');
+        var LABW = 96, REFX = R;
+        if (!M.rows.length) { text('Fill in Race, Class & level and Background on the sheet to see their pages here.', L, y - 11, 9.5, ital, MUTED); y -= 18; }
+        M.rows.forEach(function (r) {
+          var refW = r.ref ? width(r.ref, 10, r.custom ? ital : reg) : 0;
+          var valX = L + LABW;
+          var valMax = R - refW - 14 - valX;
+          var lines = wrap(r.value, 10.5, bold, valMax);
+          var noteLines = r.note ? wrap(r.note, 8, ital, valMax) : [];
+          var rh = lines.length * 14 + noteLines.length * 10 + 5;
+          need(rh);
+          var base = y - 11;
+          text(r.label.toUpperCase(), L, base + 0.5, 7.8, bold, MUTED);
+          lines.forEach(function (ln, i) { text(ln, valX, base - i * 14, 10.5, bold, INK); });
+          if (r.ref) {
+            var endV = valX + width(lines[0], 10.5, bold) + 6;
+            dots(endV, R - refW - 6, base + 2);
+            if (r.custom) right(r.ref, REFX, base, 10, ital, MUTED); else right(r.ref, REFX, base, 10, reg, INK);
+          }
+          noteLines.forEach(function (ln, i) { text(ln, valX, base - lines.length * 14 + 3 - i * 10, 8, ital, MUTED); });
+          y -= rh;
+        });
+        y -= 10;
+
+        /* ---- Spells (2-column grid) ---- */
+        if (!M.fam) {
+          var COLGAP = 26, COLW = (CW - COLGAP) / 2, SROW = 14.5;
+          function groupTitle(t, cont) { text(cont ? t + ' (continued)' : t, L, y - 10, 9, bold, CHAR); y -= 15; }
+          heading('Your Spells');
+          if (!M.groups.length) { text('No spells on this sheet yet.', L, y - 10, 9.5, ital, MUTED); y -= 18; }
+          M.groups.forEach(function (g) {
+            var nrows = Math.ceil(g.items.length / 2);
+            need(15 + Math.min(nrows, 2) * SROW + 4);
+            groupTitle(g.title, false);
+            for (var i = 0; i < g.items.length; i += 2) {
+              if (y - SROW < BOTTOM) { newPage(); groupTitle(g.title, true); }
+              for (var c = 0; c < 2 && i + c < g.items.length; c++) {
+                var s = g.items[i + c], x0 = L + c * (COLW + COLGAP), x1 = x0 + COLW, base = y - 10;
+                var rw = width(s.ref, 9, s.custom ? ital : reg);
+                var nm = pdfSafe(s.name);
+                var maxN = COLW - rw - 14;
+                if (reg.widthOfTextAtSize(nm, 9.5) > maxN) { while (nm.length > 1 && reg.widthOfTextAtSize(nm + '...', 9.5) > maxN) nm = nm.slice(0, -1); nm = nm.replace(/\s+$/, '') + '...'; }
+                page.drawText(nm, { x: x0, y: base, size: 9.5, font: reg, color: INK });
+                dots(x0 + reg.widthOfTextAtSize(nm, 9.5) + 5, x1 - rw - 5, base + 2);
+                if (s.custom) right(s.ref, x1, base, 9, ital, MUTED); else right(s.ref, x1, base, 9, reg, CHAR);
+              }
+              y -= SROW;
+            }
+            y -= 5;
+          });
+          y -= 6;
+        }
+
+        /* ---- Quick Table Rules box ---- */
+        var q = M.quick, qRows = Math.ceil(q.length / 2);
+        var boxH = 24 + qRows * 14 + 6;
+        need(boxH + 4);
+        var top = y;
+        page.drawRectangle({ x: L, y: top - boxH, width: CW, height: boxH, color: SHADE, borderColor: BOXLINE, borderWidth: 0.7 });
+        text('Quick Table Rules', L + 12, top - 16, 11, bold, INK);
+        var qy = top - 32, qCW = (CW - 24 - 22) / 2;
+        for (var qi = 0; qi < q.length; qi++) {
+          var col = Math.floor(qi / qRows), ri = qi % qRows;   // column-major: top-to-bottom then next column
+          var qx0 = L + 12 + col * (qCW + 22), qx1 = qx0 + qCW, qb = qy - ri * 14;
+          text(q[qi].name, qx0, qb, 9.5, reg, INK);
+          var qrw = width(q[qi].ref, 9.5, reg);
+          dots(qx0 + width(q[qi].name, 9.5, reg) + 5, qx1 - qrw - 5, qb + 2);
+          right(q[qi].ref, qx1, qb, 9.5, reg, CHAR);
+        }
+        y = top - boxH - 16;
+
+        /* ---- My page notes ---- */
+        var notes = pdfSafe(M.notes).replace(/\s+$/, '');
+        if (notes.trim()) {
+          var nl = wrap(notes, 10, reg, CW);
+          need(24 + 14 * Math.min(nl.length, 2));
+          heading('My Page Notes');
+          nl.forEach(function (ln) { need(14); text(ln, L, y - 10, 10, reg, INK); y -= 14; });
+        } else {
+          need(24 + 3 * 20);
+          heading('Page Notes');
+          for (var li = 0; li < 3; li++) { y -= 20; hline(L, R, y, DOT, 0.6); }
+        }
+        return pdf.save();
+      });
+    }).then(function (bytes) {
+      return new File([bytes], pdfFileName(sheet && sheet.data && sheet.data.name, M.fam ? 'Familiar' : 'Character'), { type: 'application/pdf' });
+    });
+  }
+
   return { BOOKS: BOOKS, abbr: abbr, bookName: bookName, raceRef: raceRef, raceKey: raceKey, classRefs: classRefs, backgroundRef: backgroundRef,
     spellPage: spellPage, featPage: featPage, featsOnSheet: featsOnSheet, spellsOnSheet: spellsOnSheet, legend: legend, refText: refText,
-    quick: function (r24) { return QUICK[r24 ? '2024' : '2014']; }, familiarPage: function (r24) { return FAMILIAR[r24 ? '2024' : '2014']; }, counts: counts,
+    quick: function (r24) { return QUICK[r24 ? '2024' : '2014']; }, buildPdf: buildBookPagesPdf, pdfSafe: pdfSafe, familiarPage: function (r24) { return FAMILIAR[r24 ? '2024' : '2014']; }, counts: counts,
     data: { RACES: RACES, CLASSES: CLASSES, SUBCLASSES: SUBCLASSES, BACKGROUNDS: BACKGROUNDS, FEATS: FEATS, SPELLS: SPELLS } };
 })();

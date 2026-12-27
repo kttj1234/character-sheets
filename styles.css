@@ -949,6 +949,7 @@ button.book-page-badge.link:hover,button.book-page-badge.link:focus-visible{opac
 .bphead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .bphead .bpname{font-size:17px}
 .bphead .badge{margin-left:0}
+.bphead .bpprint{margin-left:auto;flex:0 0 auto;white-space:nowrap} /* v77: Print PDF in the Book Pages drawer header */
 .badge.bookrules{background:var(--line, #d8c9a8);color:var(--ink)}
 .badge.bookrules.ruleset2024{background:var(--accent);color:var(--accent-ink)}
 .bplegend{margin:0;font-size:12px;color:var(--muted)}
