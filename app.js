@@ -1485,7 +1485,7 @@ function viewSheet(id) {
     statusEl,
     gearBtn(),
     lockBtn(sheet),
-    el('button', { class: 'hdr-pdf', id: 'print-btn-top', 'aria-label': 'Print / PDF', text: 'PDF', onclick: function () { printSheet(sheet); } })
+    el('button', { class: 'hdr-pdf', id: 'print-btn-top', 'aria-label': 'Print / PDF', text: 'PDF', onclick: function () { printSheetTop(sheet); } })
   ]);
   REG = {};
   var condBlk = { title: 'Conditions & concentration', open: false, items: [{ t: 'conditions', w: 'full' }] };
@@ -1671,6 +1671,16 @@ function sheetHasSpells(sheet) {
   var keys = ['cantrips'];
   for (var n = 1; n <= 9; n++) keys.push('spells_' + n);
   return keys.some(function (k) { return String(d[k] == null ? '' : d[k]).split(/\r?\n/).some(function (x) { return x.trim() !== ''; }); });
+}
+/* v78: the top PDF button always opens the "What do you want to print?" choices, with Book pages added
+   (character and familiar sheets, locked or not, whether or not the Book Pages drawer switch is on).
+   Spell book still appears only when the sheet has spells. The bottom Print / PDF button is unchanged. */
+function printSheetTop(sheet) {
+  var kids = [newChoice('pdf-sheet', '\uD83D\uDCC4', sheet.type === 'character' ? 'Character sheet' : 'Familiar sheet', 'The sheet as it prints today.', function () { makeSheetPdf(sheet); })];
+  if (sheetHasSpells(sheet)) kids.push(newChoice('pdf-spellbook', '\uD83D\uDCD6', 'Spell book', 'The cantrips and spells on this sheet, with details for each.', function () { makeSpellBookPdf(sheet); }));
+  kids.push(newChoice('pdf-book-pages', '\uD83D\uDD16', 'Book pages', 'A printable page-number reference for this ' + (sheet.type === 'familiar' ? 'familiar' : 'character') + '.', function () { makeBookPagesPdf(sheet.id); }));
+  kids.push(el('button', { class: 'btn alt', id: 'pdf-cancel', text: 'Cancel', onclick: closeModal }));
+  openModal('What do you want to print?', kids);
 }
 function printSheet(sheet) {
   if (sheetHasSpells(sheet)) { choosePdf(sheet); return; }
