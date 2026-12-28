@@ -6576,6 +6576,7 @@ window.CSSheets = {
     var d = s.data, o = { ruleset: sheetRuleset(s), level: charLevel(d), classLevel: String(d.class_level || ''), race: String(d.race || '') };
     ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(function (a) { o[a] = abilMod(d, a); o['save_' + a] = saveMod(d, a); });
     o.initiative = initMod(d);
+    o.speed = String(d.speed || '');   // v84: AI DM combat movement limit
     return o;
   }
 };

@@ -421,6 +421,7 @@
       if (p.lock) o.lock = true;
       if (p.hidden) o.hidden = true;
       if (typeof p.light === 'string' && p.light) o.light = p.light.slice(0, 16);
+      if (typeof p.label === 'string' && p.label.trim()) o.label = p.label.trim().slice(0, 60);   // v84: optional name given by the AI DM
       return o;
     }).filter(Boolean);
   }

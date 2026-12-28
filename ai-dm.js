@@ -1,4 +1,6 @@
-/* v82: Voice output selector (Host computer / Table screen / Individual phones).
+/* v84: AI DM places / removes map props (place_prop, remove_prop) and can move player tokens
+   (move_player / move_token) with a combat Speed limit and the host toggle "Let AI move player tokens".
+   v82: Voice output selector (Host computer / Table screen / Individual phones).
    v80: AI Dungeon Master (optional, Settings > Table & DM > AI Dungeon Master, off by default).
    Host side: dm.html?aidm=1 shows the AI DM panel on top of the normal DM tools. It hosts the normal table
    session, asks an AI provider for structured turns (narration + dialogue + table actions), speaks on this
@@ -384,6 +386,13 @@
   if (cfg.voiceOut !== voiceOut()) { cfg.voiceOut = 'host'; }
   if (cfg.models && cfg.models.gemini === 'gemini-2.5-flash') { cfg.models.gemini = 'gemini-3.5-flash-lite'; lsSet(CFG_KEY, cfg); }
   function saveCfg() { lsSet(CFG_KEY, cfg); }
+  // v84: may the AI DM move player character tokens? Default on.
+  function movePlayersOn() { return cfg.movePlayers !== false; }
+  function movePlayersCheck(where) {
+    return el('label', { class: 'aidmcheck', id: 'aidm-move-players-wrap-' + where, title: 'When on, the AI DM can move player character tokens on the map. In combat it moves a player at most their Speed (double with a Dash). Players can always drag their own tokens.' }, [
+      el('input', { type: 'checkbox', id: 'aidm-move-players', checked: movePlayersOn(), onchange: function (e) { cfg.movePlayers = !!e.target.checked; saveCfg(); renderPanel(); } }),
+      ' Let AI move player tokens']);
+  }
   var voiceCfg = Object.assign({ narrator: '', rate: 1, muted: false }, lsGet(VOICE_KEY, {}));
 
   var QUESTS = [
@@ -544,6 +553,66 @@
     });
   }
 
+
+  /* ---------- v84: grid helpers, props, player movement ---------- */
+  function mapCols(m) { return (m && m.cols) || 20; }
+  function mapRows(m) { var c = mapCols(m); return Math.max(1, Math.round(c * ((m && m.h) || 3) / ((m && m.w) || 4))); }
+  // grid square numbers (1 = first column / row, square centers at n - 0.5) <-> 0..1 fractions
+  function gx(t, m) { return Math.round(t.x * mapCols(m) * 10) / 10; }
+  function gy(t, m) { return Math.round(t.y * mapRows(m) * 10) / 10; }
+  function toFracX(v, m) { v = Number(v); var c = mapCols(m); if (!isFinite(v)) return 0.5; if (v >= 0 && v <= 1 && !Number.isInteger(v)) return v; return Math.max(0.02, Math.min(0.98, (v - 0.5) / c)); }
+  function toFracY(v, m) { v = Number(v); var r = mapRows(m); if (!isFinite(v)) return 0.5; if (v >= 0 && v <= 1 && !Number.isInteger(v)) return v; return Math.max(0.02, Math.min(0.98, (v - 0.5) / r)); }
+  function normName(x) { return String(x == null ? '' : x).toLowerCase().replace(/^prop-/, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function propCatalog() { var dm = DM(); return dm && dm.propList ? dm.propList() : []; }
+  var PROP_ALIASES = { wagon: 'prop-wagon', cart: 'prop-wagon', chest: 'prop-chest-closed', 'treasure chest': 'prop-chest-closed', 'open chest': 'prop-chest-open', door: 'prop-wooden-door', gate: 'prop-iron-gate', portcullis: 'prop-iron-gate',
+    brazier: 'prop-brazier-altar', altar: 'prop-brazier-altar', trap: 'prop-floor-trap', bones: 'prop-bones', skeleton: 'prop-bones', portal: 'prop-arcane-portal', barrel: 'prop-barrels', barrels: 'prop-barrels', crate: 'prop-crates', crates: 'prop-crates',
+    table: 'prop-tavern-table', bookshelf: 'prop-bookshelf', shelf: 'prop-bookshelf', anvil: 'prop-anvil-forge', forge: 'prop-anvil-forge', stall: 'prop-market-stall', lantern: 'prop-lantern-post', lamp: 'prop-lantern-post', rock: 'prop-boulder', boulder: 'prop-boulder',
+    log: 'prop-fallen-log', tree: 'prop-forest-tree', pine: 'prop-snowy-pine', bush: 'prop-bush', shrub: 'prop-bush', crystal: 'prop-ice-spire', ice: 'prop-ice-spire', fire: 'prop-campfire', campfire: 'prop-campfire', supplies: 'prop-supply-pile', boat: 'prop-rowboat', sled: 'prop-dogsled' };
+  function matchProp(q) {
+    var list = propCatalog(), n = normName(q); if (!n) return null;
+    var hit = list.filter(function (p) { return p.key === q || normName(p.key) === n || normName(p.name) === n; })[0];
+    if (hit) return hit;
+    if (PROP_ALIASES[n]) return list.filter(function (p) { return p.key === PROP_ALIASES[n]; })[0] || null;
+    hit = list.filter(function (p) { var k = normName(p.key), l = normName(p.name); return k.indexOf(n) >= 0 || l.indexOf(n) >= 0 || n.indexOf(k) >= 0; })[0];
+    if (hit) return hit;
+    var words = n.split(' ').filter(function (w) { return w.length > 2; });
+    for (var i = 0; i < words.length; i++) { var w = words[i].replace(/s$/, ''); if (PROP_ALIASES[w] || PROP_ALIASES[words[i]]) { var kk = PROP_ALIASES[words[i]] || PROP_ALIASES[w]; return list.filter(function (p) { return p.key === kk; })[0] || null; } }
+    for (var j = 0; j < words.length; j++) { var ww = words[j]; hit = list.filter(function (p) { return normName(p.key).indexOf(ww) >= 0 || normName(p.name).indexOf(ww) >= 0; })[0]; if (hit) return hit; }
+    return null;
+  }
+  function propsOnMap() {
+    var dm = DM(), m = dm && dm.map(); if (!m || !dm.props) return [];
+    return dm.props().map(function (p) { return { id: p.id, key: p.key, prop: window.CSMap.propLabel(p.key), label: p.label || '', x: gx(p, m), y: gy(p, m), size: p.n || 1 }; });
+  }
+  function pcTokens() { var dm = DM(), m = dm && dm.map(); return m ? m.tokens.filter(function (t) { return t.kind === 'pc' && !t.fam; }) : []; }
+  function pcTokenFor(name) {
+    var q = String(name || '').toLowerCase().trim(); if (!q) return null;
+    var toks = pcTokens();
+    var pl = findPlayer(name);
+    if (pl && pl.sheetId) { var byId = toks.filter(function (t) { return t.sheetId === pl.sheetId; })[0]; if (byId) return byId; }
+    return toks.filter(function (t) { return String(t.name || '').toLowerCase() === q; })[0] || toks.filter(function (t) { return q && String(t.name || '').toLowerCase().indexOf(q) >= 0; })[0] || null;
+  }
+  function speedOf(tok) {
+    var pl = party().filter(function (p) { return p.sheetId === tok.sheetId; })[0];
+    var raw = pl && pl.mods ? pl.mods.speed : '';
+    var n = parseInt(String(raw || '').replace(/[^\d]/g, ' ').trim().split(/\s+/)[0], 10);
+    return isFinite(n) && n > 0 ? n : 30;
+  }
+  function partyPositions() {
+    var dm = DM(), m = dm && dm.map();
+    return party().map(function (p) {
+      var o = clone(p); delete o.peer; delete o.sheetId;
+      var sp = parseInt(String((p.mods && p.mods.speed) || '').replace(/[^\d]/g, ' ').trim().split(/\s+/)[0], 10);
+      sp = isFinite(sp) && sp > 0 ? sp : 30;
+      o.speed = sp + ' ft'; o.speedSquares = Math.max(1, Math.floor(sp / 5));
+      var t = m ? m.tokens.filter(function (x) { return x.kind === 'pc' && !x.fam && x.sheetId === p.sheetId; })[0] : null;
+      if (!t) t = m ? m.tokens.filter(function (x) { return x.kind === 'pc' && !x.fam && String(x.name || '').toLowerCase() === p.name.toLowerCase(); })[0] : null;
+      if (t) { o.x = gx(t, m); o.y = gy(t, m); } else { o.x = null; o.y = null; o.onMap = false; }
+      delete o.mods;
+      return o;
+    });
+  }
+
   function systemPrompt() {
     var dm = DM();
     var maps = dm ? dm.bundledMaps().map(function (m) { return m.name; }).join('; ') : '';
@@ -560,7 +629,10 @@
       '{"type":"set_soundscape","mood":"tavern|forest|dungeon|storm|campfire|ocean|market|battle"}',
       '{"type":"reveal_fog","x":10,"y":8,"radius":4} (grid squares, radius in squares)',
       '{"type":"spawn_monster","name":"Goblin","count":2,"x":12,"y":6}',
-      '{"type":"move_token","target":"Goblin 1","x":9,"y":6}',
+      '{"type":"move_token","target":"Goblin 1","x":9,"y":6,"dash":false}',
+      '{"type":"move_player","target":"character name","x":5,"y":8,"dash":false} (moves that player\'s token to the square; in combat limited to their Speed, doubled with dash)',
+      '{"type":"place_prop","prop":"prop name","label":"optional name","x":8,"y":5,"size":1} (size 1, 2 or 3 squares; available props: ' + propCatalog().map(function (p) { return p.name; }).join('; ') + ')',
+      '{"type":"remove_prop","target":"prop label or prop name"}',
       '{"type":"remove_monster","target":"Goblin 1"}',
       '{"type":"damage","target":"character or monster name","amount":5,"damageType":"piercing"}',
       '{"type":"heal","target":"name","amount":7}',
@@ -569,13 +641,19 @@
       '{"type":"request_roll","player":"character name","kind":"check|save|attack","ability":"DEX","skill":"Stealth","dc":14,"reason":"..."}',
       '{"type":"whisper","player":"character name","text":"secret only that player learns"}',
       '{"type":"award_loot","player":"character name or all","gold":25,"items":["Potion of Healing"],"xp":100,"levelUp":false}',
+      'Whenever the scene features a notable object that matches an available prop (such as a wagon, campfire, chest, barrel, table, boulder, door, tree, etc.), place it on the map with place_prop so players see it on screen! Remove props with remove_prop when they are destroyed, taken or left behind. Do not place the same prop twice in the same spot.',
+      'Grid coordinates are square numbers: x is the column from 1 to cols (left to right), y is the row from 1 to rows (top to bottom). The live state gives the exact (x, y) of every player, monster and prop, so move tokens relative to those positions (e.g. next to the wagon).',
+      movePlayersOn() ? 'When a player says they move somewhere (walk to the wagon, back up behind the trees, step through the door), move their token there with move_player. In combat a player can move at most their speedSquares per turn (twice that with dash true).' : 'The host has turned off AI movement of player tokens: do not try to move player tokens; players move their own minis.',
       'Use the exact live party and monster numbers given in the state. Ask for rolls instead of deciding uncertain outcomes. Keep narration to 2-5 sentences. Address characters by their exact names.'
     ].filter(Boolean).join('\n');
   }
   function stateText() {
     var dm = DM(), m = dm && dm.map();
-    return JSON.stringify({ party: party().map(function (p) { var o = clone(p); delete o.peer; delete o.sheetId; return o; }), monsters: monsters(),
-      map: m ? { name: m.mapName || (m.img ? 'custom map' : 'blank'), cols: m.cols, fogOn: !!m.fogOn, tokens: m.tokens.map(function (t) { return { name: t.name, kind: t.kind, x: Math.round(t.x * (m.cols || 20) * 10) / 10, y: Math.round(t.y * (m.cols || 20) * 10) / 10 }; }) } : null,
+    return JSON.stringify({ party: partyPositions(), monsters: monsters().map(function (x) { var t = m && m.tokens.filter(function (q) { return q.id === x.id; })[0]; var o = clone(x); if (t) { o.x = gx(t, m); o.y = gy(t, m); } return o; }),
+      props: propsOnMap().map(function (p) { return { prop: p.prop, label: p.label || undefined, x: p.x, y: p.y, size: p.size }; }),
+      availableProps: propCatalog().map(function (p) { return p.name; }),
+      aiMovesPlayers: movePlayersOn(),
+      map: m ? { name: m.mapName || (m.img ? 'custom map' : 'blank'), cols: mapCols(m), rows: mapRows(m), grid: mapCols(m) + ' x ' + mapRows(m), fogOn: !!m.fogOn, tokens: m.tokens.map(function (t) { return { name: t.name, kind: t.kind, x: gx(t, m), y: gy(t, m) }; }) } : null,
       combat: camp.combat, summary: camp.summary, npcs: camp.npcs.map(function (n) { return n.name; }) });
   }
 
@@ -644,12 +722,59 @@
         if (t === 'spawn_monster' && dm && m) {
           var count = Math.max(1, Math.min(12, Number(a.count) || 1));
           for (var i = 0; i < count; i++) {
-            var tok = dm.spawnMonster(a.name || 'Monster', Math.min(0.98, gridToFrac(a.x == null ? 10 : a.x, cols) + (i % 3) * 0.05), Math.min(0.98, gridToFrac(a.y == null ? 6 : a.y, cols) + Math.floor(i / 3) * 0.06), camp.ruleset);
+            var tok = dm.spawnMonster(a.name || 'Monster', Math.min(0.98, toFracX(a.x == null ? 10 : a.x, m) + (i % 3) / mapCols(m)), Math.min(0.98, toFracY(a.y == null ? 6 : a.y, m) + Math.floor(i / 3) / mapRows(m)), camp.ruleset);
             if (tok) { var st = dm.monsterStats(a.name, camp.ruleset); var hp = st && parseInt(st.hp, 10); monsterHp[tok.id] = { hp: isFinite(hp) ? hp : 10, max: isFinite(hp) ? hp : 10, ac: st ? st.ac : '', conditions: [] }; notes.push('Spawned ' + tok.name); }
           }
           return;
         }
-        if (t === 'move_token' && dm && m) { var tk = dm.findToken(a.target); if (tk) { tk.x = gridToFrac(a.x, cols); tk.y = gridToFrac(a.y, cols); dm.refresh(); notes.push('Moved ' + tk.name); } return; }
+        if ((t === 'move_token' || t === 'move_player') && dm && m) {
+          var pcTok = pcTokenFor(a.target || a.player);
+          var tk = t === 'move_player' ? null : dm.findToken(a.target);
+          if (t === 'move_token' && tk && tk.kind === 'pc' && !tk.fam) { pcTok = tk; tk = null; }
+          if (t === 'move_token' && !tk && !pcTok) tk = null;
+          if (pcTok && (t === 'move_player' || !tk || tk === pcTok)) {
+            if (!movePlayersOn()) { notes.push('AI move of ' + (pcTok.name || 'player') + ' skipped (Let AI move player tokens is off)'); return; }
+            var tx = toFracX(a.x, m), ty = toFracY(a.y, m);
+            if (camp.combat) {
+              var C = mapCols(m), Rw = mapRows(m);
+              var dx = (tx - pcTok.x) * C, dy = (ty - pcTok.y) * Rw;
+              var dist = Math.max(Math.abs(dx), Math.abs(dy));
+              var sp = speedOf(pcTok), maxSq = Math.max(1, Math.floor(sp / 5)) * (a.dash === true || a.dash === 'true' ? 2 : 1);
+              if (dist > maxSq + 0.01) {
+                var k = maxSq / dist;
+                tx = pcTok.x + (tx - pcTok.x) * k; ty = pcTok.y + (ty - pcTok.y) * k;
+                notes.push('Moved ' + pcTok.name + ' ' + maxSq + ' squares (limited to ' + sp + ' ft' + (maxSq > Math.floor(sp / 5) ? ' with Dash' : '') + ' in combat)');
+              } else notes.push('Moved ' + pcTok.name);
+            } else notes.push('Moved ' + pcTok.name);
+            pcTok.x = Math.max(0.01, Math.min(0.99, tx)); pcTok.y = Math.max(0.01, Math.min(0.99, ty));
+            dm.refresh();
+            return;
+          }
+          if (t === 'move_player') { notes.push('Player not found on the map: ' + clean(a.target || a.player, 60)); return; }
+          if (tk) { tk.x = toFracX(a.x, m); tk.y = toFracY(a.y, m); dm.refresh(); notes.push('Moved ' + tk.name); }
+          return;
+        }
+        if (t === 'place_prop' && dm && m && dm.addProp) {
+          var pd = matchProp(a.prop || a.name || a.key);
+          if (!pd) { notes.push('Unknown prop: ' + clean(a.prop || a.name, 60)); return; }
+          if (dm.enableProps && dm.enableProps()) notes.push('Turned on Map props so props show on the map');
+          var d0 = window.CSMap.propDef(pd.key);
+          var pn = a.size != null ? window.CSMap.propN(a.size) : (d0 ? d0[2] : 1);
+          var pp = dm.addProp(pd.key, toFracX(a.x == null ? Math.ceil(mapCols(m) / 2) : a.x, m), toFracY(a.y == null ? Math.ceil(mapRows(m) / 2) : a.y, m), pn, a.label ? clean(a.label, 60) : '');
+          if (pp) notes.push('Placed ' + (pp.label || pd.name) + ' at (' + gx(pp, dm.map()) + ', ' + gy(pp, dm.map()) + ')');
+          return;
+        }
+        if (t === 'remove_prop' && dm && m && dm.removeProps) {
+          var q = normName(a.target || a.prop || a.label || a.name);
+          var all = dm.props();
+          var hits = all.filter(function (p) { return p.label && normName(p.label) === q; });
+          if (!hits.length) hits = all.filter(function (p) { return p.label && q && (normName(p.label).indexOf(q) >= 0 || q.indexOf(normName(p.label)) >= 0); });
+          if (!hits.length) { var rp = matchProp(a.target || a.prop || a.label || a.name); if (rp) hits = all.filter(function (p) { return p.key === rp.key; }); }
+          if (/^(all|all props|everything)$/.test(q)) hits = all.slice();
+          if (hits.length) { dm.removeProps(hits.map(function (p) { return p.id; })); notes.push('Removed ' + hits.map(function (p) { return p.label || window.CSMap.propLabel(p.key); }).join(', ')); }
+          else notes.push('Prop not found: ' + clean(a.target || a.prop, 60));
+          return;
+        }
         if (t === 'remove_monster' && dm && m) { var tr = dm.findToken(a.target); if (tr && tr.kind === 'monster') { dm.removeToken(tr); notes.push('Removed ' + tr.name); } return; }
         if (t === 'damage' || t === 'heal') {
           var amt = Math.max(0, Math.abs(Number(a.amount) || 0));
@@ -833,6 +958,7 @@
     ].concat(body, [
       field('Ruleset', rsSel),
       el('div', { class: 'aidmrow', id: 'aidm-setup-voice-out' }, [voiceOutSelect()]),
+      el('div', { class: 'aidmrow', id: 'aidm-setup-move-players' }, [movePlayersCheck('setup')]),
       el('div', { class: 'aidmrow' }, [
         el('button', { type: 'button', class: 'btn', id: 'aidm-begin', text: 'Begin adventure', onclick: function () { begin(mode); } }),
         saved ? el('button', { type: 'button', class: 'btn alt', id: 'aidm-resume', text: 'Resume saved campaign: ' + (saved.title || ''), onclick: function () { camp = saved; startHost(false); } }) : null
@@ -976,6 +1102,7 @@
         nudge,
         el('button', { type: 'button', class: 'btn', id: 'aidm-nudge-send', text: 'Send nudge', onclick: function () { var v = nudge.value.trim(); if (v) { nudge.value = ''; runTurn('nudge', v); } } })
       ]),
+      el('div', { class: 'aidmrow', id: 'aidm-live-move-players' }, [movePlayersCheck('live')]),
       el('p', { class: 'aidmstatus', id: 'aidm-status', role: 'status', text: statusMsg || (paused ? 'AI paused. Use the normal DM tools below to adjust anything.' : '') }),
       el('div', { class: 'aidmcols' }, [
         el('div', { class: 'aidmcol' }, [el('h3', { class: 'setsub', text: 'Story log' }), logBox]),
@@ -1018,7 +1145,7 @@
     var c = el('canvas', { class: 'aidmmapcanvas', id: 'aidm-map-preview', 'aria-label': 'Live table map' });
     c.width = 1100; c.height = Math.round(1100 * (m.h || 3) / (m.w || 4));
     setTimeout(function () {
-      var go = function (img) { try { window.CSMap.draw(c, { img: img, grid: m.grid, cols: m.cols, fog: m.fogOn ? m.fog : null, tokens: m.tokens, dm: true, minis: settings().minis === true }); } catch (e) { /* preview only */ } };
+      var go = function (img) { try { window.CSMap.draw(c, { img: img, grid: m.grid, cols: m.cols, fog: m.fogOn ? m.fog : null, tokens: m.tokens, dm: true, minis: settings().minis === true, props: dm.propsOn && dm.propsOn() ? (m.props || []) : null }); } catch (e) { /* preview only */ } };
       go(m.img || null);
     }, 0);
     var mons = m.tokens.filter(function (t) { return t.kind === 'monster'; }).length, pcs = m.tokens.filter(function (t) { return t.kind === 'pc'; }).length;

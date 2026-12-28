@@ -3402,6 +3402,34 @@
       return tok;
     },
     removeToken: function (t) { if (!M) return; M.tokens = M.tokens.filter(function (x) { return x !== t; }); this.refresh(); },
-    monsterStats: function (name, ruleset) { try { return monsterStat(name, ruleset); } catch (e) { return null; } }
+    monsterStats: function (name, ruleset) { try { return monsterStat(name, ruleset); } catch (e) { return null; } },
+    /* v84: AI DM map props. The 27 bundled sculpted props, and add / remove on the current table. */
+    propsOn: function () { return propsMaster(); },
+    enableProps: function () {
+      if (propsMaster()) return false;
+      var s = settings(); s.props = true;
+      try { localStorage.setItem('cs-settings', JSON.stringify(s)); } catch (e) { /* ignore */ }
+      render(); return true;
+    },
+    propList: function () {
+      var out = [];
+      ((window.CSMap && window.CSMap.PROP_GROUPS) || []).forEach(function (g) { g[1].forEach(function (r) { out.push({ key: r[0], name: r[1], size: r[2], group: g[0] }); }); });
+      return out;
+    },
+    props: function () { return M ? propsOf(M).slice() : []; },
+    addProp: function (key, x, y, n, label) {
+      if (!M || !window.CSMap.PROP_META[key]) return null;
+      var p = { id: 'prop-' + uid(), key: key, x: Math.max(0.01, Math.min(0.99, x)), y: Math.max(0.01, Math.min(0.99, y)), n: window.CSMap.propN(n) };
+      if (label) p.label = String(label).slice(0, 60);
+      propsOf(M).push(p); propChanged();
+      return p;
+    },
+    removeProps: function (ids) {
+      if (!M) return 0;
+      var before = propsOf(M).length;
+      M.props = propsOf(M).filter(function (p) { return ids.indexOf(p.id) < 0; });
+      propChanged();
+      return before - M.props.length;
+    }
   };
 })();
