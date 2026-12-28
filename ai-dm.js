@@ -284,7 +284,7 @@
   if (!wantAI || settings().aiDm !== true) return;   // normal DM page, exactly as before
 
   var PROVIDERS = {
-    gemini: { name: 'Google Gemini (Free tier)', model: 'gemini-2.5-flash', link: 'https://aistudio.google.com/apikey', linkText: 'Get a free Gemini key' },
+    gemini: { name: 'Google Gemini (Free tier)', model: 'gemini-3.5-flash-lite', link: 'https://aistudio.google.com/apikey', linkText: 'Get a free Gemini key' },
     groq: { name: 'Groq (Free tier)', model: 'llama-3.3-70b-versatile', url: 'https://api.groq.com/openai/v1/chat/completions', link: 'https://console.groq.com/keys', linkText: 'Get a free Groq key' },
     openai: { name: 'OpenAI', model: 'gpt-4o-mini', url: 'https://api.openai.com/v1/chat/completions', link: 'https://platform.openai.com/api-keys', linkText: 'Get an OpenAI key' },
     xai: { name: 'xAI Grok', model: 'grok-3-mini', url: 'https://api.x.ai/v1/chat/completions', link: 'https://console.x.ai', linkText: 'Get an xAI key' },
@@ -292,6 +292,7 @@
   };
   var CFG_KEY = 'cs-aidm-config', CAMP_KEY = 'cs-aidm-campaign', VOICE_KEY = 'cs-aidm-voice';
   var cfg = Object.assign({ provider: 'gemini', models: {}, keys: {}, endpoint: PROVIDERS.custom.url }, lsGet(CFG_KEY, {}));
+  if (cfg.models && cfg.models.gemini === 'gemini-2.5-flash') { cfg.models.gemini = 'gemini-3.5-flash-lite'; lsSet(CFG_KEY, cfg); }
   function saveCfg() { lsSet(CFG_KEY, cfg); }
   var voiceCfg = Object.assign({ narrator: '', rate: 1, muted: false }, lsGet(VOICE_KEY, {}));
 
