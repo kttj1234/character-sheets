@@ -62,7 +62,7 @@ window.RULES_2024 = (function () {
 
   var ORIGIN_FEAT_LIST = Object.keys(ORIGIN_FEATS);
 
-  // All 41 playable species (synced 1:1 with the 41 token/mini races).
+  // All 54 playable species (synced 1:1 with the 54 token/mini races).
   // No fixed ability score bonuses in 2024 rules — ability boosts come from Background.
   var SPECIES = [
     {
@@ -511,6 +511,144 @@ window.RULES_2024 = (function () {
         {"n": "Darkvision", "d": "You have Darkvision with a range of 120 feet."},
         {"n": "Flight", "d": "You have a Fly Speed equal to your Speed. You can’t use it while wearing medium or heavy armor."},
         {"n": "Silent Feathers", "d": "You have proficiency in Stealth."},
+      ],
+      sub: []
+    },
+    /* v79: Batch 3 - 2024-compatible species entries for 13 more 2014-era races.
+       No species ability bonuses in 2024. Short trait names and mechanics only. */
+    {
+      n: "Loxodon", spd: 30, size: "Medium", lang: ["Common", "Loxodon"], langn: 0, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Powerful Build", "d": "You count as one size larger for carrying capacity and the weight you can push, drag, or lift."},
+        {"n": "Loxodon Serenity", "d": "You have Advantage on saving throws to avoid or end the Charmed or Frightened condition."},
+        {"n": "Natural Armor", "d": "While you aren't wearing armor, your AC is 12 + your Constitution modifier. You can use a shield and still gain this benefit."},
+        {"n": "Trunk", "d": "Your trunk has a reach of 5 feet and can lift up to 5 times your Strength score in pounds. It can lift, drop, hold, push, or pull, open or close a door or container, grapple a creature, or make an Unarmed Strike (1d6 + Strength modifier Bludgeoning)."},
+        {"n": "Keen Smell", "d": "You have Advantage on Wisdom (Perception), Wisdom (Survival), and Intelligence (Investigation) checks that rely on smell."},
+      ],
+      sub: []
+    },
+    {
+      n: "Kalashtar", spd: 30, size: "Medium", lang: ["Common", "Quori"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Dual Mind", "d": "You have Advantage on Wisdom saving throws."},
+        {"n": "Mental Discipline", "d": "You have Resistance to Psychic damage."},
+        {"n": "Mind Link", "d": "As an action, speak telepathically with one creature you can see within 60 feet (or 10 feet times your level, if higher) for up to 1 hour. Once per Long Rest, or again after 1 hour of meditation."},
+        {"n": "Severed from Dreams", "d": "You sleep but don't dream, and magic can't put you to sleep or contact you through dreams."},
+      ],
+      sub: []
+    },
+    {
+      n: "Vedalken", spd: 30, size: "Medium", lang: ["Common", "Vedalken"], langn: 1, sk: [], op: [], ab: {},
+      sko: {"n": 1},
+      tr: [
+        {"n": "Vedalken Dispassion", "d": "You have Advantage on Intelligence, Wisdom, and Charisma saving throws."},
+        {"n": "Tireless Precision", "d": "You have proficiency in one skill and one tool of your choice, and you add 1d4 to ability checks with either."},
+        {"n": "Partially Amphibious", "d": "You can breathe air and water, but must submerge yourself for at least 1 minute once a day to avoid suffocating."},
+      ],
+      sub: []
+    },
+    {
+      n: "Simic Hybrid", spd: 30, size: "Medium", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Animal Enhancement (Level 1)", "d": "Choose one: Manta Glide (glide while falling, no falling damage from up to 100 feet), Nimble Climber (Climb Speed equal to your Speed), or Underwater Adaptation (Swim Speed equal to your Speed, and you can breathe air and water)."},
+        {"n": "Animal Enhancement (Level 5)", "d": "At level 5, choose one more: Grappling Appendages (Unarmed Strikes for 1d6 + Strength modifier Bludgeoning that can grapple), Carapace (+1 AC unless wearing heavy armor), or Acid Spit (Bonus Action ranged acid attack, Constitution modifier uses per Long Rest)."},
+      ],
+      sub: []
+    },
+    {
+      n: "Kender", spd: 30, size: "Small", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      sko: {"n": 1, "sk": ["insight", "investigation", "sleight_of_hand", "stealth", "survival"]},
+      tr: [
+        {"n": "Fearless", "d": "You have Advantage on saving throws to avoid or end the Frightened condition on yourself."},
+        {"n": "Kender Aptitude", "d": "You have proficiency in one skill of your choice: Insight, Investigation, Sleight of Hand, Stealth, or Survival."},
+        {"n": "Taunt", "d": "As a Bonus Action, one creature within 60 feet that can hear and understand you makes a Wisdom save or has Disadvantage on attack rolls against targets other than you until the start of your next turn. Proficiency Bonus uses per Long Rest."},
+      ],
+      sub: []
+    },
+    {
+      n: "Grung", spd: 25, mv: "25 ft., climb 25 ft.", size: "Small", lang: ["Grung"], langn: 0, sk: ["perception"], op: [], ab: {},
+      tr: [
+        {"n": "Arboreal Alertness", "d": "You have proficiency in Perception."},
+        {"n": "Amphibious", "d": "You can breathe air and water."},
+        {"n": "Poison Immunity", "d": "You have Immunity to Poison damage and the Poisoned condition."},
+        {"n": "Poisonous Skin", "d": "A creature that touches you or hits you with a melee attack while grappling you makes a DC 12 Constitution save or has the Poisoned condition for 1 minute. You can apply your poison to a weapon or ammunition."},
+        {"n": "Standing Leap", "d": "Your Long Jump is up to 25 feet and your High Jump up to 15 feet, with or without a running start."},
+        {"n": "Water Dependency", "d": "If you don't immerse yourself in water for at least 1 hour during a day, you gain 1 Exhaustion level at the end of the day."},
+      ],
+      sub: []
+    },
+    {
+      n: "Locathah", spd: 30, mv: "30 ft., swim 30 ft.", size: "Medium", lang: ["Aquan", "Common"], langn: 0, sk: ["athletics", "perception"], op: [], ab: {},
+      tr: [
+        {"n": "Natural Armor", "d": "While you aren't wearing armor, your AC is 12 + your Dexterity modifier. You can use a shield and still gain this benefit."},
+        {"n": "Observant & Athletic", "d": "You have proficiency in Athletics and Perception."},
+        {"n": "Leviathan Will", "d": "You have Advantage on saving throws to avoid or end the Charmed, Frightened, Paralyzed, Poisoned, Stunned, or Unconscious condition."},
+        {"n": "Limited Amphibiousness", "d": "You can breathe air and water, but must be submerged at least once every 4 hours to avoid suffocating."},
+      ],
+      sub: []
+    },
+    {
+      n: "Astral Elf", spd: 30, size: "Medium", lang: ["Common"], langn: 1, sk: ["perception"], op: [], ab: {},
+      tr: [
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Astral Fire", "d": "You know one cantrip of your choice: Dancing Lights, Light, or Sacred Flame. Choose Intelligence, Wisdom, or Charisma as the spellcasting ability."},
+        {"n": "Fey Ancestry", "d": "You have Advantage on saving throws to avoid or end the Charmed condition, and magic can't put you to sleep."},
+        {"n": "Keen Senses", "d": "You have proficiency in Perception."},
+        {"n": "Starlight Step", "d": "As a Bonus Action, teleport up to 30 feet to an unoccupied space you can see. Proficiency Bonus uses per Long Rest."},
+        {"n": "Astral Trance", "d": "You don't need to sleep and finish a Long Rest in 4 hours of trance. After each trance, gain proficiency in two skills or tools of your choice until your next trance."},
+      ],
+      sub: []
+    },
+    {
+      n: "Autognome", spd: 30, size: "Small", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Armored Casing", "d": "While you aren't wearing armor, your AC is 13 + your Dexterity modifier. You can use a shield and still gain this benefit."},
+        {"n": "Built for Success", "d": "Add 1d4 to one attack roll, ability check, or saving throw you make, after seeing the roll. Proficiency Bonus uses per Long Rest."},
+        {"n": "Healing Machine", "d": "If Mending is cast on you, you can spend a Hit Point Die, roll it, and regain that many Hit Points plus your Constitution modifier."},
+        {"n": "Mechanical Nature", "d": "You are a Construct. You have Resistance to Poison damage and Immunity to disease, Advantage on saves to avoid or end the Paralyzed or Poisoned condition, and you don't need to eat, drink, or breathe."},
+        {"n": "Sentry's Rest", "d": "During a Long Rest you spend at least 6 hours inactive but conscious, instead of sleeping."},
+        {"n": "Specialized Design", "d": "You have proficiency with two tools of your choice; one can be a musical instrument."},
+      ],
+      sub: []
+    },
+    {
+      n: "Giff", spd: 30, mv: "30 ft., swim 30 ft.", size: "Medium", lang: ["Common"], langn: 1, sk: [], op: ["Firearms"], ab: {},
+      tr: [
+        {"n": "Astral Spark", "d": "Once on each of your turns when you hit with a weapon attack, deal extra Force damage equal to your Proficiency Bonus."},
+        {"n": "Firearms Mastery", "d": "You have proficiency with firearms and ignore their Loading property. Attacking at Long Range or within 5 feet of a hostile creature doesn't impose Disadvantage on your firearm attacks."},
+        {"n": "Hippo Build", "d": "You have Advantage on Strength ability checks and Strength saving throws, and count as one size larger for carrying capacity and the weight you can push, drag, or lift."},
+      ],
+      sub: []
+    },
+    {
+      n: "Hadozee", spd: 30, mv: "30 ft., climb 30 ft.", size: "Small or Medium", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Dexterous Feet", "d": "As a Bonus Action, use your feet to manipulate an object, open or close a door or container, or pick up or set down a Tiny object."},
+        {"n": "Glide", "d": "If you aren't Incapacitated or wearing heavy armor, you can glide: descend up to 100 feet per round without falling damage and move up to 2 feet horizontally per foot descended."},
+        {"n": "Hadozee Dodge", "d": "When you take damage, use your Reaction to roll 1d6 and reduce the damage by the roll plus your Proficiency Bonus. Proficiency Bonus uses per Long Rest."},
+      ],
+      sub: []
+    },
+    {
+      n: "Plasmoid", spd: 30, size: "Small or Medium", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Amorphous", "d": "You can squeeze through a space as narrow as 1 inch wide if you are wearing and carrying nothing, and you have Advantage on checks to start or escape a Grapple."},
+        {"n": "Hold Breath", "d": "You can hold your breath for 1 hour."},
+        {"n": "Natural Resilience", "d": "You have Resistance to Acid and Poison damage, and Advantage on saving throws to avoid or end the Poisoned condition."},
+        {"n": "Shape Self", "d": "As an action, reshape your body to have a head, arms, legs, and hands and feet, or return to a limbless blob. You are an Ooze."},
+      ],
+      sub: []
+    },
+    {
+      n: "Thri-kreen", spd: 30, size: "Small or Medium", lang: ["Common"], langn: 1, sk: [], op: [], ab: {},
+      tr: [
+        {"n": "Darkvision", "d": "You have Darkvision with a range of 60 feet."},
+        {"n": "Chameleon Carapace", "d": "While you aren't wearing armor, your AC is 13 + your Dexterity modifier. You can use a shield and still gain this benefit. As an action, change your carapace color to gain Advantage on Dexterity (Stealth) checks to hide."},
+        {"n": "Secondary Arms", "d": "You have two smaller secondary arms that can manipulate objects, open or close doors or containers, pick up or set down Tiny objects, or wield a Light weapon."},
+        {"n": "Sleepless Revitalization", "d": "You don't need to sleep and magic can't put you to sleep. You stay conscious and alert for 6 hours during a Long Rest. You are a Monstrosity."},
+        {"n": "Telepathy", "d": "You can speak telepathically to any creature you can see within 120 feet that understands a language."},
       ],
       sub: []
     },
