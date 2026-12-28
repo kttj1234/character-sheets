@@ -1450,7 +1450,7 @@ function viewList() {
   ]));
   home.append(el('p', { class: 'appver', id: 'app-version', text: 'Version ' + APP_VERSION }));
   home.append(el('p', { class: 'srdfoot', id: 'srd-attrib', text: 'This work includes material taken from the System Reference Document 5.1 (\u201cSRD 5.1\u201d) and the System Reference Document 5.2 (\u201cSRD 5.2\u201d) by Wizards of the Coast LLC. The SRD 5.1 and SRD 5.2 are licensed under the Creative Commons Attribution 4.0 International License (CC-BY-4.0).' }));
-  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), dmLinkRow() || '', tableDisplayBtn(), helpBtn(), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
+  app.replaceChildren(el('div', { class: 'bar' }, [el('h1', { text: 'Character Sheets' }), dmLinkRow() || '', aiDmLinkRow() || '', tableDisplayBtn(), helpBtn(), gearBtn()]), home, ST.dice ? fab() : '', ambDock() || '');
   if (ST.table) { tablePaintIndicators(); tableResume(); }
   window.scrollTo(0, 0);
 }
@@ -1782,7 +1782,7 @@ function normSettings(s) {
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true,
     snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true, props: s.props === true, wildlife: s.wildlife === true, maplib: s.maplib === true,
-    aoe: s.aoe === true, ruler: s.ruler === true, lights: s.lights === true, pins: s.pins === true, draw: s.draw === true, statuses: s.statuses === true, hazards: s.hazards === true, dragons: s.dragons === true, dmBoard: s.dmBoard === true, bookPagesDrawer: s.bookPagesDrawer === true, bookPageBadges: s.bookPageBadges === true };   // v70: Book Pages drawer and inline page badges, off by default   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
+    aoe: s.aoe === true, ruler: s.ruler === true, lights: s.lights === true, pins: s.pins === true, draw: s.draw === true, statuses: s.statuses === true, hazards: s.hazards === true, dragons: s.dragons === true, dmBoard: s.dmBoard === true, bookPagesDrawer: s.bookPagesDrawer === true, bookPageBadges: s.bookPageBadges === true, aiDm: s.aiDm === true };   // v80: AI Dungeon Master, off by default   // v70: Book Pages drawer and inline page badges, off by default   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -2526,7 +2526,7 @@ var SETTINGS_SECTIONS = [
   { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink'] },
   { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button, Book page references', keys: ['play', 'dice', 'lock', 'notesBtn', 'bookPagesDrawer', 'bookPageBadges'] },
   { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
-  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'ghosts', 'dmBoard', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife', 'maplib', 'aoe', 'ruler', 'lights', 'pins', 'draw', 'statuses', 'hazards', 'dragons'] },
+  { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, AI Dungeon Master, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'aiDm', 'ghosts', 'dmBoard', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife', 'maplib', 'aoe', 'ruler', 'lights', 'pins', 'draw', 'statuses', 'hazards', 'dragons'] },
   { id: 'backup', title: 'Backup & data', desc: 'Export all / Import, Back up all / Restore', keys: [] }
 ];
 function openSettings() { SETTINGS_VIEW = 'menu'; SETTINGS_QUERY = ''; renderSettings(); }
@@ -2577,6 +2577,7 @@ function renderSettings() {
     'set-hazards': function () { return sw('set-hazards', 'hazards', 'Lingering ground hazards', 'DM map add-on: drop animated floor effects (Fire patch, Poison cloud, Ice slick, Arcane circle, Darkness) that render underneath tokens.'); },
     'set-dragons': function () { return sw('set-dragons', 'dragons', 'Flying dragons', 'DM map add-on: animated colored dragons (White, Red, Black, Blue, Gold and Green) periodically soar across the map with flapping wings, undulating tails and ground shadows.'); },
     'set-minis': function () { return sw('set-minis', 'minis', 'Mini-style tokens', 'DM map add-on: tokens stand up as sculpted 3D tabletop minis on round stands in the token color, with shadows. Characters show their 2014 class mini (Male or Female, chosen on the sheet), monsters their 2014 Monster Manual mini. Monsters can be added by name with their 2014 size (Large takes 2\u00d72 squares, Huge 3\u00d73, Gargantuan 4\u00d74). Off: plain colored circle tokens.'); },
+    'set-ai-dm': function () { return sw('set-ai-dm', 'aiDm', 'AI Dungeon Master', 'Adds an "AI DM" button next to DM on the home screen. The AI DM hosts a normal table session that players join with the room code; players speak or type their actions on their phones, and the AI DM narrates on this device\u2019s speaker and runs the map, monsters, dice prompts, whispers and loot. Needs your own AI key (a free Google Gemini key works), saved only on this device. Off: the app stays exactly as before.'); },
     'set-dm': function () { return sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'); },
   };
   function backBtn() {
@@ -2633,6 +2634,7 @@ function renderSettings() {
     sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'),
     sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'),
     sw('set-dm', 'dm', 'DM tools', 'Shows a "DM tools" link on the home screen: start a session, get a join code and QR, and see the party live.'),
+    sw('set-ai-dm', 'aiDm', 'AI Dungeon Master', 'Adds an "AI DM" button next to DM on the home screen. The AI DM hosts a normal table session that players join with the room code; players speak or type their actions on their phones, and the AI DM narrates on this device\u2019s speaker and runs the map, monsters, dice prompts, whispers and loot. Needs your own AI key (a free Google Gemini key works), saved only on this device. Off: the app stays exactly as before.'),
     sw('set-ghosts', 'ghosts', 'Keep ghost tokens', 'DM map: when a player disconnects or leaves, their token (and their familiar\u2019s) stays on the map as a faded ghost instead of being removed. It comes back to normal when the same character rejoins. Off: tokens are removed as before.'),
     sw('set-dm-board', 'dmBoard', 'Movable DM panels (desktop)', 'On a computer, arrange the collapsible DM panels into 2 or 3 columns by dragging a panel by its header. Your layout is saved on that computer, with 2 cols / 3 cols and Reset layout buttons. Phones keep the usual stacked layout. Off: the DM page stays exactly as before.'),
       el('h3', { class: 'setsub', id: 'settings-addons-head', text: 'Map add-ons' }),
@@ -2681,7 +2683,7 @@ function renderSettings() {
           if ('backup data export all import back up restore'.indexOf(q) >= 0 || sec.title.toLowerCase().indexOf(q) >= 0) hits.push(el('h3', { class: 'setsub', text: 'Backup & data' }), backupBlock());
           return;
         }
-        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn', 'set-book-pages-drawer', 'set-book-page-badges'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ghosts', 'set-dm-board', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib', 'set-aoe', 'set-ruler', 'set-lights', 'set-pins', 'set-draw', 'set-statuses', 'set-hazards', 'set-dragons'] }[sec.id];
+        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn', 'set-book-pages-drawer', 'set-book-page-badges'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ai-dm', 'set-ghosts', 'set-dm-board', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib', 'set-aoe', 'set-ruler', 'set-lights', 'set-pins', 'set-draw', 'set-statuses', 'set-hazards', 'set-dragons'] }[sec.id];
         ids.forEach(function (sid) {
           var row = sid === 'set-amb' ? ambSettingsBlock()[0] : (SW[sid] ? SW[sid]() : null);
           if (!row) return;
@@ -6213,6 +6215,11 @@ function dmLinkRow() {
   // v26: header button next to the Settings cog, same size and shape as the cog
   return el('a', { class: 'hdr-pdf gear dmhdr', id: 'dm-tools-link', href: 'dm.html', 'aria-label': 'DM tools', title: 'DM tools', text: 'DM' });
 }
+function aiDmLinkRow() {
+  // v80: AI DM button right next to the DM button, only while Settings > Table & DM > AI Dungeon Master is on
+  if (!ST.aiDm) return null;
+  return el('a', { class: 'hdr-pdf gear dmhdr aidmhdr', id: 'ai-dm-link', href: 'dm.html?aidm=1', 'aria-label': 'AI Dungeon Master', title: 'AI Dungeon Master', text: 'AI DM' });
+}
 window.addEventListener('hashchange', route);
 window.addEventListener('pageshow', function (e) { if (e.persisted) route(); });
 requestPersist();
@@ -6249,6 +6256,7 @@ function pmLoad() {
 }
 function pmReset() { pmState = null; pmImg = ''; pmImgId = ''; pmRx = null; pmFamState = null; pmFamImg = ''; pmFamRx = null; pmSel = 'me'; if (pmOpen) pmClose(); }
 function pmOnData(d) {
+  if (d && typeof d === 'object' && typeof d.type === 'string' && d.type.indexOf('aidm') === 0) { if (window.CSAIPlayer) { try { window.CSAIPlayer.onData(d); } catch (e) { /* ignore */ } } return; }   // v80: AI DM messages
   if (ST.map && d && typeof d === 'object' && d.type === 'mappin') { pmPingIn(d); return; }   // v51
   if (!ST.map || !d || typeof d !== 'object' || (d.type !== 'mapimg' && d.type !== 'mapstate' && d.type !== 'mapfamstate')) return;
   pmLoad().then(function () {
@@ -6541,4 +6549,35 @@ function pmShow() {
   }, function () { toast('Could not load the map. Connect to the internet once.'); });
 }
 window.addEventListener('resize', function () { if (pmOpen) pmDraw(); });
+/* v80: small bridge so the AI DM player bar (ai-dm.js) can use the table connection and this sheet's own numbers. */
+window.CSSheets = {
+  send: function (d) { if (tableConn) { try { tableConn.send(d); } catch (e) { /* ignore */ } } },
+  connected: function () { return !!(tableConn && tableStatus === 'connected'); },
+  sheetId: function () { return tableSheetId; },
+  sheet: function () { return tableSheetId ? loadOne(tableSheetId) : null; },
+  locked: function (s) { return isLocked(s); },
+  save: function (s) { touch(s); },
+  refresh: function () { try { route(); } catch (e) { /* ignore */ } },
+  ruleset: function (s) { return sheetRuleset(s); },
+  level: function (d) { return charLevel(d); },
+  rollMod: function (s, kind, ability, skill) {
+    var d = s.data, ab = String(ability || '').toLowerCase().slice(0, 3);
+    if (kind === 'save') return saveMod(d, ab || 'dex');
+    if (kind === 'skill' && skill) {
+      var k = String(skill).toLowerCase().replace(/\s+/g, '_');
+      for (var i = 0; i < SKILLS.length; i++) if (SKILLS[i][0] === k || SKILLS[i][1].toLowerCase() === String(skill).toLowerCase()) return skillMod(d, SKILLS[i]);
+    }
+    if (kind === 'initiative') return initMod(d);
+    if (kind === 'spell') return spellAtkMod(d);
+    if (ab) return abilMod(d, ab) + (kind === 'attack' ? profOf(d) : 0);
+    return 0;
+  },
+  stats: function (s) {
+    var d = s.data, o = { ruleset: sheetRuleset(s), level: charLevel(d), classLevel: String(d.class_level || ''), race: String(d.race || '') };
+    ['str', 'dex', 'con', 'int', 'wis', 'cha'].forEach(function (a) { o[a] = abilMod(d, a); o['save_' + a] = saveMod(d, a); });
+    o.initiative = initMod(d);
+    return o;
+  }
+};
 })();
+

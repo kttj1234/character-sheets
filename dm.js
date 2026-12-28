@@ -58,7 +58,7 @@
         onReady: function (c) { saveCode(c); render(); },
         onStatus: function (s) { hostStatus = s; paintStatus(); },
         onChange: function () { renderParty(); if (MAP_ON && M) { syncTokens(); renderTokenList(); renderTabCounts(); drawMap(); broadcastMap(); } },
-        onMessage: function (id, d, p) { onMsg25(id, d, p); if (MAP_ON) onPeerMessage(id, d, p); if (d && d.type !== 'ping') refreshSoon(); },
+        onMessage: function (id, d, p) { if (window.CSAIDMHost && d && typeof d.type === 'string' && d.type.indexOf('aidm') === 0) { try { window.CSAIDMHost.onMessage(id, d, p); } catch (e) { /* ignore */ } } onMsg25(id, d, p); if (MAP_ON) onPeerMessage(id, d, p); if (d && d.type !== 'ping') refreshSoon(); },
         onLeave: function (id, p) { var sid = sheetOf(p); if (sid) { if (ghostsOn()) ghostFor(sid); else removeTokenFor(sid); } if (MAP_ON) onPeerGone(id); refreshSoon(); }
       });
       render();
@@ -3336,4 +3336,72 @@
   document.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.dm-dragsrc') && document.body.classList.contains('dmboardon')) e.preventDefault(); });
   if (boardMQ) { var boardMQfn = function () { boardSync(); drawMapSafe(); }; try { boardMQ.addEventListener('change', boardMQfn); } catch (e) { boardMQ.addListener(boardMQfn); } }
   window.addEventListener('storage', function (e) { if (e.key === 'cs-settings' || e.key === BOARD_KEY) { boardSync(); drawMapSafe(); } });
+
+  /* v80: control hooks for the AI Dungeon Master panel (ai-dm.js). Only used when dm.html?aidm=1 and the AI DM switch is on. */
+  window.CSDM = {
+    session: function () { return session; },
+    startSession: function (cb) { if (!session) startSession(''); var n = 0, t = setInterval(function () { n++; if ((session && session.code) || n > 100) { clearInterval(t); if (cb) cb(session); } }, 100); },
+    code: function () { return session ? session.code : ''; },
+    mapOn: function () { return !!(MAP_ON && M && TBL); },
+    map: function () { return M; },
+    peers: function () {
+      if (!session) return [];
+      return Object.keys(session.peers).filter(function (id) { return !isViewer(session.peers[id]); }).map(function (id) { var p = session.peers[id]; return { id: id, summary: p.summary || null, down: !!p.linkDown }; });
+    },
+    send: function (id, d) { if (session) session.send(id, d); },
+    broadcast: function (d) { if (session) Object.keys(session.peers).forEach(function (id) { session.send(id, d); }); },
+    snapshot: function () { return TBL ? JSON.parse(JSON.stringify(bundle())) : null; },
+    restore: function (b) {
+      if (!MAP_ON || !b) return;
+      TBL = loadBundle(JSON.parse(JSON.stringify(b))); M = TBL.tables[TBL.sel];
+      if (session) Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; session.peers[pid].mapImgF = null; });
+      saveMap(); render(); broadcastMap();
+    },
+    refresh: function () { if (!M) return; saveMap(); drawMap(); broadcastMap(); renderTokenList(); },
+    showMapTab: function () { if (MAP_ON && session && dmTab !== 'map') setTab('map'); },
+    bundledMaps: function () { return BUNDLED_MAPS.map(function (m) { return { slug: m.slug, name: m.name }; }); },
+    setMap: function (nameOrSlug) {
+      if (!M) return Promise.resolve(false);
+      var q = String(nameOrSlug || '').toLowerCase().trim();
+      var item = BUNDLED_MAPS.filter(function (m) { return m.slug === q || m.name.toLowerCase() === q; })[0] ||
+        BUNDLED_MAPS.filter(function (m) { return q && (m.slug.indexOf(q) >= 0 || m.name.toLowerCase().indexOf(q) >= 0 || q.indexOf(m.name.toLowerCase()) >= 0); })[0];
+      if (!item) return Promise.resolve(false);
+      return fetch('maps/' + item.slug + '.webp').then(function (res) { if (!res.ok) throw new Error('fetch'); return res.blob(); })
+        .then(function (blob) { return window.CSMap.compressMap(blob); })
+        .then(function (r) { applyMapImage(r); M.mapName = item.name; return item.name; }, function () { return false; });
+    },
+    revealFog: function (x, y, radius) {
+      if (!M) return;
+      if (!M.fogOn) { M.fogOn = true; window.CSMap.fogFill(M.fog, 1); }
+      window.CSMap.fogBrush(M.fog, x, y, radius, 0);
+      this.refresh();
+    },
+    coverFog: function () { if (!M) return; M.fogOn = true; window.CSMap.fogFill ? window.CSMap.fogFill(M.fog, 1) : M.fog.cells.forEach(function (v, i, a) { a[i] = 1; }); this.refresh(); },
+    findToken: function (name) {
+      if (!M) return null;
+      var q = String(name || '').toLowerCase().trim();
+      var m1 = /^(.*\S)\s+1$/.exec(q);
+      if (m1 && !M.tokens.some(function (t) { return String(t.name || '').toLowerCase() === q; })) {
+        var base = M.tokens.filter(function (t) { return String(t.name || '').toLowerCase() === m1[1]; })[0];
+        if (base) return base;
+      }
+      var exact = M.tokens.filter(function (t) { return String(t.name || '').toLowerCase() === q; })[0];
+      if (exact) return exact;
+      return M.tokens.filter(function (t) { return q && String(t.name || '').toLowerCase().indexOf(q) === 0; })[0] ||
+        M.tokens.filter(function (t) { return q && String(t.name || '').toLowerCase().indexOf(q) >= 0; })[0] || null;
+    },
+    spawnMonster: function (name, x, y, ruleset) {
+      if (!M) return null;
+      name = String(name || 'Monster').slice(0, 20);
+      var n = M.tokens.filter(function (t) { return t.kind === 'monster'; }).length;
+      var same = M.tokens.filter(function (t) { return t.kind === 'monster' && String(t.name).replace(/\s+\d+$/, '') === name; }).length;
+      var label = (same ? name + ' ' + (same + 1) : name).slice(0, 20);
+      var tok = { id: 'm-' + uid(), kind: 'monster', name: label, color: window.CSMap.COLORS[n % window.CSMap.COLORS.length], x: x, y: y, hidden: false, size: window.CSMap.normSize(monsterSize(name) || 'Medium'), monster: true };
+      if (ruleset === '2024') tok.ruleset = '2024';
+      M.tokens.push(tok); this.refresh();
+      return tok;
+    },
+    removeToken: function (t) { if (!M) return; M.tokens = M.tokens.filter(function (x) { return x !== t; }); this.refresh(); },
+    monsterStats: function (name, ruleset) { try { return monsterStat(name, ruleset); } catch (e) { return null; } }
+  };
 })();

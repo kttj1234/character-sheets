@@ -223,5 +223,5 @@
     }
     syncFromSettings();
   });
-  window.CSDmSound = { headerBtn: headerBtn, state: function () { return { AMB: AMB, AC: AC }; } };
+  window.CSDmSound = { setScene: function (id) { if (!SCENES.some(function (x) { return x.id === id; })) return false; ambSetScene(id); if (ambOn() && !(AMB.playing || AMB.wantPlay)) ambPlay(id); return true; }, scene: sceneId, scenes: function () { return SCENES.map(function (x) { return x.id; }); }, headerBtn: headerBtn, state: function () { return { AMB: AMB, AC: AC }; } };
 })();

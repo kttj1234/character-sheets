@@ -33,6 +33,7 @@ const FILES = [
   'dm.html',
   'sound.js',
   'dm.js',
+  'ai-dm.js',
   'table.js',
   'vendor/peerjs.min.js',
   'map.js',
