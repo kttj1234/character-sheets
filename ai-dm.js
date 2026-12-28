@@ -290,48 +290,65 @@
       return bar;
     }
     var typed = '';
-    function render() {
-      var s = sheets();
-      var show = active && s && s.connected();
-      if (!show) { if (bar) { bar.remove(); bar = null; } document.body.classList.remove('aidmplayer'); cards(false); return; }
-      document.body.classList.add('aidmplayer');
-      var b = ensureBar();
-      var turn = state && state.turn;
-      var mine = !!(state && state.yourTurn);
-      var talk = el('button', { type: 'button', class: 'btn aidm-talk' + (listening ? ' on' : ''), id: 'aidm-talk', text: listening ? '\u25CF Listening\u2026' : '\uD83C\uDF99 Hold to talk' });
+    var barParts = null;
+    function buildBar(b) {
+      var hdSlot = el('div', { class: 'aidmbarhd' });
+      var logSlot = el('div', { class: 'aidmlogslot' });
+      var talk = el('button', { type: 'button', class: 'btn aidm-talk', id: 'aidm-talk', text: '\uD83C\uDF99 Hold to talk' });
       var prev = el('input', { type: 'text', class: 'aidmtranscript', id: 'aidm-transcript', placeholder: 'Your spoken action appears here (edit if needed)', 'aria-label': 'Spoken action transcript' });
-      prev.value = transcript;
       prev.addEventListener('input', function () { transcript = prev.value; });
-      var down = function (e) { e.preventDefault(); startListen(function (t) { var p = document.getElementById('aidm-transcript'); if (p) p.value = t; }); };
+      var down = function (e) { e.preventDefault(); startListen(function (t) { prev.value = t; }); };
       talk.addEventListener('pointerdown', down);
       talk.addEventListener('pointerup', stopListen);
       talk.addEventListener('pointercancel', stopListen);
       var typeIn = el('input', { type: 'text', class: 'aidmtype', id: 'aidm-type', placeholder: 'Type action', 'aria-label': 'Type action' });
-      typeIn.value = typed;
       typeIn.addEventListener('input', function () { typed = typeIn.value; });
-      typeIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { sendAction(typeIn.value); typed = ''; } });
-      var kids = [
-        el('div', { class: 'aidmbarhd' }, [
-          el('b', { text: '\uD83E\uDDD9 AI DM' }),
-          el('span', { class: 'aidmturn' + (mine ? ' mine' : ''), id: 'aidm-turn', text: mine ? 'Your turn!' : (turn ? 'Turn: ' + turn : (state && state.combat ? 'In combat' : 'Exploration')) }),
-          el('button', { type: 'button', class: 'btn alt small', id: 'aidm-log-toggle', text: logOpen ? 'Hide story' : 'Story log', onclick: function () { logOpen = !logOpen; render(); } }),
-          phonesMode() ? el('button', { type: 'button', class: 'btn alt small aidm-voice-toggle' + (pMuted ? ' muted' : ''), id: 'aidm-voice-toggle', 'aria-pressed': String(pMuted), 'aria-label': pMuted ? 'Unmute AI DM voice on this phone' : 'Mute AI DM voice on this phone', title: pMuted ? 'AI DM voice muted on this phone' : 'AI DM voice on this phone', text: pMuted ? '\uD83D\uDD07' : '\uD83D\uDD0A', onclick: function () {
-            pMuted = !pMuted; lsSet('cs-aidm-player-voice-muted', pMuted); if (pMuted) { pStop(); hideEnable(); } render();
-          } }) : null
-        ]),
-        logOpen ? el('div', { class: 'aidmlog', id: 'aidm-player-log' }, log.slice(-30).map(logLine)) : (log.length ? el('div', { class: 'aidmlatest', id: 'aidm-latest' }, log.slice(-3).map(logLine)) : null),
-        el('div', { class: 'aidmrow' }, [talk, prev, el('button', { type: 'button', class: 'btn small', id: 'aidm-send-spoken', text: 'Send action', onclick: function () { sendAction(transcript); } })]),
-        el('div', { class: 'aidmrow' }, [typeIn, el('button', { type: 'button', class: 'btn small', id: 'aidm-send-typed', text: 'Send', onclick: function () { sendAction(typeIn.value); typed = ''; } })])
-      ];
-      b.replaceChildren.apply(b, kids.filter(Boolean));
+      typeIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var v = typeIn.value; typed = ''; typeIn.value = ''; sendAction(v); } });
+      var sendSpoken = el('button', { type: 'button', class: 'btn small', id: 'aidm-send-spoken', text: 'Send action', onclick: function () { var v = prev.value || transcript; transcript = ''; prev.value = ''; sendAction(v); } });
+      var sendTyped = el('button', { type: 'button', class: 'btn small', id: 'aidm-send-typed', text: 'Send', onclick: function () { var v = typeIn.value; typed = ''; typeIn.value = ''; sendAction(v); } });
+      b.replaceChildren(
+        hdSlot,
+        logSlot,
+        el('div', { class: 'aidmrow' }, [talk, prev, sendSpoken]),
+        el('div', { class: 'aidmrow' }, [typeIn, sendTyped])
+      );
+      barParts = { b: b, hdSlot: hdSlot, logSlot: logSlot, talk: talk, prev: prev, typeIn: typeIn };
+      return barParts;
+    }
+    function render() {
+      var s = sheets();
+      var show = active && s && s.connected();
+      if (!show) { if (bar) { bar.remove(); bar = null; barParts = null; } document.body.classList.remove('aidmplayer'); cards(false); return; }
+      document.body.classList.add('aidmplayer');
+      var b = ensureBar();
+      var parts = (barParts && barParts.b === b) ? barParts : buildBar(b);
+      var turn = state && state.turn;
+      var mine = !!(state && state.yourTurn);
+      parts.talk.className = 'btn aidm-talk' + (listening ? ' on' : '');
+      parts.talk.textContent = listening ? '\u25CF Listening\u2026' : '\uD83C\uDF99 Hold to talk';
+      if (document.activeElement !== parts.prev && parts.prev.value !== transcript) parts.prev.value = transcript;
+      if (document.activeElement !== parts.typeIn && parts.typeIn.value !== typed) parts.typeIn.value = typed;
+      parts.hdSlot.replaceChildren.apply(parts.hdSlot, [
+        el('b', { text: '\uD83E\uDDD9 AI DM' }),
+        el('span', { class: 'aidmturn' + (mine ? ' mine' : ''), id: 'aidm-turn', text: mine ? 'Your turn!' : (turn ? 'Turn: ' + turn : (state && state.combat ? 'In combat' : 'Exploration')) }),
+        el('button', { type: 'button', class: 'btn alt small', id: 'aidm-log-toggle', text: logOpen ? 'Hide story' : 'Story log', onclick: function () { logOpen = !logOpen; render(); } }),
+        phonesMode() ? el('button', { type: 'button', class: 'btn alt small aidm-voice-toggle' + (pMuted ? ' muted' : ''), id: 'aidm-voice-toggle', 'aria-pressed': String(pMuted), 'aria-label': pMuted ? 'Unmute AI DM voice on this phone' : 'Mute AI DM voice on this phone', title: pMuted ? 'AI DM voice muted on this phone' : 'AI DM voice on this phone', text: pMuted ? '\uD83D\uDD07' : '\uD83D\uDD0A', onclick: function () {
+          pMuted = !pMuted; lsSet('cs-aidm-player-voice-muted', pMuted); if (pMuted) { pStop(); hideEnable(); } render();
+        } }) : null
+      ].filter(Boolean));
+      var logNode = logOpen ? el('div', { class: 'aidmlog', id: 'aidm-player-log' }, log.slice(-30).map(logLine)) : (log.length ? el('div', { class: 'aidmlatest', id: 'aidm-latest' }, log.slice(-3).map(logLine)) : null);
+      if (logNode) parts.logSlot.replaceChildren(logNode); else parts.logSlot.replaceChildren();
       cards(true);
     }
     function logLine(x) {
       return el('p', { class: 'aidmlogline' + (x.mine ? ' mine' : '') }, [el('b', { text: (x.who || 'AI DM') + ': ' }), x.text || '']);
     }
-    var cardsEl = null;
+    var cardsEl = null, lastCardsSig = '';
     function cards(show) {
-      if (!show || !(rolls.length || whispers.length || loots.length)) { if (cardsEl) { cardsEl.remove(); cardsEl = null; } return; }
+      if (!show || !(rolls.length || whispers.length || loots.length)) { if (cardsEl) { cardsEl.remove(); cardsEl = null; lastCardsSig = ''; } return; }
+      var sig = JSON.stringify([whispers.map(function(x){return x.id;}), rolls.map(function(x){return x.id;}), loots.map(function(x){return x.id;})]);
+      if (cardsEl && cardsEl.isConnected && sig === lastCardsSig && cardsEl.contains(document.activeElement)) return;
+      lastCardsSig = sig;
       if (!cardsEl || !cardsEl.isConnected) { cardsEl = el('div', { class: 'aidmcards', id: 'aidm-cards' }); document.body.append(cardsEl); }
       cardsEl.replaceChildren.apply(cardsEl, whispers.map(whisperCard).concat(rolls.map(rollCard), loots.map(lootCard)));
     }

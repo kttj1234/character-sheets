@@ -1086,3 +1086,4 @@ body.aidmplayer{padding-bottom:190px}
 .tdvoicebtn{position:fixed;right:10px;bottom:10px;z-index:6;font:inherit;font-size:13px;padding:6px 10px;border-radius:999px;border:1px solid #f0e6d0;background:rgba(20,16,12,.72);color:#f0e6d0;opacity:.55;cursor:pointer}
 .tdvoicebtn:hover,.tdvoicebtn:focus{opacity:1}
 .aidm-voice-toggle.muted{opacity:.7}
+.aidmtype,.aidmtranscript{font-size:16px}
