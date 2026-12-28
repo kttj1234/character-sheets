@@ -283,7 +283,7 @@
   var mapCanvas = null, mapBox = null, drag = null, saveT = null;
   var MKEY = 'dm';
   function defaultMap() {
-    return { v: 1, img: '', imgId: '', w: 4, h: 3, grid: false, cols: 20, allowMove: false, tokens: [], fogOn: false,
+    return { v: 1, img: '', imgId: '', mapSlug: '', mapName: '', w: 4, h: 3, grid: false, cols: 20, allowMove: false, tokens: [], fogOn: false,
       fog: { cols: 48, rows: 36, cells: window.CSMap.newFog(48, 36, 0) } };
   }
   function fixMap(m) {
@@ -848,7 +848,9 @@
     { slug: 'crossroads-ambush', name: 'Crossroads Ambush', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Dirt road crossroads with wooden signpost surrounded by boulders, tall trees and brush cover.' },
     { slug: 'river-bridge-waterfall', name: 'River Bridge & Waterfall', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Rushing forest river with mossy arched stone bridge, cascading waterfall and rocky plunge pool.' },
     { slug: 'misty-swamp', name: 'Misty Swamp', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Murky green bog with gnarled cypress trees, winding wooden boardwalks and mossy islets.' },
-    { slug: 'sailing-ship-deck', name: 'Sailing Ship Deck', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Three-masted wooden sailing galleon deck on open ocean water with helm, cannons and cargo hatch.' }
+    { slug: 'sailing-ship-deck', name: 'Sailing Ship Deck', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Three-masted wooden sailing galleon deck on open ocean water with helm, cannons and cargo hatch.' },
+    { slug: 'ship-lower-deck', name: 'Ship Lower Deck', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Inside lower gun deck of a wooden sailing ship hull with cannons, hammocks, galley stove, mess table, grated hatch and captain’s cabin.' },
+    { slug: 'ship-cargo-hold', name: 'Ship Cargo Hold', cat: 'battle', pack: 'wilderness', tag: 'Wilderness', desc: 'Deep lower hull cargo hold of a wooden sailing ship with stacked crates, supply barrels, folded sails, coiled ropes, ladder and iron-barred ship brig.' }
   ];
   var mapLibTab = 'icewind';
   var mapLibPack = 'all';
@@ -880,6 +882,7 @@
       .then(function (blob) { return window.CSMap.compressMap(blob); })
       .then(function (r) {
         applyMapImage(r);
+        if (M) { M.mapSlug = item.slug; M.mapName = item.name; M.name = item.name.slice(0, 24); saveMap(); }
         closeDmDlg('map-lib-modal');
         toast('Loaded ' + item.name);
       })
@@ -2484,7 +2487,7 @@
   var TBL = null;
   var DEFAULT_NAMES = ['Main', 'Table 2', 'Table 3', 'Table 4'];
   function loadBundle(m) {
-    var b = { v: 2, sel: 0, tables: [], where: {}, spots: {}, screens: {}, pcolors: {} };
+    var b = { v: 2, sel: 0, tables: [], where: {}, spots: {}, screens: {}, pcolors: {}, mapArchive: {} };
     var multi = !!(m && m.v === 2 && Array.isArray(m.tables));
     var src = multi ? m.tables : [m];   // v26 saved a single map: it becomes Main
     for (var i = 0; i < 4; i++) {
@@ -2504,6 +2507,7 @@
       if (m.where && typeof m.where === 'object') b.where = m.where;
       if (m.spots && typeof m.spots === 'object') b.spots = m.spots;
       if (m.screens && typeof m.screens === 'object') b.screens = m.screens;
+      if (m.mapArchive && typeof m.mapArchive === 'object') b.mapArchive = m.mapArchive;
     }
     if (m && m.pcolors && typeof m.pcolors === 'object') Object.keys(m.pcolors).forEach(function (k) { if (window.CSMap.validColor(m.pcolors[k])) b.pcolors[k] = m.pcolors[k]; });
     if (multi) {
@@ -2533,7 +2537,7 @@
   }
   function bundle() {
     // tables[0] (Main) is also mirrored at the top level
-    var o = { v: 2, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens, show: showDefault(), pcolors: TBL.pcolors || {} };
+    var o = { v: 2, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens, show: showDefault(), pcolors: TBL.pcolors || {}, mapArchive: TBL.mapArchive || {} };
     var main = TBL.tables[0];
     ['img', 'imgId', 'w', 'h', 'grid', 'cols', 'allowMove', 'tokens', 'fogOn', 'fog'].forEach(function (k) { o[k] = main[k]; });
     return o;
@@ -3354,21 +3358,246 @@
     restore: function (b) {
       if (!MAP_ON || !b) return;
       TBL = loadBundle(JSON.parse(JSON.stringify(b))); M = TBL.tables[TBL.sel];
+      if (ldIdx != null) ldIdx = showDefault();
       if (session) Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; session.peers[pid].mapImgF = null; });
-      saveMap(); render(); broadcastMap();
+      saveMap(); render(); drawLocalDisplay(); broadcastMap();
     },
     refresh: function () { if (!M) return; saveMap(); drawMap(); broadcastMap(); renderTokenList(); },
     showMapTab: function () { if (MAP_ON && session && dmTab !== 'map') setTab('map'); },
     bundledMaps: function () { return BUNDLED_MAPS.map(function (m) { return { slug: m.slug, name: m.name }; }); },
-    setMap: function (nameOrSlug) {
-      if (!M) return Promise.resolve(false);
+    /* v85: multi-map scene helpers (each table slot preserves its own tokens, monsters, props & fog; extra maps archive cleanly) */
+    activeTableIndex: function () { return TBL ? TBL.sel : 0; },
+    tableOfSheet: function (sid) { return tableOfSheet(sid); },
+    tableInfo: function (i) {
+      if (!TBL) return null;
+      i = okIdx(i); var T = TBL.tables[i];
+      return { idx: i, name: T.mapName || T.name || DEFAULT_NAMES[i], slug: T.mapSlug || '', map: T };
+    },
+    tables: function () {
+      if (!TBL) return [];
+      return TBL.tables.map(function (T, i) {
+        return {
+          idx: i,
+          name: T.mapName || T.name || DEFAULT_NAMES[i],
+          mapName: T.mapName || '',
+          mapSlug: T.mapSlug || '',
+          hasMap: !!(T.img || T.mapSlug),
+          active: i === TBL.sel,
+          pcs: T.tokens.filter(function (t) { return t.kind === 'pc' && !t.fam; }).map(function (t) { return { name: t.name, sheetId: t.sheetId, x: t.x, y: t.y }; }),
+          monsters: T.tokens.filter(function (t) { return t.kind === 'monster'; }).map(function (t) { return { id: t.id, name: t.name, x: t.x, y: t.y }; }),
+          props: propsOf(T).map(function (p) { return { id: p.id, key: p.key, label: p.label || '', x: p.x, y: p.y, n: p.n || 1 }; })
+        };
+      });
+    },
+    showTable: function (i) {
+      if (!TBL) return false;
+      i = okIdx(i);
+      TBL.sel = i; M = TBL.tables[i];
+      selectedTok = null; selectedProp = null; drag = null;
+      TBL.show = i;
+      viewerIds().forEach(function (pid) {
+        var p = session.peers[pid];
+        TBL.screens[screenKey(p, pid)] = i;
+        if (p.vid) delete TBL.screens['p:' + pid];
+        p.mapImg = null; sendMapTo(pid);
+      });
+      if (ldIdx != null) ldIdx = i;
+      saveMap();
+      if (dmTab === 'map') renderMapTab(); else { drawMap(); renderTokenList(); }
+      renderScreens(); renderNow(); drawLocalDisplay(); broadcastMap();
+      return true;
+    },
+    allMonsters: function () {
+      if (!TBL) return [];
+      var out = [];
+      TBL.tables.forEach(function (T, i) {
+        var mn = T.mapName || T.name || DEFAULT_NAMES[i];
+        T.tokens.forEach(function (t) {
+          if (t.kind === 'monster') out.push({ id: t.id, name: t.name, x: t.x, y: t.y, tableIdx: i, mapName: mn, mapSlug: T.mapSlug || '', token: t, map: T });
+        });
+      });
+      return out;
+    },
+    allProps: function () {
+      if (!TBL) return [];
+      var out = [];
+      TBL.tables.forEach(function (T, i) {
+        var mn = T.mapName || T.name || DEFAULT_NAMES[i];
+        propsOf(T).forEach(function (p) {
+          out.push({ id: p.id, key: p.key, label: p.label || '', x: p.x, y: p.y, n: p.n || 1, tableIdx: i, mapName: mn, mapSlug: T.mapSlug || '', map: T });
+        });
+      });
+      return out;
+    },
+    findPcAny: function (sheetIdOrName) {
+      if (!TBL || !sheetIdOrName) return null;
+      var q = String(sheetIdOrName).toLowerCase().trim();
+      var byId = null, exact = null, partial = null;
+      TBL.tables.forEach(function (T, i) {
+        T.tokens.forEach(function (t) {
+          if (t.kind !== 'pc' || t.fam) return;
+          if (t.sheetId && String(t.sheetId).toLowerCase() === q) byId = { token: t, tableIdx: i, map: T };
+          else if (String(t.name || '').toLowerCase() === q && !exact) exact = { token: t, tableIdx: i, map: T };
+          else if (q && String(t.name || '').toLowerCase().indexOf(q) >= 0 && !partial) partial = { token: t, tableIdx: i, map: T };
+        });
+      });
+      return byId || exact || partial;
+    },
+    findTokenAny: function (name) {
+      if (!TBL || !name) return null;
+      var q = String(name).toLowerCase().trim();
+      var order = [TBL.sel].concat([0, 1, 2, 3].filter(function (i) { return i !== TBL.sel; }));
+      for (var pass = 0; pass < 3; pass++) {
+        for (var k = 0; k < order.length; k++) {
+          var i = order[k], T = TBL.tables[i];
+          var m1 = /^(.*\S)\s+1$/.exec(q);
+          for (var j = 0; j < T.tokens.length; j++) {
+            var t = T.tokens[j], nm = String(t.name || '').toLowerCase();
+            if (pass === 0 && (nm === q || (m1 && nm === m1[1] && !T.tokens.some(function (x) { return String(x.name || '').toLowerCase() === q; })))) return { token: t, tableIdx: i, map: T };
+            if (pass === 1 && q && nm.indexOf(q) === 0) return { token: t, tableIdx: i, map: T };
+            if (pass === 2 && q && nm.indexOf(q) >= 0) return { token: t, tableIdx: i, map: T };
+          }
+        }
+      }
+      return null;
+    },
+    resolveMap: function (nameOrSlug) {
       var q = String(nameOrSlug || '').toLowerCase().trim();
-      var item = BUNDLED_MAPS.filter(function (m) { return m.slug === q || m.name.toLowerCase() === q; })[0] ||
-        BUNDLED_MAPS.filter(function (m) { return q && (m.slug.indexOf(q) >= 0 || m.name.toLowerCase().indexOf(q) >= 0 || q.indexOf(m.name.toLowerCase()) >= 0); })[0];
-      if (!item) return Promise.resolve(false);
+      if (!q) return null;
+      var aliases = {
+        'main deck': 'sailing-ship-deck', 'top deck': 'sailing-ship-deck', 'upper deck': 'sailing-ship-deck', 'ship deck': 'sailing-ship-deck', 'ship main deck': 'sailing-ship-deck',
+        'lower deck': 'ship-lower-deck', 'gun deck': 'ship-lower-deck', 'ship hull': 'ship-lower-deck', 'inside ship': 'ship-lower-deck', 'below deck': 'ship-lower-deck',
+        'cargo hold': 'ship-cargo-hold', 'cargo deck': 'ship-cargo-hold', 'cargo': 'ship-cargo-hold', 'ship brig': 'ship-cargo-hold', 'bottom deck': 'ship-cargo-hold', 'hold': 'ship-cargo-hold'
+      };
+      if (aliases[q]) {
+        var aliased = BUNDLED_MAPS.filter(function (m) { return m.slug === aliases[q]; })[0];
+        if (aliased) return aliased;
+      }
+      return BUNDLED_MAPS.filter(function (m) { return m.slug === q || m.name.toLowerCase() === q; })[0] ||
+        BUNDLED_MAPS.filter(function (m) { return m.slug.indexOf(q) >= 0 || m.name.toLowerCase().indexOf(q) >= 0 || q.indexOf(m.name.toLowerCase()) >= 0; })[0] || null;
+    },
+    ensureMapTable: function (nameOrSlug) {
+      if (!TBL || !M) return Promise.resolve(null);
+      var item = this.resolveMap(nameOrSlug);
+      if (!item) return Promise.resolve(null);
+      // 1. Already loaded in one of the 4 table slots?
+      for (var i = 0; i < 4; i++) {
+        var Ti = TBL.tables[i];
+        if (Ti.mapSlug === item.slug || (Ti.mapName && Ti.mapName.toLowerCase() === item.name.toLowerCase())) {
+          if (!Ti.mapSlug) Ti.mapSlug = item.slug;
+          return Promise.resolve({ idx: i, item: item, map: Ti });
+        }
+      }
+      // 2. Choose target slot: current empty slot -> any empty slot -> non-active slot with 0 PCs -> any slot with 0 PCs -> non-active slot
+      var pcCount = function (idx) { return TBL.tables[idx].tokens.filter(function (t) { return t.kind === 'pc' && !t.fam; }).length; };
+      var isEmpty = function (idx) { var T = TBL.tables[idx]; return !T.img && !T.mapSlug && !T.tokens.some(function (t) { return t.kind === 'monster'; }) && !propsOf(T).length; };
+      var target = -1;
+      if (isEmpty(TBL.sel)) target = TBL.sel;
+      if (target < 0) { for (var e = 0; e < 4; e++) { if (isEmpty(e)) { target = e; break; } } }
+      if (target < 0) { for (var n = 0; n < 4; n++) { if (n !== TBL.sel && pcCount(n) === 0) { target = n; break; } } }
+      if (target < 0) { for (var z = 0; z < 4; z++) { if (pcCount(z) === 0) { target = z; break; } } }
+      if (target < 0) target = (TBL.sel + 1) % 4;
+      // Archive existing map in target slot if it had one
+      var dst = TBL.tables[target];
+      if (!TBL.mapArchive) TBL.mapArchive = {};
+      if (dst.mapSlug && dst.mapSlug !== item.slug) {
+        TBL.mapArchive[dst.mapSlug] = {
+          mapSlug: dst.mapSlug, mapName: dst.mapName || dst.name, name: dst.name,
+          img: dst.img, imgId: dst.imgId, w: dst.w, h: dst.h, grid: dst.grid, cols: dst.cols,
+          fogOn: dst.fogOn, fog: fogCopy(dst),
+          tokens: JSON.parse(JSON.stringify(dst.tokens.filter(function (t) { return t.kind !== 'pc'; }))),
+          props: JSON.parse(JSON.stringify(propsOf(dst)))
+        };
+      }
+      // Restore from archive if previously visited
+      var arch = TBL.mapArchive[item.slug];
+      if (arch && arch.img) {
+        var keepPcs = dst.tokens.filter(function (t) { return t.kind === 'pc'; });
+        dst.img = arch.img; dst.imgId = arch.imgId || ('m' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
+        dst.w = arch.w || 4; dst.h = arch.h || 3; dst.grid = !!arch.grid; dst.cols = arch.cols || 20;
+        dst.fogOn = !!arch.fogOn; dst.fog = arch.fog ? JSON.parse(JSON.stringify(arch.fog)) : { cols: 48, rows: window.CSMap.fogRows(48, dst.h / dst.w * 48), cells: window.CSMap.newFog(48, window.CSMap.fogRows(48, dst.h / dst.w * 48), 0) };
+        dst.tokens = keepPcs.concat(JSON.parse(JSON.stringify(arch.tokens || [])));
+        dst.props = JSON.parse(JSON.stringify(arch.props || []));
+        dst.mapSlug = item.slug; dst.mapName = item.name; dst.name = item.name.slice(0, 24);
+        if (session) Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; });
+        saveMap();
+        return Promise.resolve({ idx: target, item: item, map: dst });
+      }
+      // Otherwise fetch bundled WebP and apply to target slot
       return fetch('maps/' + item.slug + '.webp').then(function (res) { if (!res.ok) throw new Error('fetch'); return res.blob(); })
         .then(function (blob) { return window.CSMap.compressMap(blob); })
-        .then(function (r) { applyMapImage(r); M.mapName = item.name; return item.name; }, function () { return false; });
+        .then(function (r) {
+          var keepPcs2 = dst.tokens.filter(function (t) { return t.kind === 'pc'; });
+          dst.img = r.img; dst.w = r.w; dst.h = r.h;
+          dst.imgId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+          dst.mapSlug = item.slug; dst.mapName = item.name; dst.name = item.name.slice(0, 24);
+          dst.tokens = keepPcs2;
+          dst.props = [];
+          dst.fogOn = false;
+          var fr = window.CSMap.fogRows(48, dst.h / dst.w * 48);
+          dst.fog = { cols: 48, rows: fr, cells: window.CSMap.newFog(48, fr, 0) };
+          if (session) Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; });
+          saveMap();
+          return { idx: target, item: item, map: dst };
+        }, function () { return null; });
+    },
+    setMap: function (nameOrSlug, opts) {
+      if (!TBL || !M) return Promise.resolve(false);
+      var self = this;
+      // Check if the party is already split across multiple tables
+      var pcTables = {};
+      TBL.tables.forEach(function (T, i) { if (T.tokens.some(function (t) { return t.kind === 'pc' && !t.fam; })) pcTables[i] = true; });
+      var split = Object.keys(pcTables).length > 1;
+      return self.ensureMapTable(nameOrSlug).then(function (res) {
+        if (!res) return false;
+        if (!split || (opts && opts.party === true)) {
+          // Move all PCs (and their familiars) to the destination map when traveling as a whole party
+          var sids = [];
+          TBL.tables.forEach(function (T) { T.tokens.forEach(function (t) { if (t.kind === 'pc' && t.sheetId && sids.indexOf(t.sheetId) < 0) sids.push(t.sheetId); }); });
+          sids.forEach(function (sid) { if (tableOfSheet(sid) !== res.idx) moveSheetTo(sid, res.idx); });
+        }
+        self.showTable(res.idx);
+        return res.item.name;
+      });
+    },
+    moveToMap: function (targetName, mapNameOrSlug, xFrac, yFrac) {
+      if (!TBL || !M) return Promise.resolve(null);
+      var self = this;
+      return self.ensureMapTable(mapNameOrSlug).then(function (res) {
+        if (!res) return null;
+        var toIdx = res.idx, dst = res.map;
+        var pcHit = self.findPcAny(targetName);
+        if (pcHit && pcHit.token && pcHit.token.sheetId) {
+          var sid = pcHit.token.sheetId, fromIdx = pcHit.tableIdx;
+          if (fromIdx !== toIdx) {
+            moveSheetTo(sid, toIdx);
+            // Also bring any familiar owned by this player that was on the same source table
+            TBL.tables[fromIdx].tokens.slice().forEach(function (ft) {
+              if (ft.kind === 'pc' && ft.fam && ft.ownerId === sid && ft.sheetId) moveSheetTo(ft.sheetId, toIdx);
+            });
+          }
+          var moved = dst.tokens.filter(function (t) { return t.kind === 'pc' && !t.fam && t.sheetId === sid; })[0];
+          if (moved) {
+            if (xFrac != null && isFinite(xFrac)) moved.x = Math.max(0.02, Math.min(0.98, xFrac));
+            if (yFrac != null && isFinite(yFrac)) moved.y = Math.max(0.02, Math.min(0.98, yFrac));
+          }
+          self.showTable(toIdx);
+          return { kind: 'pc', name: moved ? moved.name : pcHit.token.name, sheetId: sid, mapName: res.item.name, mapSlug: res.item.slug, tableIdx: toIdx };
+        }
+        var tokHit = self.findTokenAny(targetName);
+        if (tokHit && tokHit.token && tokHit.token.kind === 'monster') {
+          var mt = tokHit.token;
+          if (tokHit.tableIdx !== toIdx) {
+            tokHit.map.tokens = tokHit.map.tokens.filter(function (x) { return x !== mt; });
+            dst.tokens.push(mt);
+          }
+          mt.x = xFrac != null && isFinite(xFrac) ? Math.max(0.02, Math.min(0.98, xFrac)) : (mt.x || 0.5);
+          mt.y = yFrac != null && isFinite(yFrac) ? Math.max(0.02, Math.min(0.98, yFrac)) : (mt.y || 0.5);
+          self.showTable(toIdx);
+          return { kind: 'monster', name: mt.name, mapName: res.item.name, mapSlug: res.item.slug, tableIdx: toIdx };
+        }
+        return null;
+      });
     },
     revealFog: function (x, y, radius) {
       if (!M) return;

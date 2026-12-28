@@ -546,10 +546,18 @@
     return ps.filter(function (p) { return p.name.toLowerCase() === q; })[0] || ps.filter(function (p) { return p.name.toLowerCase().indexOf(q) >= 0 || q.indexOf(p.name.toLowerCase()) >= 0; })[0] || null;
   }
   function monsters() {
-    var dm = DM(), m = dm && dm.map(); if (!m) return [];
+    var dm = DM(); if (!dm) return [];
+    var activeIdx = dm.activeTableIndex ? dm.activeTableIndex() : 0;
+    if (dm.allMonsters) {
+      return dm.allMonsters().map(function (x) {
+        var h = monsterHp[x.id] || {};
+        return { id: x.id, name: x.name, hp: h.hp, hpMax: h.max, ac: h.ac, conditions: h.conditions || [], x: gx(x, x.map), y: gy(x, x.map), map: x.mapName, tableIdx: x.tableIdx, onActiveMap: x.tableIdx === activeIdx };
+      });
+    }
+    var m = dm.map(); if (!m) return [];
     return m.tokens.filter(function (t) { return t.kind === 'monster'; }).map(function (t) {
       var h = monsterHp[t.id] || {};
-      return { id: t.id, name: t.name, hp: h.hp, hpMax: h.max, ac: h.ac, conditions: h.conditions || [], x: t.x, y: t.y };
+      return { id: t.id, name: t.name, hp: h.hp, hpMax: h.max, ac: h.ac, conditions: h.conditions || [], x: gx(t, m), y: gy(t, m), map: m.mapName || '', tableIdx: 0, onActiveMap: true };
     });
   }
 
@@ -600,17 +608,38 @@
   }
   function partyPositions() {
     var dm = DM(), m = dm && dm.map();
+    var activeIdx = dm && dm.activeTableIndex ? dm.activeTableIndex() : 0;
     return party().map(function (p) {
       var o = clone(p); delete o.peer; delete o.sheetId;
       var sp = parseInt(String((p.mods && p.mods.speed) || '').replace(/[^\d]/g, ' ').trim().split(/\s+/)[0], 10);
       sp = isFinite(sp) && sp > 0 ? sp : 30;
       o.speed = sp + ' ft'; o.speedSquares = Math.max(1, Math.floor(sp / 5));
-      var t = m ? m.tokens.filter(function (x) { return x.kind === 'pc' && !x.fam && x.sheetId === p.sheetId; })[0] : null;
-      if (!t) t = m ? m.tokens.filter(function (x) { return x.kind === 'pc' && !x.fam && String(x.name || '').toLowerCase() === p.name.toLowerCase(); })[0] : null;
-      if (t) { o.x = gx(t, m); o.y = gy(t, m); } else { o.x = null; o.y = null; o.onMap = false; }
+      var hit = dm && dm.findPcAny ? (dm.findPcAny(p.sheetId) || dm.findPcAny(p.name)) : null;
+      if (hit && hit.token) {
+        o.map = hit.map.mapName || hit.map.name || 'Main';
+        o.x = gx(hit.token, hit.map); o.y = gy(hit.token, hit.map);
+        o.onActiveMap = hit.tableIdx === activeIdx;
+      } else {
+        var t = m ? m.tokens.filter(function (x) { return x.kind === 'pc' && !x.fam && x.sheetId === p.sheetId; })[0] : null;
+        if (!t) t = m ? m.tokens.filter(function (x) { return x.kind === 'pc' && !x.fam && String(x.name || '').toLowerCase() === p.name.toLowerCase(); })[0] : null;
+        if (t) { o.map = m.mapName || m.name || 'Main'; o.x = gx(t, m); o.y = gy(t, m); o.onActiveMap = true; }
+        else { o.map = null; o.x = null; o.y = null; o.onMap = false; }
+      }
       delete o.mods;
       return o;
     });
+  }
+  function focusMapForCombatant(entry) {
+    var dm = DM(); if (!dm || !dm.showTable || !entry) return false;
+    var activeIdx = dm.activeTableIndex ? dm.activeTableIndex() : 0;
+    var hit = null;
+    if (entry.kind === 'pc' && dm.findPcAny) hit = (entry.sheetId && dm.findPcAny(entry.sheetId)) || dm.findPcAny(entry.name);
+    else if (dm.findTokenAny) hit = dm.findTokenAny(entry.name);
+    if (hit && hit.tableIdx != null && hit.tableIdx !== activeIdx) {
+      dm.showTable(hit.tableIdx);
+      return true;
+    }
+    return false;
   }
 
   function systemPrompt() {
@@ -625,7 +654,8 @@
       'Reply ONLY with one JSON object of this shape:',
       '{"narration":"what the players hear","dialogue":[{"speaker":"NPC name","voiceStyle":"gruff|sly|regal|mystical|jovial|nervous|ancient","line":"..."}],"actions":[...],"summaryUpdate":"short rolling campaign summary"}',
       'Allowed actions:',
-      '{"type":"set_map","map":"map name"} (available maps: ' + maps + ')',
+      '{"type":"set_map","map":"map name","party":true} (change scene map for the whole party, or switch view; available maps: ' + maps + ')',
+      '{"type":"move_to_map","target":"character or monster name","map":"map name","x":10,"y":8} (move ONE character or monster to a different map — e.g. from Sailing Ship Deck down to Ship Lower Deck or Ship Cargo Hold — while leaving other party members on their current maps; automatically displays the destination map)',
       '{"type":"set_soundscape","mood":"tavern|forest|dungeon|storm|campfire|ocean|market|battle"}',
       '{"type":"reveal_fog","x":10,"y":8,"radius":4} (grid squares, radius in squares)',
       '{"type":"spawn_monster","name":"Goblin","count":2,"x":12,"y":6}',
@@ -642,15 +672,19 @@
       '{"type":"whisper","player":"character name","text":"secret only that player learns"}',
       '{"type":"award_loot","player":"character name or all","gold":25,"items":["Potion of Healing"],"xp":100,"levelUp":false}',
       'Whenever the scene features a notable object that matches an available prop (such as a wagon, campfire, chest, barrel, table, boulder, door, tree, etc.), place it on the map with place_prop so players see it on screen! Remove props with remove_prop when they are destroyed, taken or left behind. Do not place the same prop twice in the same spot.',
-      'Grid coordinates are square numbers: x is the column from 1 to cols (left to right), y is the row from 1 to rows (top to bottom). The live state gives the exact (x, y) of every player, monster and prop, so move tokens relative to those positions (e.g. next to the wagon).',
+      'Grid coordinates are square numbers: x is the column from 1 to cols (left to right), y is the row from 1 to rows (top to bottom). The live state gives each player, monster and prop’s current map and exact (x, y), so move tokens relative to those positions (e.g. next to the wagon). When the party splits across maps (such as ship decks: Sailing Ship Deck, Ship Lower Deck, Ship Cargo Hold), ALWAYS use move_to_map for the moving character instead of set_map so other characters stay on their own maps. Each map preserves its own tokens, monsters, props and fog of war, and the displayed map switches automatically on each combatant’s turn.',
       movePlayersOn() ? 'When a player says they move somewhere (walk to the wagon, back up behind the trees, step through the door), move their token there with move_player. In combat a player can move at most their speedSquares per turn (twice that with dash true).' : 'The host has turned off AI movement of player tokens: do not try to move player tokens; players move their own minis.',
       'Use the exact live party and monster numbers given in the state. Ask for rolls instead of deciding uncertain outcomes. Keep narration to 2-5 sentences. Address characters by their exact names.'
     ].filter(Boolean).join('\n');
   }
   function stateText() {
     var dm = DM(), m = dm && dm.map();
-    return JSON.stringify({ party: partyPositions(), monsters: monsters().map(function (x) { var t = m && m.tokens.filter(function (q) { return q.id === x.id; })[0]; var o = clone(x); if (t) { o.x = gx(t, m); o.y = gy(t, m); } return o; }),
+    var activeMaps = dm && dm.tables ? dm.tables().filter(function (t) { return t.hasMap || t.pcs.length || t.monsters.length || t.props.length; }).map(function (t) {
+      return { name: t.name, active: t.active, players: t.pcs.map(function (p) { return p.name; }), monsters: t.monsters.map(function (x) { return x.name; }), props: t.props.map(function (p) { return p.label || window.CSMap.propLabel(p.key); }) };
+    }) : [];
+    return JSON.stringify({ party: partyPositions(), monsters: monsters().map(function (x) { var o = clone(x); delete o.tableIdx; return o; }),
       props: propsOnMap().map(function (p) { return { prop: p.prop, label: p.label || undefined, x: p.x, y: p.y, size: p.size }; }),
+      activeMaps: activeMaps,
       availableProps: propCatalog().map(function (p) { return p.name; }),
       aiMovesPlayers: movePlayersOn(),
       map: m ? { name: m.mapName || (m.img ? 'custom map' : 'blank'), cols: mapCols(m), rows: mapRows(m), grid: mapCols(m) + ' x ' + mapRows(m), fogOn: !!m.fogOn, tokens: m.tokens.map(function (t) { return { name: t.name, kind: t.kind, x: gx(t, m), y: gy(t, m) }; }) } : null,
@@ -710,7 +744,16 @@
       chain = chain.then(function () {
         var m = dm && dm.map(), cols = m ? (m.cols || 20) : 20;
         var t = a.type;
-        if (t === 'set_map' && dm) return dm.setMap(a.map || a.name).then(function (ok) { notes.push(ok ? 'Map: ' + ok : 'Map not found: ' + (a.map || a.name)); if (ok && m) dm.map().mapName = ok; });
+        if (t === 'set_map' && dm) return dm.setMap(a.map || a.name, { party: a.party === true }).then(function (ok) { notes.push(ok ? 'Map: ' + ok : 'Map not found: ' + (a.map || a.name)); });
+        if (t === 'move_to_map' && dm && dm.moveToMap) {
+          var targetName = a.target || a.player || a.name;
+          var destMap = a.map || a.to;
+          var xf = a.x != null ? toFracX(a.x, m) : null;
+          var yf = a.y != null ? toFracY(a.y, m) : null;
+          return dm.moveToMap(targetName, destMap, xf, yf).then(function (res) {
+            notes.push(res ? 'Moved ' + res.name + ' to ' + res.mapName : 'Could not move ' + clean(targetName, 60) + ' to ' + clean(destMap, 60));
+          });
+        }
         if (t === 'set_soundscape') {
           var mood = String(a.mood || a.scene || '').toLowerCase();
           var ids = ['tavern', 'forest', 'dungeon', 'storm', 'campfire', 'ocean', 'market', 'battle'];
@@ -832,10 +875,11 @@
   }
 
   function startCombat() {
-    var order = party().map(function (p) { var init = p.mods && isFinite(p.mods.initiative) ? Number(p.mods.initiative) : 0; return { name: p.name, kind: 'pc', init: 1 + Math.floor(Math.random() * 20) + init }; });
+    var order = party().map(function (p) { var init = p.mods && isFinite(p.mods.initiative) ? Number(p.mods.initiative) : 0; return { name: p.name, sheetId: p.sheetId, kind: 'pc', init: 1 + Math.floor(Math.random() * 20) + init }; });
     monsters().forEach(function (m) { order.push({ name: m.name, kind: 'monster', init: 1 + Math.floor(Math.random() * 20) + 1 }); });
     order.sort(function (a, b) { return b.init - a.init; });
     camp.combat = { order: order, idx: 0, round: 1 };
+    if (order[0]) focusMapForCombatant(order[0]);
     logHost('Combat', 'Initiative: ' + order.map(function (o) { return o.name + ' ' + o.init; }).join(', '));
   }
   function nextTurn() {
@@ -843,6 +887,7 @@
     camp.combat.idx++;
     if (camp.combat.idx >= camp.combat.order.length) { camp.combat.idx = 0; camp.combat.round++; }
     var cur = camp.combat.order[camp.combat.idx];
+    if (cur) focusMapForCombatant(cur);
     if (cur && cur.kind === 'monster' && autoRun && !paused) setTimeout(function () { if (!busy) runTurn('monster'); }, 800);
   }
 
@@ -853,10 +898,18 @@
     var user;
     if (kind === 'start') user = 'Begin the adventure. Set the opening scene, load a fitting map and Soundscape, and introduce the situation.';
     else if (kind === 'nudge') user = 'DM NUDGE / OVERRIDE FROM THE HUMAN HOST (follow it): ' + extra;
-    else if (kind === 'monster') { var cur = camp.combat && camp.combat.order[camp.combat.idx]; user = 'It is the monster turn of ' + (cur ? cur.name : 'the monsters') + '. Run the monsters\u2019 turns using their real stats, then call next_turn.'; }
-    else {
+    else if (kind === 'monster') {
+      var cur = camp.combat && camp.combat.order[camp.combat.idx];
+      if (cur) focusMapForCombatant(cur);
+      user = 'It is the monster turn of ' + (cur ? cur.name : 'the monsters') + '. Run the monsters\u2019 turns using their real stats, then call next_turn.';
+    } else {
       var acts = queue.splice(0, queue.length);
       if (!acts.length && !extra) { toast('No player actions waiting.'); return; }
+      // v85: switch displayed map to the acting player's map before running their turn
+      if (acts.length) {
+        var actor = findPlayer(acts[0].name);
+        focusMapForCombatant({ kind: 'pc', name: acts[0].name, sheetId: actor ? actor.sheetId : '' });
+      }
       user = 'Player actions:\n' + acts.map(function (a) { return '- ' + a.name + ': ' + a.text; }).join('\n') + (extra ? '\n' + extra : '');
     }
     snapshot(kind);
@@ -1116,8 +1169,29 @@
             combat ? el('button', { type: 'button', class: 'btn alt small', id: 'aidm-monster-turn', text: 'Run monster turn', onclick: function () { runTurn('monster'); } }) : null,
             combat ? el('label', { class: 'aidmcheck' }, [el('input', { type: 'checkbox', id: 'aidm-autorun', checked: autoRun, onchange: function (e) { autoRun = e.target.checked; } }), ' Auto-run monster turns']) : null
           ]),
-          mons.length ? el('div', { class: 'aidmmons', id: 'aidm-monsters' }, [el('b', { text: 'Monsters' })].concat(mons.map(function (m) { return el('span', { class: 'aidmmon', 'data-monster': m.name, text: m.name + (m.hp != null ? ' \u00b7 HP ' + m.hp + '/' + m.hpMax : '') + (m.conditions && m.conditions.length ? ' \u00b7 ' + m.conditions.join(', ') : '') }); }))) : null,
-          el('div', { class: 'aidmparty', id: 'aidm-party' }, [el('b', { text: 'Party' })].concat(party().map(function (p) { return el('span', { class: 'aidmpc', text: p.name + ' \u00b7 HP ' + p.hp + '/' + p.hpMax + ' \u00b7 AC ' + p.ac }); })))
+          (function () {
+            var activeList = dm && dm.tables ? dm.tables().filter(function (t) { return t.hasMap; }) : [];
+            var multi = activeList.length > 1;
+            return mons.length ? el('div', { class: 'aidmmons', id: 'aidm-monsters' }, [el('b', { text: 'Monsters' })].concat(mons.map(function (m) {
+              return el('button', { type: 'button', class: 'aidmmon aidmchip' + (m.onActiveMap ? '' : ' offmap'), 'data-monster': m.name, 'data-map': m.map || '',
+                title: multi && m.map ? 'Click to view ' + m.map : m.name,
+                onclick: function () { if (dm && dm.showTable && m.tableIdx != null) { dm.showTable(m.tableIdx); renderPanel(); } },
+                text: m.name + (m.hp != null ? ' · HP ' + m.hp + '/' + m.hpMax : '') + (m.conditions && m.conditions.length ? ' · ' + m.conditions.join(', ') : '') + (multi && m.map ? ' · ' + m.map : '') });
+            }))) : null;
+          })(),
+          (function () {
+            var activeList = dm && dm.tables ? dm.tables().filter(function (t) { return t.hasMap; }) : [];
+            var multi = activeList.length > 1;
+            return el('div', { class: 'aidmparty', id: 'aidm-party' }, [el('b', { text: 'Party' })].concat(party().map(function (p) {
+              var hit = dm && dm.findPcAny ? (dm.findPcAny(p.sheetId) || dm.findPcAny(p.name)) : null;
+              var mn = hit ? (hit.map.mapName || hit.map.name || '') : '';
+              var onCur = !hit || !dm.activeTableIndex || hit.tableIdx === dm.activeTableIndex();
+              return el('button', { type: 'button', class: 'aidmpc aidmchip' + (onCur ? '' : ' offmap'), 'data-player': p.name, 'data-map': mn,
+                title: multi && mn ? 'Click to view ' + mn : p.name,
+                onclick: function () { if (dm && dm.showTable && hit) { dm.showTable(hit.tableIdx); renderPanel(); } },
+                text: p.name + ' · HP ' + p.hp + '/' + p.hpMax + ' · AC ' + p.ac + (multi && mn ? ' · ' + mn : '') });
+            })));
+          })()
         ])
       ]),
       mapPreview(),
@@ -1149,7 +1223,13 @@
       go(m.img || null);
     }, 0);
     var mons = m.tokens.filter(function (t) { return t.kind === 'monster'; }).length, pcs = m.tokens.filter(function (t) { return t.kind === 'pc'; }).length;
-    return el('div', { class: 'aidmbox aidmmapbox', id: 'aidm-map-box' }, [el('h3', { class: 'setsub', text: 'Live map' + (m.mapName ? ': ' + m.mapName : '') + ' \u00b7 ' + pcs + ' character token' + (pcs === 1 ? '' : 's') + ', ' + mons + ' monster' + (mons === 1 ? '' : 's') + (m.fogOn ? ' \u00b7 fog of war on' : '') }), c,
+    var activeTables = dm.tables ? dm.tables().filter(function (t) { return t.hasMap; }) : [];
+    var switcher = activeTables.length > 1 ? el('div', { class: 'aidmmaptabs', id: 'aidm-map-tabs', role: 'tablist', 'aria-label': 'Active maps' }, activeTables.map(function (t) {
+      return el('button', { type: 'button', role: 'tab', class: 'btn alt small aidmmaptab' + (t.active ? ' on' : ''), 'data-map-slug': t.mapSlug, 'aria-selected': t.active ? 'true' : 'false',
+        onclick: function () { dm.showTable(t.idx); renderPanel(); },
+        text: t.name + ' (' + t.pcs.length + ')' });
+    })) : null;
+    return el('div', { class: 'aidmbox aidmmapbox', id: 'aidm-map-box' }, [el('h3', { class: 'setsub', text: 'Live map' + (m.mapName ? ': ' + m.mapName : '') + ' · ' + pcs + ' character token' + (pcs === 1 ? '' : 's') + ', ' + mons + ' monster' + (mons === 1 ? '' : 's') + (m.fogOn ? ' · fog of war on' : '') }), switcher, c,
       el('p', { class: 'phint', text: 'The full DM map tools are below. While the AI is paused you can move tokens, edit the map and change fog yourself.' })]);
   }
   function renderPanel() {

@@ -1048,6 +1048,8 @@ a.aidmhdr{font-size:13px;padding:0 7px}
 .aidmstoryline.host{font-size:13px;opacity:.75}
 .aidminit{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
 .aidminititem,.aidmmon,.aidmpc{padding:2px 8px;border-radius:999px;border:1px solid var(--line);font-size:13px;margin:2px}
+.aidmchip{background:transparent;color:inherit;cursor:pointer;font-family:inherit}.aidmchip:hover{border-color:#8a5a2b}.aidmchip.offmap{opacity:.7;border-style:dashed}
+.aidmmaptabs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.aidmmaptab.on{background:#8a5a2b;color:#fff;border-color:#8a5a2b}
 .aidminititem.on{background:#8a5a2b;color:#fff}
 .aidmmons,.aidmparty{margin:6px 0}
 .aidmbox{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
