@@ -1,4 +1,5 @@
-/* v80: AI Dungeon Master (optional, Settings > Table & DM > AI Dungeon Master, off by default).
+/* v82: Voice output selector (Host computer / Table screen / Individual phones).
+   v80: AI Dungeon Master (optional, Settings > Table & DM > AI Dungeon Master, off by default).
    Host side: dm.html?aidm=1 shows the AI DM panel on top of the normal DM tools. It hosts the normal table
    session, asks an AI provider for structured turns (narration + dialogue + table actions), speaks on this
    device's speaker, and drives the DM map, monsters, fog, Soundscapes, dice prompts, whispers and loot.
@@ -46,6 +47,63 @@
     var bar = null, logOpen = false, transcript = '', listening = false, recog = null;
     var rolls = [], whispers = [], loots = [], log = [];
     var applied = lsGet('cs-aidm-applied', {});   // loot ids already added on this device
+    // v82: Individual phones voice output. This phone speaks AI DM narration + NPC dialogue only when the host
+    // picked "Individual phones" and this player has not muted voice on this phone. Secret whispers are never spoken.
+    var pMuted = lsGet('cs-aidm-player-voice-muted', false) === true;
+    var pUnlocked = false, pPending = null, seenSpeak = {};
+    var PSTYLES = {
+      narrator: { pitch: 1, rate: 1 }, gruff: { pitch: 0.6, rate: 0.9 }, sly: { pitch: 1.2, rate: 1.08 }, regal: { pitch: 0.85, rate: 0.88 },
+      mystical: { pitch: 1.35, rate: 0.82 }, jovial: { pitch: 1.1, rate: 1.12 }, nervous: { pitch: 1.45, rate: 1.18 }, ancient: { pitch: 0.5, rate: 0.78 }
+    };
+    function pVoices() { try { return window.speechSynthesis ? speechSynthesis.getVoices() || [] : []; } catch (e) { return []; } }
+    function pScore(v) {
+      var n = (v.name || '') + ' ' + (v.voiceURI || ''), s = 0;
+      if (/natural/i.test(n)) s += 50;
+      if (/online/i.test(n)) s += 10;
+      if (/enhanced|premium|siri/i.test(n)) s += 40;
+      if (/google/i.test(n)) s += 30;
+      if (/^en/i.test(v.lang || '')) s += 20;
+      if (/en-US/i.test(v.lang || '')) s += 3;
+      return s;
+    }
+    function pStop() { pPending = null; try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+    function pSpeak(segs, rate, narrator) {
+      if (pMuted || !window.speechSynthesis || !Array.isArray(segs)) return;
+      try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+      var rv = pVoices().slice().sort(function (a, b) { return pScore(b) - pScore(a); });
+      var started = false;
+      segs.forEach(function (sg) {
+        if (!sg || !sg.text) return;
+        var u = new SpeechSynthesisUtterance(clean(sg.text, 2000));
+        var st = PSTYLES[sg.style] || PSTYLES.narrator;
+        var v = null;
+        if (sg.npc && rv.length) v = sg.voice ? (rv.filter(function (x) { return x.name === sg.voice; })[0] || rv[(sg.voiceIdx || 0) % rv.length]) : rv[(sg.voiceIdx || 0) % rv.length];
+        else if (!sg.npc && narrator) v = rv.filter(function (x) { return x.name === narrator; })[0];
+        if (!v && rv.length) v = rv[0];
+        if (v) { try { u.voice = v; u.lang = v.lang; } catch (e) { /* v82: ignore voices the browser will not accept */ } }
+        u.pitch = st.pitch; u.rate = Math.max(0.3, Math.min(2.5, (Number(rate) || 1) * st.rate));
+        u.addEventListener('start', function () { started = true; pUnlocked = true; hideEnable(); });
+        u.addEventListener('error', function (ev) { if (ev && ev.error === 'not-allowed') { pUnlocked = false; pPending = [segs, rate, narrator]; showEnable(); } });
+        try { speechSynthesis.speak(u); } catch (e) { /* ignore */ }
+      });
+      // phones often block speech until the player taps the page: offer a one-tap enable pill
+      if (!pUnlocked) setTimeout(function () { if (!pUnlocked && !started && !pMuted) { pPending = [segs, rate, narrator]; showEnable(); } }, 1200);
+    }
+    var enablePill = null;
+    function showEnable() {
+      if (enablePill && enablePill.isConnected) return;
+      enablePill = el('button', { type: 'button', class: 'aidmvoicepill', id: 'aidm-voice-enable', text: '\uD83D\uDD0A Tap to enable AI DM voice' });
+      enablePill.addEventListener('click', function () {
+        pUnlocked = true; hideEnable();
+        var q = pPending; pPending = null;
+        if (q) pSpeak(q[0], q[1], q[2]);
+        else { try { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* ignore */ } }
+      });
+      document.body.append(enablePill);
+    }
+    function hideEnable() { if (enablePill) { enablePill.remove(); enablePill = null; } }
+    ['pointerdown', 'touchend', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { pUnlocked = true; }, true); });
+    function phonesMode() { return !!(state && state.voiceOut === 'phones'); }
     function sheets() { return window.CSSheets; }
     function send(d) { var s = sheets(); if (s) s.send(d); }
     function mySheet() { var s = sheets(); return s ? s.sheet() : null; }
@@ -63,10 +121,18 @@
         var was = active;
         active = !!d.on;
         if (active) { state = d; if (Array.isArray(d.log)) log = d.log; if (!was) hello(); }
-        else { rolls = []; }
+        else { rolls = []; pStop(); hideEnable(); }
+        if (!phonesMode()) hideEnable();
         render();
         return;
       }
+      if (d.type === 'aidm-speak') {
+        if (d.target !== 'phones' || !phonesMode()) return;   // host / table output: phones stay silent
+        if (d.id && seenSpeak[d.id]) return; seenSpeak[d.id] = 1;
+        pSpeak(d.segments, d.rate, d.narrator);
+        return;
+      }
+      if (d.type === 'aidm-stop-speak') { pStop(); hideEnable(); return; }
       if (!active && d.type !== 'aidm') active = true;
       if (d.type === 'aidmroll') { rolls = rolls.filter(function (r) { return r.id !== d.id; }); rolls.push(d); }
       else if (d.type === 'aidmwhisper') { whispers.push({ id: d.id || uid(), text: clean(d.text, 1500), from: clean(d.from || 'AI DM', 60) }); }
@@ -248,7 +314,10 @@
         el('div', { class: 'aidmbarhd' }, [
           el('b', { text: '\uD83E\uDDD9 AI DM' }),
           el('span', { class: 'aidmturn' + (mine ? ' mine' : ''), id: 'aidm-turn', text: mine ? 'Your turn!' : (turn ? 'Turn: ' + turn : (state && state.combat ? 'In combat' : 'Exploration')) }),
-          el('button', { type: 'button', class: 'btn alt small', id: 'aidm-log-toggle', text: logOpen ? 'Hide story' : 'Story log', onclick: function () { logOpen = !logOpen; render(); } })
+          el('button', { type: 'button', class: 'btn alt small', id: 'aidm-log-toggle', text: logOpen ? 'Hide story' : 'Story log', onclick: function () { logOpen = !logOpen; render(); } }),
+          phonesMode() ? el('button', { type: 'button', class: 'btn alt small aidm-voice-toggle' + (pMuted ? ' muted' : ''), id: 'aidm-voice-toggle', 'aria-pressed': String(pMuted), 'aria-label': pMuted ? 'Unmute AI DM voice on this phone' : 'Mute AI DM voice on this phone', title: pMuted ? 'AI DM voice muted on this phone' : 'AI DM voice on this phone', text: pMuted ? '\uD83D\uDD07' : '\uD83D\uDD0A', onclick: function () {
+            pMuted = !pMuted; lsSet('cs-aidm-player-voice-muted', pMuted); if (pMuted) { pStop(); hideEnable(); } render();
+          } }) : null
         ]),
         logOpen ? el('div', { class: 'aidmlog', id: 'aidm-player-log' }, log.slice(-30).map(logLine)) : (log.length ? el('div', { class: 'aidmlatest', id: 'aidm-latest' }, log.slice(-3).map(logLine)) : null),
         el('div', { class: 'aidmrow' }, [talk, prev, el('button', { type: 'button', class: 'btn small', id: 'aidm-send-spoken', text: 'Send action', onclick: function () { sendAction(transcript); } })]),
@@ -292,6 +361,10 @@
   };
   var CFG_KEY = 'cs-aidm-config', CAMP_KEY = 'cs-aidm-campaign', VOICE_KEY = 'cs-aidm-voice';
   var cfg = Object.assign({ provider: 'gemini', models: {}, keys: {}, endpoint: PROVIDERS.custom.url }, lsGet(CFG_KEY, {}));
+  // v82: where the AI DM voice plays: 'host' (this computer, default), 'table' (shared Table display) or 'phones' (players' phones)
+  var VOICE_OUTS = [['host', 'Host computer'], ['table', 'Table screen'], ['phones', 'Individual phones']];
+  function voiceOut() { return cfg.voiceOut === 'table' || cfg.voiceOut === 'phones' ? cfg.voiceOut : 'host'; }
+  if (cfg.voiceOut !== voiceOut()) { cfg.voiceOut = 'host'; }
   if (cfg.models && cfg.models.gemini === 'gemini-2.5-flash') { cfg.models.gemini = 'gemini-3.5-flash-lite'; lsSet(CFG_KEY, cfg); }
   function saveCfg() { lsSet(CFG_KEY, cfg); }
   var voiceCfg = Object.assign({ narrator: '', rate: 1, muted: false }, lsGet(VOICE_KEY, {}));
@@ -355,8 +428,33 @@
     } else if (style && STYLES[style] && !n.manualStyle) n.style = style;
     return n;
   }
+  /* v82: resolve each segment to plain data (text, npc, style, voice index) so the Table screen or phones can speak it the same way */
+  function packSegments(segs) {
+    return segs.filter(function (sg) { return sg && sg.text; }).map(function (sg) {
+      var o = { text: clean(sg.text, 2000), style: sg.style || 'narrator' };
+      if (sg.npc) { var n = npcFor(sg.npc, sg.style); o.npc = clean(sg.npc, 60); if (n) { o.style = n.style || o.style; o.voiceIdx = n.voiceIdx || 0; if (n.voice) o.voice = n.voice; } }
+      return o;
+    });
+  }
+  function broadcastAll(d) { var dm = DM(); if (dm && dm.broadcast) { try { dm.broadcast(d); } catch (e) { /* ignore */ } } }
+  function remoteSpeak(segs, target) {
+    var packed = packSegments(segs);
+    if (!packed.length) return;
+    var npcVoices = {};
+    (camp && camp.npcs || []).forEach(function (n) { npcVoices[n.name] = { style: n.style, voiceIdx: n.voiceIdx, voice: n.voice || '' }; });
+    broadcastAll({ type: 'aidm-speak', target: target, id: uid() + Date.now().toString(36), narration: packed.filter(function (x) { return !x.npc; }).map(function (x) { return x.text; }).join(' '),
+      dialogue: packed.filter(function (x) { return x.npc; }).map(function (x) { return { speaker: x.npc, line: x.text, voiceStyle: x.style }; }),
+      segments: packed, rate: voiceCfg.rate || 1, narrator: voiceCfg.narrator || '', npcVoices: npcVoices });
+  }
   function speakSegments(segs) {
     lastSpoken = segs;
+    var out = voiceOut();
+    if (out !== 'host') {   // v82: the host stays silent; the chosen device(s) speak
+      stopSpeaking();
+      if (voiceCfg.muted) return;
+      remoteSpeak(segs, out);
+      return;
+    }
     if (voiceCfg.muted || !window.speechSynthesis) return;
     try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     var rv = rankedVoices();
@@ -368,12 +466,15 @@
       if (sg.npc) { var n = npcFor(sg.npc, sg.style); if (n && rv.length) v = n.voice ? rv.filter(function (x) { return x.name === n.voice; })[0] : rv[n.voiceIdx % rv.length]; if (n && STYLES[n.style]) st = STYLES[n.style]; }
       else if (voiceCfg.narrator) v = rv.filter(function (x) { return x.name === voiceCfg.narrator; })[0];
       if (!v && rv.length) v = rv[0];
-      if (v) { u.voice = v; u.lang = v.lang; }
+      if (v) { try { u.voice = v; u.lang = v.lang; } catch (e) { /* v82: ignore voices the browser will not accept */ } }
       u.pitch = st.pitch; u.rate = Math.max(0.3, Math.min(2.5, (voiceCfg.rate || 1) * st.rate));
       try { speechSynthesis.speak(u); } catch (e) { /* ignore */ }
     });
   }
-  function stopSpeaking() { try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+  function stopSpeaking() {
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    if (voiceOut() !== 'host') broadcastAll({ type: 'aidm-stop-speak' });   // v82
+  }
 
   /* ---------- provider ---------- */
   function modelOf(p) { return (cfg.models && cfg.models[p]) || PROVIDERS[p].model; }
@@ -468,7 +569,7 @@
     var cur = camp.combat && camp.combat.order.length ? camp.combat.order[camp.combat.idx] : null;
     dm.peers().forEach(function (p) {
       var nm = p.summary ? p.summary.name : '';
-      dm.send(p.id, { type: 'aidm', on: true, combat: !!camp.combat, turn: cur ? cur.name : '', yourTurn: !!(cur && nm && cur.name.toLowerCase() === nm.toLowerCase()) || (!camp.combat && !!camp.openTurn && camp.openTurn === nm), log: publicLog(), paused: paused });
+      dm.send(p.id, { type: 'aidm', voiceOut: voiceOut(), on: true, combat: !!camp.combat, turn: cur ? cur.name : '', yourTurn: !!(cur && nm && cur.name.toLowerCase() === nm.toLowerCase()) || (!camp.combat && !!camp.openTurn && camp.openTurn === nm), log: publicLog(), paused: paused });
     });
   }
   var helloT = null;
@@ -714,6 +815,7 @@
       tabs
     ].concat(body, [
       field('Ruleset', rsSel),
+      el('div', { class: 'aidmrow', id: 'aidm-setup-voice-out' }, [voiceOutSelect()]),
       el('div', { class: 'aidmrow' }, [
         el('button', { type: 'button', class: 'btn', id: 'aidm-begin', text: 'Begin adventure', onclick: function () { begin(mode); } }),
         saved ? el('button', { type: 'button', class: 'btn alt', id: 'aidm-resume', text: 'Resume saved campaign: ' + (saved.title || ''), onclick: function () { camp = saved; startHost(false); } }) : null
@@ -786,6 +888,20 @@
     }
   }
 
+  function voiceOutSelect() {
+    var sel = el('select', { id: 'aidm-voice-out', 'aria-label': 'Voice output' }, VOICE_OUTS.map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
+    sel.value = voiceOut();
+    sel.addEventListener('change', function () {
+      var was = voiceOut();
+      cfg.voiceOut = sel.value === 'table' || sel.value === 'phones' ? sel.value : 'host'; saveCfg();
+      try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+      if (was !== 'host' || cfg.voiceOut !== 'host') broadcastAll({ type: 'aidm-stop-speak' });
+      syncPlayers(); renderPanel();
+      toast(cfg.voiceOut === 'host' ? 'AI DM voice plays on this computer' : cfg.voiceOut === 'table' ? 'AI DM voice plays on the Table screen' : 'AI DM voice plays on players\u2019 phones');
+    });
+    return field('Voice output', sel);
+  }
+
   function voiceBlock() {
     var rv = rankedVoices();
     var sel = el('select', { id: 'aidm-narrator-voice', 'aria-label': 'Narrator voice' }, [el('option', { value: '', text: 'Best available' })].concat(rv.map(function (v) { return el('option', { value: v.name, text: v.name + ' (' + v.lang + ')' }); })));
@@ -805,7 +921,8 @@
     });
     var addN = el('input', { type: 'text', id: 'aidm-npc-name', placeholder: 'NPC name', 'aria-label': 'NPC name' });
     return el('details', { class: 'aidmbox', id: 'aidm-voices' }, [el('summary', { text: 'Voices (table speaker)' }),
-      el('div', { class: 'aidmrow' }, [field('Narrator voice', sel), field('Speed', rate)]),
+      el('div', { class: 'aidmrow' }, [voiceOutSelect(), field('Narrator voice', sel), field('Speed', rate)]),
+      el('p', { class: 'phint', id: 'aidm-voice-out-hint', text: voiceOut() === 'host' ? 'Voice output: this computer (connect it to the table speaker).' : voiceOut() === 'table' ? 'Voice output: the Table screen (table.html joined with the room code). This computer stays silent. If the Table screen shows \u201cTap to enable AI DM voice\u201d, tap it once.' : 'Voice output: each player\u2019s phone. This computer and the Table screen stay silent; each player can mute their own phone.' }),
       el('div', { class: 'aidmrow' }, [
         el('button', { type: 'button', class: 'btn alt small', id: 'aidm-mute', text: voiceCfg.muted ? 'Unmute' : 'Mute / Stop speaking', onclick: function () { voiceCfg.muted = !voiceCfg.muted; lsSet(VOICE_KEY, voiceCfg); stopSpeaking(); renderPanel(); } }),
         el('button', { type: 'button', class: 'btn alt small', id: 'aidm-stop', text: 'Stop speaking', onclick: stopSpeaking }),

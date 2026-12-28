@@ -37,8 +37,83 @@
   function saved() { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
   function save(c) { try { if (c) sessionStorage.setItem(KEY, c); else sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
 
+  /* v82: AI DM voice on the Table screen. Speaks only aidm-speak messages aimed at 'table'. Secret whispers are never sent here. */
+  var tvMuted = false, tvUnlocked = false, tvSeen = {}, tvPending = null, tvPill = null, tvMuteBtn = null, tvActive = false;
+  try { tvMuted = localStorage.getItem('cs-aidm-table-voice-muted') === 'true'; } catch (e) { /* ignore */ }
+  var TVSTYLES = {
+    narrator: { pitch: 1, rate: 1 }, gruff: { pitch: 0.6, rate: 0.9 }, sly: { pitch: 1.2, rate: 1.08 }, regal: { pitch: 0.85, rate: 0.88 },
+    mystical: { pitch: 1.35, rate: 0.82 }, jovial: { pitch: 1.1, rate: 1.12 }, nervous: { pitch: 1.45, rate: 1.18 }, ancient: { pitch: 0.5, rate: 0.78 }
+  };
+  function tvScore(v) {
+    var n = (v.name || '') + ' ' + (v.voiceURI || ''), s = 0;
+    if (/natural/i.test(n)) s += 50;
+    if (/online/i.test(n)) s += 10;
+    if (/enhanced|premium|siri/i.test(n)) s += 40;
+    if (/google/i.test(n)) s += 30;
+    if (/^en/i.test(v.lang || '')) s += 20;
+    if (/en-US/i.test(v.lang || '')) s += 3;
+    return s;
+  }
+  function tvStop() { tvPending = null; try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ } }
+  function tvControls() {
+    if (!tvActive) { if (tvMuteBtn) { tvMuteBtn.remove(); tvMuteBtn = null; } return; }
+    if (!tvMuteBtn || !tvMuteBtn.isConnected) {
+      tvMuteBtn = el('button', { type: 'button', class: 'tdvoicebtn', id: 'td-voice-mute', 'aria-label': 'Mute AI DM voice on the Table screen' });
+      tvMuteBtn.addEventListener('click', function () {
+        tvMuted = !tvMuted; try { localStorage.setItem('cs-aidm-table-voice-muted', String(tvMuted)); } catch (e) { /* ignore */ }
+        if (tvMuted) tvStop(); tvControls();
+      });
+      document.body.append(tvMuteBtn);
+    }
+    tvMuteBtn.textContent = tvMuted ? '\uD83D\uDD07 AI DM voice' : '\uD83D\uDD0A AI DM voice';
+    tvMuteBtn.setAttribute('aria-pressed', String(tvMuted));
+  }
+  function tvShowPill() {
+    if (tvMuted || (tvPill && tvPill.isConnected)) return;
+    tvPill = el('button', { type: 'button', class: 'tdvoicepill', id: 'td-voice-enable', text: '\uD83D\uDD0A Tap to enable AI DM voice' });
+    tvPill.addEventListener('click', function () {
+      tvUnlocked = true; tvHidePill();
+      var q = tvPending; tvPending = null;
+      if (q) tvSpeak(q); else { try { var u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) { /* ignore */ } }
+    });
+    document.body.append(tvPill);
+  }
+  function tvHidePill() { if (tvPill) { tvPill.remove(); tvPill = null; } }
+  function tvSpeak(d) {
+    if (tvMuted || !window.speechSynthesis) return;
+    var segs = Array.isArray(d.segments) ? d.segments : [{ text: d.narration || '', style: 'narrator' }].concat((d.dialogue || []).map(function (x) { return { text: x.line, npc: x.speaker, style: x.voiceStyle }; }));
+    try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    var all = []; try { all = speechSynthesis.getVoices() || []; } catch (e) { /* ignore */ }
+    var rv = all.slice().sort(function (a, b) { return tvScore(b) - tvScore(a); });
+    var started = false;
+    segs.forEach(function (sg) {
+      if (!sg || !sg.text) return;
+      var u = new SpeechSynthesisUtterance(String(sg.text).slice(0, 2000));
+      var st = TVSTYLES[sg.style] || TVSTYLES.narrator;
+      var v = null;
+      if (sg.npc && rv.length) v = (sg.voice && rv.filter(function (x) { return x.name === sg.voice; })[0]) || rv[(sg.voiceIdx || 0) % rv.length];
+      else if (!sg.npc && d.narrator) v = rv.filter(function (x) { return x.name === d.narrator; })[0];
+      if (!v && rv.length) v = rv[0];
+      if (v) { try { u.voice = v; u.lang = v.lang; } catch (e) { /* v82: ignore voices the browser will not accept */ } }
+      u.pitch = st.pitch; u.rate = Math.max(0.3, Math.min(2.5, (Number(d.rate) || 1) * st.rate));
+      u.addEventListener('start', function () { started = true; tvUnlocked = true; tvHidePill(); });
+      u.addEventListener('error', function (ev) { if (ev && ev.error === 'not-allowed') { tvUnlocked = false; tvPending = d; tvShowPill(); } });
+      try { speechSynthesis.speak(u); } catch (e) { /* ignore */ }
+    });
+    // browsers (iPad / Chrome / Edge) may block speech until someone taps the screen
+    if (!tvUnlocked) setTimeout(function () { if (!tvUnlocked && !started && !tvMuted) { tvPending = d; tvShowPill(); } }, 1200);
+  }
+  ['pointerdown', 'touchend', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { tvUnlocked = true; }, true); });
+
   function onData(d) {
     if (!d || typeof d !== 'object') return;
+    if (d.type === 'aidm-speak') {
+      if (d.target !== 'table') return;
+      if (d.id && tvSeen[d.id]) return; if (d.id) tvSeen[d.id] = 1;
+      tvActive = true; tvControls(); tvSpeak(d);
+      return;
+    }
+    if (d.type === 'aidm-stop-speak') { tvStop(); tvHidePill(); return; }
     if (d.type === 'mapimg') {
       if (!rx) rx = new window.CSMap.ImageRx();
       if (d.n === 0) { img = ''; imgId = ''; draw(); return; }

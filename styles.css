@@ -1079,3 +1079,10 @@ body.aidmplayer{padding-bottom:190px}
 .aidmloot{border-color:#c9a227}
 .aidmnote{font-size:13px;opacity:.85}
 .aidmmapcanvas{width:100%;height:auto;border-radius:10px;border:1px solid var(--line);display:block}
+
+/* v82: AI DM voice output - enable pills and Table screen voice toggle */
+.aidmvoicepill,.tdvoicepill{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:80;font:inherit;font-size:14px;padding:8px 14px;border-radius:999px;border:1px solid #c9a24a;background:rgba(30,24,16,.92);color:#f6e7c1;box-shadow:0 3px 14px rgba(0,0,0,.35);cursor:pointer}
+.aidmvoicepill{bottom:auto;top:10px}
+.tdvoicebtn{position:fixed;right:10px;bottom:10px;z-index:6;font:inherit;font-size:13px;padding:6px 10px;border-radius:999px;border:1px solid #f0e6d0;background:rgba(20,16,12,.72);color:#f0e6d0;opacity:.55;cursor:pointer}
+.tdvoicebtn:hover,.tdvoicebtn:focus{opacity:1}
+.aidm-voice-toggle.muted{opacity:.7}
