@@ -1089,3 +1089,13 @@ body.aidmplayer{padding-bottom:190px}
 .tdvoicebtn:hover,.tdvoicebtn:focus{opacity:1}
 .aidm-voice-toggle.muted{opacity:.7}
 .aidmtype,.aidmtranscript{font-size:16px}
+
+/* v86: Play as a monster */
+.badge.rulesetmonster{background:#6b3fa0;color:#fff;margin-left:6px}
+.bar .badge.rulesetmonster{flex:0 0 auto;margin-left:0;padding:1px 6px;border-radius:999px;font-size:10px;line-height:1.35}
+.monsterhero-wrap{display:contents}
+.monsterhero{margin-bottom:6px}
+.monsterrow{display:flex;gap:8px;flex-wrap:wrap}
+.monsterrow select{flex:1 1 160px;min-width:0}
+.monstersel{width:100%;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line,#bbb);background:var(--field,inherit);color:inherit}
+@media (max-width:600px){.bar:has(.badge.rulesetmonster){flex-wrap:wrap;row-gap:2px}.bar:has(.badge.rulesetmonster) h1{flex:1 1 auto;min-width:0}}

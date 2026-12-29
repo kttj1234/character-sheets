@@ -1254,6 +1254,8 @@
     if (t.npc === true) o.npc = true;
     if (t.anyMini === true) o.anyMini = true;   // v55
     if (typeof t.ftype === 'string' && t.ftype) o.ftype = t.ftype.slice(0, 40);
+    if (t.kind === 'pc' && typeof t.mmini === 'string' && window.CSMap.MINI_META[t.mmini]) o.mmini = t.mmini;   // v86: monster mini from the sheet
+    if (t.kind === 'pc' && typeof t.msize === 'string' && t.msize) o.msize = window.CSMap.normSize(t.msize);   // v86
     return o;
   }
   function syncMiniFromSummary(t, s, fam) {
@@ -1270,6 +1272,16 @@
       if ((t.miniRaceSeen || '') !== mr) { t.miniRaceSeen = mr; if (mr) t.miniRace = mr; else delete t.miniRace; changed = true; }
       var sx = s.sex === 'f' ? 'f' : 'm';
       if (t.sexSeen !== sx) { t.sexSeen = sx; t.sex = sx; changed = true; }   // the latest change wins (sheet or DM)
+    }
+    if (!fam) {   // v86: monster mini and creature size chosen on the sheet (Play as a monster)
+      var mmn = typeof s.mmini === 'string' && window.CSMap.MINI_META[s.mmini] ? s.mmini : '';
+      if ((t.mmini || '') !== mmn) { if (mmn) t.mmini = mmn; else delete t.mmini; changed = true; }
+      var msz = typeof s.msize === 'string' && s.msize ? window.CSMap.normSize(s.msize) : '';
+      if ((t.msizeSeen || '') !== msz) {   // the sheet's monster changed: follow its size (the DM can still change Size afterwards)
+        t.msizeSeen = msz;
+        if (msz) { t.msize = msz; t.size = msz; } else { delete t.msize; }
+        changed = true;
+      }
     }
     var mn = typeof s.mini === 'string' ? s.mini : '';
     if (mn && !(fam ? window.CSMap.MINI_META[mn] : window.CSMap.MINI_META[mn + '-m'])) mn = '';
@@ -2877,6 +2889,7 @@
     if (t.sexSeen === 'm' || t.sexSeen === 'f') o.sexSeen = t.sexSeen;
     if (typeof t.miniSeen === 'string' && /^[a-z-]{0,30}$/.test(t.miniSeen)) o.miniSeen = t.miniSeen;
     if (typeof t.miniRaceSeen === 'string' && /^[a-z-]{0,20}$/.test(t.miniRaceSeen)) o.miniRaceSeen = t.miniRaceSeen;
+    if (typeof t.msizeSeen === 'string' && /^[A-Za-z]{0,12}$/.test(t.msizeSeen)) o.msizeSeen = t.msizeSeen;   // v86
     if (typeof t.miniArt === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(t.miniArt) && t.miniArt.length < 200000) o.miniArt = t.miniArt;
     if (t.artMode === 'portrait' || t.artMode === 'mini') o.artMode = t.artMode;
     if (t.monster === true) o.monster = true;

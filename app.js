@@ -337,6 +337,91 @@ function createSheet(type) {
 function sheetName(s) { return (s.data.name || '').trim() || 'Unnamed ' + TYPES[s.type].label.toLowerCase(); }
 function sheetRuleset(s) { return s && s.ruleset === '2024' ? '2024' : '2014'; }
 function is2024Sheet(s) { return sheetRuleset(s) === '2024'; }
+/* v86: Play as a monster. A Custom (Monster) hero stores its monster in data.monster_hero (kept by Export / Import / Backup / Share). */
+function isMonsterHero(s) { return !!s && s.type === 'character' && !!s.data && typeof s.data.monster_hero === 'string' && !!s.data.monster_hero; }
+function monsterHeroesOn() { return !!ST.monsterHero && !!window.MONSTER_HEROES; }
+function monsterHeroList() { return window.MONSTER_HEROES ? window.MONSTER_HEROES.names : []; }
+function monsterHeroMini(name) { return String(name || '').toLowerCase().replace(/\s+/g, '-'); }
+function monsterHeroSize(name, rs) { var m = window.MONSTER_HEROES && window.MONSTER_HEROES.get(name, rs === '2024' ? '2024' : '2014'); return m ? m.size : ''; }
+function sgnNum(n) { return (n >= 0 ? '+' : '\u2212') + Math.abs(n); }
+function monsterHeroPrefill(sheet, name, rs) {
+  var M = window.MONSTER_HEROES && window.MONSTER_HEROES.get(name, rs);
+  if (!M) return false;
+  var d = sheet.data, A = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
+  d.monster_hero = name;
+  d.monster_hero_rs = rs === '2024' ? '2024' : '2014';
+  d.monster_hero_size = M.size || '';
+  if (!String(d.name || '').trim()) d.name = name;
+  d.race = name;
+  A.forEach(function (a) { var v = M.ab[a]; if (typeof v === 'number') { d[a] = String(v); d[a + '_mod'] = sgnNum(Math.floor((v - 10) / 2)); } });
+  d.prof_bonus = sgnNum(M.pb || 2);
+  A.forEach(function (a) {
+    var base = Math.floor((M.ab[a] - 10) / 2);
+    if (M.saves && typeof M.saves[a] === 'number') { d['save_' + a + '_p'] = true; d['save_' + a + '_v'] = sgnNum(M.saves[a]); }
+    else { delete d['save_' + a + '_p']; d['save_' + a + '_v'] = sgnNum(base); }
+  });
+  SKILLS.forEach(function (sk) {
+    var ab = sk[2].toLowerCase(), base = Math.floor((M.ab[ab] - 10) / 2);
+    if (M.skills && typeof M.skills[sk[0]] === 'number') { d['skill_' + sk[0] + '_p'] = true; d['skill_' + sk[0] + '_v'] = sgnNum(M.skills[sk[0]]); }
+    else { delete d['skill_' + sk[0] + '_p']; d['skill_' + sk[0] + '_v'] = sgnNum(base); }
+  });
+  if (typeof M.pp === 'number') d.passive_perception = String(M.pp);
+  d.initiative = sgnNum(Math.floor((M.ab.dex - 10) / 2));
+  d.ac = String(M.ac);
+  d.hp_max = String(M.hp); d.hp_current = String(M.hp);
+  if (M.hd) { d.hd_total = M.hd; d.hd_current = M.hd; }
+  d.speed = M.speed || '';
+  var atks = M.atk || [];
+  for (var i = 1; i <= 6; i++) { delete d['attack_' + i + '_name']; delete d['attack_' + i + '_bonus']; delete d['attack_' + i + '_damage']; }
+  atks.slice(0, 6).forEach(function (a, i) { d['attack_' + (i + 1) + '_name'] = a[0]; d['attack_' + (i + 1) + '_bonus'] = String(a[1]).replace('-', '\u2212'); d['attack_' + (i + 1) + '_damage'] = a[2]; });
+  if (atks.length > 6) d.attacks_notes = atks.slice(6).map(function (a) { return a[0] + ' ' + a[1] + ' (' + a[2] + ')'; }).join('\n');
+  var head = name + ' \u2014 ' + [M.size, M.type].filter(Boolean).join(' ') + (M.cr ? ', CR ' + M.cr : '') + ' (' + (rs === '2024' ? '2024' : '2014') + ' stat block)';
+  var fl = [head];
+  if (M.senses) fl.push('Senses: ' + M.senses);
+  (M.res || []).forEach(function (r) { fl.push(r); });
+  (M.feat || []).forEach(function (f) { fl.push(f); });
+  d.features = fl.join('\n');
+  var pl = ['Size: ' + (M.size || 'Medium')];
+  if (M.senses) pl.push('Senses: ' + M.senses);
+  pl.push('Languages: ' + (M.lang || '\u2014'));
+  d.proficiencies = pl.join('\n');
+  if (!d.mini_monster) d.mini_monster = M.mini || monsterHeroMini(name);
+  return true;
+}
+function monsterHeroPicker(sheet) {
+  var d = sheet.data, locked = isLocked(sheet), hero = isMonsterHero(sheet);
+  var wrap = el('div', { class: 'f full monsterhero', id: 'monster-hero-pick' });
+  var rs = d.monster_hero_rs === '2024' ? '2024' : '2014';
+  var sel = el('select', { id: 'monster-hero', class: 'monstersel', 'aria-label': 'Monster', disabled: locked },
+    [el('option', { value: '', text: hero ? d.monster_hero : '\u2014 Not a monster (normal character) \u2014' })].concat(
+    monsterHeroList().map(function (n) { var m = window.MONSTER_HEROES.get(n, '2014'); return el('option', { value: n, text: n + (m && m.size ? ' (' + m.size + ')' : '') }); })));
+  if (hero) sel.querySelector('option[value=""]').disabled = true;
+  sel.value = hero ? d.monster_hero : '';
+  var rsSel = el('select', { id: 'monster-hero-rs', class: 'monstersel', 'aria-label': 'Monster stat block', disabled: locked || hero },
+    [el('option', { value: '2014', text: '2014 stat block' }), el('option', { value: '2024', text: '2024 stat block' })]);
+  rsSel.value = rs;
+  sel.addEventListener('change', function () {
+    if (isLocked(sheet)) { route(); return; }
+    var n = sel.value;
+    if (!n) return;
+    if (!isMonsterHero(sheet)) {
+      monsterHeroPrefill(sheet, n, rsSel.value === '2024' ? '2024' : '2014');
+      touch(sheet); toast(n + ' hero created: Custom (Monster), stats filled in from the stat block', 3500);
+    } else {
+      d.monster_hero = n; d.race = n;
+      var m = window.MONSTER_HEROES.get(n, d.monster_hero_rs);
+      d.monster_hero_size = m ? m.size : '';
+      d.mini_monster = (m && m.mini) || monsterHeroMini(n);
+      touch(sheet); toast('Monster changed to ' + n + '. Stats were left as you edited them.', 3500);
+    }
+    route();
+  });
+  wrap.append(el('label', {}, [el('span', { class: 'lbl', text: 'Monster' }), el('div', { class: 'monsterrow' }, [sel, rsSel])]));
+  wrap.append(el('p', { class: 'phint', id: 'monster-hero-hint', text: hero
+    ? 'Custom (Monster) hero: locked to Custom. The stats calculator and race / class rules don\u2019t apply; edit every field by hand. Changing the monster changes its species and mini only.'
+    : 'Play as a monster: pick a monster to make this blank sheet a Custom (Monster) hero. Its stat block is copied in once as a starting point.' }));
+  return wrap;
+}
 function rules24() { return window.RULES_2024 || null; }
 function spells24() { return window.SPELLS_2024 || null; }
 function fam24() { return window.FAMILIARS_2024 || null; }
@@ -976,7 +1061,11 @@ function field(sheet, it) {
     })]);
   }
   var bb = sheet.type === 'character' && (it.k === 'race' || it.k === 'class_level') ? bookBadgeFor(sheet, it.k) : null;
-  return el('div', { class: cls + ctr }, [el('label', {}, [el('span', { class: 'lbl', text: lbl }, bb ? [bb] : null), inner])]);
+  var raceNode = el('div', { class: cls + ctr }, [el('label', {}, [el('span', { class: 'lbl', text: lbl }, bb ? [bb] : null), inner])]);
+  if (it.k === 'race' && sheet.type === 'character' && monsterHeroesOn()) {   // v86: Monster drop-down above Race
+    return el('div', { class: 'monsterhero-wrap' }, [monsterHeroPicker(sheet), raceNode]);
+  }
+  return raceNode;
 }
 function abilities(sheet) {
   var g = el('div', { class: 'grid' });
@@ -1416,7 +1505,7 @@ function viewList() {
       el('button', { class: 'open', onclick: function () { go('#/sheet/' + s.id); } }, [
         s.data.portrait ? el('img', { class: 'cardimg', src: s.data.portrait, alt: '' }) : null,
         el('div', { class: 't' }, [isLocked(s) ? lockGlyph(true, 'lockglyph cardlock') : null, sheetName(s)]),
-        el('div', { class: 'm' }, [el('span', { class: 'badge', text: t.label }), is2024Sheet(s) ? el('span', { class: 'badge ruleset2024', text: '2024' }) : null, sum]),
+        el('div', { class: 'm' }, [el('span', { class: 'badge', text: t.label }), isMonsterHero(s) ? el('span', { class: 'badge rulesetmonster', text: 'Custom (Monster)' }) : is2024Sheet(s) ? el('span', { class: 'badge ruleset2024', text: '2024' }) : null, sum]),
         famHomeTag(s),
         el('div', { class: 'm', text: 'Edited ' + fmtDate(s.updated) })
       ]),
@@ -1481,7 +1570,7 @@ function viewSheet(id) {
   var bar = el('div', { class: 'bar' }, [
     el('button', { class: 'back', id: 'back-btn', text: '‹ Sheets', onclick: function () { go('#/'); } }),
     el('h1', { id: 'sheet-title', text: sheetName(sheet) }),
-    is2024Sheet(sheet) ? el('span', { class: 'badge ruleset2024', id: 'sheet-ruleset-badge', text: '2024' }) : null,
+    isMonsterHero(sheet) ? el('span', { class: 'badge rulesetmonster', id: 'sheet-ruleset-badge', text: 'Custom (Monster)' }) : is2024Sheet(sheet) ? el('span', { class: 'badge ruleset2024', id: 'sheet-ruleset-badge', text: '2024' }) : null,
     statusEl,
     gearBtn(),
     lockBtn(sheet),
@@ -1514,7 +1603,7 @@ function viewSheet(id) {
     if (cur) growAll(cur);
     window.scrollTo(0, 0);
   }
-  autoBannerEl = ST.auto ? el('div', { class: 'autobanner', id: 'auto-banner' }) : null;
+  autoBannerEl = ST.auto && !isMonsterHero(sheet) ? el('div', { class: 'autobanner', id: 'auto-banner' }) : null;   // v86
   if (autoBannerEl) body.append(autoBannerEl);
   var und = sheet.type === 'character' ? getUndo(sheet.id) : null;
   if (und) body.append(el('div', { class: 'autobanner warn', id: 'undo-banner' }, [el('span', { class: 'abtxt', text: und.label + ' applied ' + fmtDate(und.at) + '.' }),
@@ -1782,7 +1871,7 @@ function normSettings(s) {
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true,
     snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true, props: s.props === true, wildlife: s.wildlife === true, maplib: s.maplib === true,
-    aoe: s.aoe === true, ruler: s.ruler === true, lights: s.lights === true, pins: s.pins === true, draw: s.draw === true, statuses: s.statuses === true, hazards: s.hazards === true, dragons: s.dragons === true, dmBoard: s.dmBoard === true, bookPagesDrawer: s.bookPagesDrawer === true, bookPageBadges: s.bookPageBadges === true, aiDm: s.aiDm === true };   // v80: AI Dungeon Master, off by default   // v70: Book Pages drawer and inline page badges, off by default   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
+    aoe: s.aoe === true, ruler: s.ruler === true, lights: s.lights === true, pins: s.pins === true, draw: s.draw === true, statuses: s.statuses === true, hazards: s.hazards === true, dragons: s.dragons === true, dmBoard: s.dmBoard === true, bookPagesDrawer: s.bookPagesDrawer === true, bookPageBadges: s.bookPageBadges === true, aiDm: s.aiDm === true, monsterHero: s.monsterHero === true };   // v86: Play as a monster, off by default   // v80: AI Dungeon Master, off by default   // v70: Book Pages drawer and inline page badges, off by default   // v52: map props and peeking wildlife, off by default   // v51: weather & atmosphere and map ping, off by default   // v41: map add-ons, off by default   // v34: Keep ghost tokens, off by default
 }
 var ST = getSettings();
 function setSettings(s) { ST = normSettings(s); try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(ST)); } catch (e) { /* ignore */ } }
@@ -1873,6 +1962,7 @@ function markAuto(sheet) {
    wrote last time. Anything else is a value the user typed: it is reported as a conflict and left alone. */
 function recalc(sheet) {
   if (!ST.auto) return [];
+  if (isMonsterHero(sheet)) return [];   // v86: Custom (Monster) heroes are hand-edited; no auto-math
   if (isLocked(sheet)) { markAuto(sheet); return []; }
   var d = sheet.data, der = derive(sheet), last = autoLast(sheet), conflicts = [], changed = false;
   Object.keys(der).forEach(function (k) {
@@ -1890,6 +1980,7 @@ function recalc(sheet) {
 }
 function afterEdit(sheet, key) {
   if (!ST.auto || isLocked(sheet)) return;
+  if (isMonsterHero(sheet)) return;   // v86
   if (derivedKeys(sheet).indexOf(key) >= 0) {
     var der = derive(sheet);
     if (!same(sheet.data[key], der[key])) { sheet.data['auto_keep_' + key] = true; touch(sheet); }
@@ -2379,6 +2470,7 @@ function bookFullTitle(refs) {
 }
 function bookBadgeFor(sheet, key) {
   if (!bookBadgesOn() || sheet.type !== 'character') return null;
+  if (isMonsterHero(sheet)) return null;   // v86: Custom (Monster) heroes have no Player's Handbook race / class pages
   var B = bookRefs(), r24 = is2024Sheet(sheet), d = sheet.data, bk = r24 ? 'PHB24' : 'PHB', ab = B.abbr(bk);
   if (key === 'race') {
     var rr = B.raceRef(d.race, r24);
@@ -2401,6 +2493,7 @@ function bookBadgeFor(sheet, key) {
 }
 function bookFeatBadges(sheet) {
   if (!bookBadgesOn() || sheet.type !== 'character') return null;
+  if (isMonsterHero(sheet)) return null;   // v86
   var B = bookRefs(), r24 = is2024Sheet(sheet), bk = r24 ? 'PHB24' : 'PHB';
   var feats = B.featsOnSheet(sheet.data, r24);
   if (!feats.length) return null;
@@ -2449,6 +2542,9 @@ function openBookPages(id) {
   var spellGroups = [];
   if (sheet.type === 'familiar') {
     row('Find Familiar', 'Familiar rules', [[bk, B.familiarPage(r24)]]);
+  } else if (isMonsterHero(sheet)) {   // v86
+    row('Monster', String(d.monster_hero), [['MM', 0]], 'Custom (Monster) hero: see this monster\u2019s stat block in the Monster Manual');
+    rows[rows.length - 1].refs = null;
   } else {
     var rr = B.raceRef(d.race, r24);
     if (String(d.race || '').trim()) row('Race / Species', String(d.race).trim(), rr ? rr.refs : null, rr ? rr.note : 'Custom race');
@@ -2523,7 +2619,7 @@ function openBookPages(id) {
 /* v43: Settings is organized into sections. The cog opens a section menu; a section opens inside the same modal with a Back button. */
 var SETTINGS_VIEW = 'menu', SETTINGS_QUERY = '';
 var SETTINGS_SECTIONS = [
-  { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink'] },
+  { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link, Play as a monster', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink', 'monsterHero'] },
   { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button, Book page references', keys: ['play', 'dice', 'lock', 'notesBtn', 'bookPagesDrawer', 'bookPageBadges'] },
   { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
   { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, AI Dungeon Master, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'aiDm', 'ghosts', 'dmBoard', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife', 'maplib', 'aoe', 'ruler', 'lights', 'pins', 'draw', 'statuses', 'hazards', 'dragons'] },
@@ -2616,6 +2712,7 @@ function renderSettings() {
     sw('set-auto', 'auto', 'Auto-math', 'Calculates modifiers, proficiency, skills, saves, passive Perception, initiative and spell DC/attack. Never overwrites numbers you typed without asking.'),
     sw('set-art', 'art', 'Character art', 'A "Create art from description" button next to the portrait photo picker. Uploading your own photo always works.'),
     sw('set-famlink', 'famlink', 'Familiar link', 'Link a familiar sheet to its character: a Familiar row on the character, a "Familiar of" line on the familiar, and a tag on the home screen. The sheets stay separate.'),
+    sw('set-monster-hero', 'monsterHero', 'Play as a monster', 'Make a playable hero whose species is a monster, like an Owlbear. New character > Blank sheet: a Monster drop-down appears above Race on the new sheet. Picking a monster makes a Custom (Monster) character and copies that monster\u2019s stats in once as a starting point; everything stays editable by hand. The Table mini card gets a Monster drop-down above Race. Off: the app stays exactly as before.'),
     ];
     if (id === 'playing') return [
     sw('set-play', 'play', 'Play mode', 'A Play tab on characters: HP, spell slots, hit dice, death saves, rests.'),
@@ -3953,6 +4050,10 @@ var LU_RELOCK = {};   // sheets unlocked just for a level up: lock again after a
 function getUndo(id) { try { return JSON.parse(localStorage.getItem(UNDO_KEY + id)); } catch (e) { return null; } }
 function classParts(cl) { var out = [], re = /([A-Za-z][A-Za-z'\u2019 -]*?)\s+(\d{1,2})\b/g, m; while ((m = re.exec(String(cl || '')))) { var n = +m[2]; if (n >= 1 && n <= 20) out.push({ name: m[1].trim(), level: n, index: m.index }); } return out; }
 function levelUp(sheet) {
+  if (isMonsterHero(sheet)) {   // v86: the level-up helper follows class rules, which don't apply to Custom (Monster) heroes
+    openModal('Level up', [el('p', { class: 'mmsg', id: 'lu-monster', text: '\u201c' + sheetName(sheet) + '\u201d is a Custom (Monster) hero. The Level up helper uses class rules, which don\u2019t apply to monster heroes \u2014 update HP, attacks and features on the sheet by hand.' }), el('button', { class: 'btn alt', text: 'Close', onclick: closeModal })]);
+    return;
+  }
   if (isLocked(sheet)) {
     openModal('Sheet is locked', [el('p', { class: 'mmsg', id: 'locked-levelup-msg', text: '"' + sheetName(sheet) + '" is locked. Unlock it to level up? It will be locked again afterwards.' }),
       el('button', { class: 'btn', id: 'lu-unlock', text: 'Unlock and level up', onclick: function () { closeModal(); setLocked(sheet, false); LU_RELOCK[sheet.id] = true; levelUp(sheet); } }),
@@ -5958,6 +6059,13 @@ function miniFamEntry(k) {
 }
 function miniOkClass(v) { return MINI_CLASS_KEYS.indexOf(v) >= 0 || v === 'adventurer'; }
 function miniOkFam(v) { return MINI_FAM_FORMS.some(function (f) { return miniFamVal(f) === v; }); }
+function miniSheetMonster(sheet) {   // v86: monster mini chosen on the sheet (or the monster hero's own monster)
+  var d = sheet.data || {};
+  if (sheet.type !== 'character') return '';
+  if (typeof d.mini_monster === 'string' && d.mini_monster && monsterHeroList().some(function (n) { return monsterHeroMini(n) === d.mini_monster; })) return d.mini_monster;
+  if (isMonsterHero(sheet)) return monsterHeroMini(d.monster_hero);
+  return '';
+}
 function miniSheetKey(sheet) {
   var d = sheet.data || {};
   if (sheet.type === 'familiar') {
@@ -5965,6 +6073,8 @@ function miniSheetKey(sheet) {
     var fe = miniFamEntry(miniFamOf(d.type) || miniFamOf(d.name) || 'owl');
     return fe ? miniFamVal(fe) : 'fam-owl';
   }
+  var mm = miniSheetMonster(sheet);
+  if (mm) return mm;   // v86
   var c = miniOkClass(d.mini_class) ? d.mini_class : (miniClassOf(d.class_level) || 'adventurer');
   var sx = d.mini_sex === 'f' ? 'f' : 'm';
   if (c === 'adventurer') return 'adventurer-' + sx;
@@ -5980,6 +6090,8 @@ function miniSummary(s, out) {
     out.cls = miniClassOf(d.class_level);
     out.sex = d.mini_sex === 'f' ? 'f' : 'm';
     if (miniOkClass(d.mini_class)) out.mini = d.mini_class;
+    var mmk = miniSheetMonster(s);   // v86: monster mini + creature size for the DM map
+    if (mmk) { out.mmini = mmk; var msz = monsterHeroSize(mmk.replace(/-/g, ' '), isMonsterHero(s) ? d.monster_hero_rs : '2014'); if (msz) out.msize = msz; }
     out.race = miniRaceOf(d.race);
     if (miniOkRace(d.mini_race)) out.miniRace = d.mini_race;
   }
@@ -6007,6 +6119,20 @@ function miniControl(sheet) {
           return el('button', { type: 'button', class: 'segb' + (sx === o[0] ? ' on' : ''), id: 'mini-sex-' + o[0], role: 'radio', 'aria-checked': String(sx === o[0]), text: o[1], disabled: locked,
             onclick: function () { if (isLocked(sheet) || sx === o[0]) return; d.mini_sex = o[0]; touch(sheet); render(); } });
         }))]));
+      if (monsterHeroesOn()) {   // v86: Monster drop-down above Race
+        var curM = typeof d.mini_monster === 'string' ? d.mini_monster : '';
+        var autoM = isMonsterHero(sheet) ? monsterHeroMini(d.monster_hero) : '';
+        var msel = el('select', { id: 'mini-monster', class: 'minisel', 'aria-label': 'Monster mini', disabled: locked },
+          [el('option', { value: '', text: autoM ? 'Auto: ' + d.monster_hero + ' (this hero\u2019s monster)' : 'None (use Race below)' })].concat(
+          monsterHeroList().map(function (n) { return el('option', { value: monsterHeroMini(n), text: n }); })));
+        msel.value = curM && monsterHeroList().some(function (n) { return monsterHeroMini(n) === curM; }) ? curM : '';
+        msel.addEventListener('change', function () {
+          if (isLocked(sheet)) { render(); return; }
+          if (msel.value) d.mini_monster = msel.value; else if (isMonsterHero(sheet)) d.mini_monster = monsterHeroMini(d.monster_hero); else delete d.mini_monster;
+          touch(sheet); render();
+        });
+        kids.push(el('label', { class: 'minifld' }, [el('span', { class: 'lbl', text: 'Monster' }), msel]));
+      }
       var rk = miniRaceOf(d.race);
       var rsel = el('select', { id: 'mini-race', class: 'minisel', 'aria-label': 'Race mini', disabled: locked },
         [el('option', { value: '', text: 'Auto: ' + (rk ? miniRaceLabel(rk) : 'Human') + ' (from race)' })].concat(

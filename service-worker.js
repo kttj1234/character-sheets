@@ -15,6 +15,7 @@ const FILES = [
   'familiars-2024.js',
   'monsters-2024.js',
   'book-refs.js',
+  'monster-heroes.js',
   'app.js',
   'styles.css',
   'manifest.webmanifest',

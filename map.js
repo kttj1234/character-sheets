@@ -250,6 +250,7 @@
       if (t.npc) return 'npc-townsfolk-' + msx;
       return 'monster';
     }
+    if (t.kind === 'pc' && !t.fam && typeof t.mmini === 'string' && MINI_META[t.mmini]) return t.mmini;   // v86: monster mini chosen on the sheet
     if (t.fam) {
       if (typeof t.mini === 'string' && MINI_META[t.mini]) return t.mini;
       var fk = famKey(t.ftype) || famKey(t.name) || 'owl';
@@ -294,7 +295,7 @@
   function rgbOf(c) { if (!validColor(c)) c = '#b3261e'; var n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
   function shade(c, f) { var r = rgbOf(c); return 'rgb(' + r.map(function (v) { return Math.max(0, Math.min(255, Math.round(v * f))); }).join(',') + ')'; }
   function tint(c, t) { var r = rgbOf(c); return 'rgb(' + r.map(function (v) { return Math.round(v + (255 - v) * t); }).join(',') + ')'; }
-  function sizeOf(t) { return t.size ? normSize(t.size) : (t.fam ? 'Tiny' : 'Medium'); }
+  function sizeOf(t) { return t.size ? normSize(t.size) : (t.fam ? 'Tiny' : (t.msize ? normSize(t.msize) : 'Medium')); }   // v86: monster heroes use their monster's size
   function figCells(t) {   // figure height in grid squares
     var s = sizeOf(t), n = FOOT[s];
     if (n > 1) return 1 + n;
