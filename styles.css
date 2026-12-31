@@ -1099,3 +1099,16 @@ body.aidmplayer{padding-bottom:190px}
 .monsterrow select{flex:1 1 160px;min-width:0}
 .monstersel{width:100%;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line,#bbb);background:var(--field,inherit);color:inherit}
 @media (max-width:600px){.bar:has(.badge.rulesetmonster){flex-wrap:wrap;row-gap:2px}.bar:has(.badge.rulesetmonster) h1{flex:1 1 auto;min-width:0}}
+
+/* v88: floating Equipment button and its pop-up */
+.equipfab.slot1{left:calc(70px + env(safe-area-inset-left))}
+.equipfab.slot2{left:calc(126px + env(safe-area-inset-left))}
+.equippopbody{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;background:var(--bg)}
+.equippopbody .coins{padding:14px 16px 12px;border-bottom:1px solid var(--line)}
+.equippopbody .coins input{width:100%;min-width:0;border-radius:8px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:inherit;font-size:16px;padding:9px 4px;text-align:center}
+.equippopfield,.equippopfield>label{flex:1;display:flex;flex-direction:column;margin:0;min-height:0}
+.equippopfield .lbl{padding:12px 16px 0}
+#equipment-pop-equipment{flex:1;min-height:180px;width:100%;border:0;outline:none;resize:none;background:var(--bg);color:var(--ink);font:inherit;font-size:17px;line-height:1.5;padding:8px 16px 14px}
+@media print{
+  .equipfab,.equippop{display:none !important}
+}

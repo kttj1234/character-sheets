@@ -246,6 +246,7 @@ function setStatus(kind) {
 function save(sheet) {
   try {
     localStorage.setItem(PREFIX + sheet.id, JSON.stringify(sheet));
+    if (equipPopEl && sheet && equipPopSheet && sheet.id === equipPopSheet.id) syncEquipmentPopup(sheet);
     return true;
   } catch (e) { return false; }
 }
@@ -488,6 +489,7 @@ function bindText(sheet, key, input) {
     if (key === 'name') { var h = document.getElementById('sheet-title'); if (h) h.textContent = sheetName(sheet); }
     touch(sheet);
     afterEdit(sheet, key);
+    if (equipPopEl) syncEquipmentPopup(sheet);
   });
 }
 function signBtn(input) {
@@ -1636,6 +1638,7 @@ function viewSheet(id) {
       : 'Makes a PDF of this familiar sheet. Print it, save it, or share it.' })
   ]));
   app.replaceChildren(bar, tabsEl, body, ST.dice ? fab() : '', ambDock() || '', notesFab(sheet) || '');
+  var eqb = equipmentFab(sheet); if (eqb) app.append(eqb);   // v88
   if (isLocked(sheet)) {
     body.classList.add('sheetlocked');
     panels.forEach(function (p) { if (p !== playPanel && p !== notesPanel) applySheetLock(p); });
@@ -1867,7 +1870,7 @@ function getSettings() {
 var SCENE_IDS = ['tavern', 'forest', 'dungeon', 'storm', 'campfire', 'ocean', 'market', 'battle'];
 function normSettings(s) {
   s = s || {};
-  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, notesBtn: s.notesBtn === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
+  return { play: s.play !== false, dice: s.dice !== false, auto: s.auto === true, build: s.build !== false, quick: s.quick !== false, level: s.level !== false, table: s.table === true, dm: s.dm === true, map: s.map === true, sounds: s.sounds === true, haptics: s.haptics !== false, art: s.art !== false, amb: s.amb === true, notesBtn: s.notesBtn === true, equipBtn: s.equipBtn === true, ambScene: SCENE_IDS.indexOf(s.ambScene) >= 0 ? s.ambScene : 'tavern',
     ambVol: typeof s.ambVol === 'number' && isFinite(s.ambVol) ? Math.max(0, Math.min(1, s.ambVol)) : 0.6, sndVol: typeof s.sndVol === 'number' && isFinite(s.sndVol) ? Math.max(0, Math.min(1, s.sndVol)) : 1,
     theme: s.theme === 'light' || s.theme === 'dark' ? s.theme : 'auto', lock: s.lock !== false, famlink: s.famlink !== false, ghosts: s.ghosts === true, clouds: s.clouds === true, birds: s.birds === true, minis: s.minis === true,
     snow: s.snow === true, rain: s.rain === true, mist: s.mist === true, embers: s.embers === true, tint: s.tint === true, ping: s.ping === true, props: s.props === true, wildlife: s.wildlife === true, maplib: s.maplib === true,
@@ -1886,6 +1889,7 @@ function setVal(sheet, key, val) {
     if (n.type === 'checkbox') n.checked = !!sheet.data[key];
     else if (n.value !== sheet.data[key]) { n.value = sheet.data[key]; if (n.tagName === 'TEXTAREA') grow(n); }
   });
+  if (equipPopEl) syncEquipmentPopup(sheet);
 }
 function num(v) { if (v == null) return NaN; var m = /[-+\u2212]?\s*\d+/.exec(String(v)); return m ? parseInt(m[0].replace(/\u2212/g, '-').replace(/\s/g, ''), 10) : NaN; }
 function sgn(n) { return (n >= 0 ? '+' : '') + n; }
@@ -2620,7 +2624,7 @@ function openBookPages(id) {
 var SETTINGS_VIEW = 'menu', SETTINGS_QUERY = '';
 var SETTINGS_SECTIONS = [
   { id: 'sheet', title: 'Sheet & building', desc: 'Builder, Quick character, Level-up, Auto-math, Character art, Familiar link, Play as a monster', keys: ['build', 'quick', 'level', 'auto', 'art', 'famlink', 'monsterHero'] },
-  { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button, Book page references', keys: ['play', 'dice', 'lock', 'notesBtn', 'bookPagesDrawer', 'bookPageBadges'] },
+  { id: 'playing', title: 'Playing', desc: 'Play mode, Dice roller, Lock mode, Notes button, Book page references', keys: ['play', 'dice', 'lock', 'notesBtn', 'equipBtn', 'bookPagesDrawer', 'bookPageBadges'] },
   { id: 'sound', title: 'Sound & feel', desc: 'Sounds, Ambient soundscapes, Haptics', keys: ['sounds', 'amb', 'haptics'] },
   { id: 'table', title: 'Table & DM', desc: 'Table connect, Table map, DM tools, AI Dungeon Master, Keep ghost tokens, Map add-ons', keys: ['table', 'map', 'dm', 'aiDm', 'ghosts', 'dmBoard', 'clouds', 'birds', 'minis', 'snow', 'rain', 'mist', 'embers', 'tint', 'ping', 'props', 'wildlife', 'maplib', 'aoe', 'ruler', 'lights', 'pins', 'draw', 'statuses', 'hazards', 'dragons'] },
   { id: 'backup', title: 'Backup & data', desc: 'Export all / Import, Back up all / Restore', keys: [] }
@@ -2648,6 +2652,7 @@ function renderSettings() {
     'set-book-pages-drawer': function () { return sw('set-book-pages-drawer', 'bookPagesDrawer', 'Book Pages drawer', 'A Book Pages button on each character sheet (and familiar sheet). It opens a page-number cheat sheet for that character: race, class & subclass, background, feats and spells, using the 2014 or 2024 book that matches the sheet, plus quick table rules pages and your own page notes.'); },
     'set-book-page-badges': function () { return sw('set-book-page-badges', 'bookPageBadges', 'Inline page badges', 'Small muted page tags (for example "PHB p. 112") next to Race, Class & level, Background, feats and each spell on the character sheet. Printed PDFs stay unchanged.'); },
     'set-notesbtn': function () { return sw('set-notesbtn', 'notesBtn', 'Notes button', 'A floating 📝 Notes button on character and familiar screens, next to the Ambient noise button. It opens the same notes as the Notes button on the home-screen card, in a pop-up over the current screen; closing it returns you to where you were.'); },
+    'set-equipbtn': function () { return sw('set-equipbtn', 'equipBtn', 'Floating equipment button', 'A floating 🎒 Equipment button on character sheets, next to the Notes button. It opens the same equipment and coins as the Combat tab, and you can edit them even when the sheet is locked.'); },
     'set-haptics': function () { return sw('set-haptics', 'haptics', 'Haptics', 'A buzz on rolls, stronger for a natural 20 or 1.', function () { haptic(HAP.roll); }); },
     'set-table': function () { return sw('set-table', 'table', 'Table connect', 'Adds "Join table" to each character on the home screen: join the DM\u2019s session with a code or QR. Your character shares only a short summary (name, portrait, HP, AC, conditions, spell slots, concentration), never the full sheet or notes.'); },
     'set-map': function () { return sw('set-map', 'map', 'Table map', 'Shows a "Map" button on a character that has joined the table: see the DM’s table map, tokens and fog of war. On the DM page it adds a Map tab.'); },
@@ -2719,6 +2724,7 @@ function renderSettings() {
     sw('set-dice', 'dice', 'Dice roller', 'Tap skills, saves, abilities, initiative and attacks to roll. Adds the dice tray button.'),
     sw('set-lock', 'lock', 'Lock mode', 'A padlock button on each sheet. A locked sheet keeps its stats read-only so they are not changed by accident; Play, dice, conditions, share and print still work.'),
     sw('set-notesbtn', 'notesBtn', 'Notes button', 'A floating 📝 Notes button on character and familiar screens, next to the Ambient noise button. It opens the same notes as the Notes button on the home-screen card, in a pop-up over the current screen; closing it returns you to where you were.'),
+    sw('set-equipbtn', 'equipBtn', 'Floating equipment button', 'A floating 🎒 Equipment button on character sheets, next to the Notes button. It opens the same equipment and coins as the Combat tab, and you can edit them even when the sheet is locked.'),
     sw('set-book-pages-drawer', 'bookPagesDrawer', 'Book Pages drawer', 'A Book Pages button on each character sheet (and familiar sheet). It opens a page-number cheat sheet for that character: race, class & subclass, background, feats and spells, using the 2014 or 2024 book that matches the sheet, plus quick table rules pages and your own page notes.'),
     sw('set-book-page-badges', 'bookPageBadges', 'Inline page badges', 'Small muted page tags (for example "PHB p. 112") next to Race, Class & level, Background, feats and each spell on the character sheet. Printed PDFs stay unchanged.'),
     ];
@@ -2780,7 +2786,7 @@ function renderSettings() {
           if ('backup data export all import back up restore'.indexOf(q) >= 0 || sec.title.toLowerCase().indexOf(q) >= 0) hits.push(el('h3', { class: 'setsub', text: 'Backup & data' }), backupBlock());
           return;
         }
-        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn', 'set-book-pages-drawer', 'set-book-page-badges'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ai-dm', 'set-ghosts', 'set-dm-board', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib', 'set-aoe', 'set-ruler', 'set-lights', 'set-pins', 'set-draw', 'set-statuses', 'set-hazards', 'set-dragons'] }[sec.id];
+        var ids = { sheet: ['set-build', 'set-quick', 'set-level', 'set-auto', 'set-art', 'set-famlink'], playing: ['set-play', 'set-dice', 'set-lock', 'set-notesbtn', 'set-equipbtn', 'set-book-pages-drawer', 'set-book-page-badges'], sound: ['set-sounds', 'set-amb', 'set-haptics'], table: ['set-table', 'set-map', 'set-dm', 'set-ai-dm', 'set-ghosts', 'set-dm-board', 'set-clouds', 'set-birds', 'set-minis', 'set-snow', 'set-rain', 'set-mist', 'set-embers', 'set-tint', 'set-ping', 'set-props', 'set-wildlife', 'set-maplib', 'set-aoe', 'set-ruler', 'set-lights', 'set-pins', 'set-draw', 'set-statuses', 'set-hazards', 'set-dragons'] }[sec.id];
         ids.forEach(function (sid) {
           var row = sid === 'set-amb' ? ambSettingsBlock()[0] : (SW[sid] ? SW[sid]() : null);
           if (!row) return;
@@ -4860,6 +4866,121 @@ function openNotesPopup(id) {
   document.body.append(pop);
   setTimeout(function () { try { ta.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
 }
+/* v88: floating Equipment button (Settings > Playing > Floating equipment button, off by default).
+   Edits the same Combat > Equipment data. Like floating Notes, this pop-up stays editable on a locked sheet. */
+var equipPopEl = null, equipPopSheet = null, equipPopInputs = {};
+function equipmentBlock(sheet) {
+  if (!sheet || !TYPES[sheet.type]) return null;
+  var found = null;
+  TYPES[sheet.type].tabs.forEach(function (t) {
+    t.blocks.forEach(function (b) {
+      if (!found && b.items.some(function (it) { return it.k === 'equipment'; })) found = b;
+    });
+  });
+  return found;
+}
+function equipmentFields(sheet) {
+  var blk = equipmentBlock(sheet), out = [];
+  if (!blk) return out;
+  blk.items.forEach(function (it) {
+    if (it.t === 'coins') ['cp', 'sp', 'ep', 'gp', 'pp'].forEach(function (c) { out.push({ k: c, l: c.toUpperCase(), coin: true }); });
+    else if (it.k) out.push({ k: it.k, l: it.l, rows: it.rows, area: it.t === 'area' });
+  });
+  return out;
+}
+function equipmentFab(sheet) {
+  if (!ST.equipBtn || !equipmentBlock(sheet)) return null;
+  var slot = (ST.amb ? 1 : 0) + (ST.notesBtn ? 1 : 0);
+  return el('button', { type: 'button', class: 'ambbtn equipfab slot' + slot, id: 'equipment-fab', 'aria-label': 'Equipment for ' + sheetName(sheet), title: 'Equipment',
+    text: '\uD83C\uDF92', onclick: function () { openEquipmentPopup(sheet); } });
+}
+function syncEquipmentPopup(sheet) {
+  if (!equipPopEl || !equipPopSheet || !sheet || sheet.id !== equipPopSheet.id) return;
+  Object.keys(equipPopInputs).forEach(function (k) {
+    if (!Object.prototype.hasOwnProperty.call(sheet.data, k) && sheet !== equipPopSheet) return;
+    var v = sheet.data[k] == null ? '' : String(sheet.data[k]);
+    if (equipPopInputs[k].value !== v) equipPopInputs[k].value = v;
+    if (sheet !== equipPopSheet) equipPopSheet.data[k] = v;
+  });
+}
+function closeEquipmentPopup() {
+  if (!equipPopEl) return;
+  equipPopEl.remove();
+  equipPopEl = null; equipPopSheet = null; equipPopInputs = {};
+}
+function openEquipmentPopup(sheet) {
+  if (!ST.equipBtn || !equipmentBlock(sheet)) return;
+  closeEquipmentPopup();
+  var stored = loadOne(sheet.id); if (!stored) return;
+  var fields = equipmentFields(sheet), coinBox = el('div', { class: 'coins' }), body = el('div', { class: 'equippopbody' });
+  var st = el('span', { class: 'nedst', id: 'equipment-pop-status', text: 'Saved automatically' });
+  equipPopSheet = sheet;
+  var first = null;
+  fields.forEach(function (f) {
+    var inp;
+    if (f.area) inp = el('textarea', { id: 'equipment-pop-' + f.k, rows: f.rows || 3, autocapitalize: 'sentences', 'aria-label': f.l });
+    else inp = el('input', { id: 'equipment-pop-' + f.k, type: 'text', inputmode: f.coin ? 'numeric' : 'text', autocomplete: 'off', autocorrect: 'off',
+      autocapitalize: f.coin ? 'off' : 'words', spellcheck: 'false', enterkeyhint: 'done', 'aria-label': f.l,
+      onkeydown: function (e) { if (e.key === 'Enter') e.target.blur(); } });
+    inp.value = sheet.data[f.k] == null ? '' : String(sheet.data[f.k]);
+    equipPopInputs[f.k] = inp;
+    inp.addEventListener('input', function () {
+      if (!ST.equipBtn || equipPopSheet !== sheet) return;
+      if (!equipmentFields(sheet).some(function (x) { return x.k === f.k; })) return;
+      var latest = loadOne(sheet.id);
+      if (!latest) { st.textContent = 'NOT SAVED \u2013 sheet not found'; return; }
+      var v = inp.value;
+      sheet.data[f.k] = v;
+      // Floating Notes and Book Pages save their text separately; keep the open sheet in step.
+      [NOTES_KEY, BOOK_NOTES_KEY].forEach(function (nk) {
+        if (Object.prototype.hasOwnProperty.call(latest.data, nk)) sheet.data[nk] = latest.data[nk];
+        else delete sheet.data[nk];
+      });
+      // Save only this equipment field onto the latest stored sheet, preserving notes and the lock.
+      latest.data[f.k] = v;
+      latest.updated = Date.now();
+      sheet.updated = latest.updated;
+      var ok = save(latest);
+      setStatus(ok ? 'ok' : 'err');
+      st.textContent = ok ? 'Saved \u2713' : 'NOT SAVED \u2013 storage full?';
+      (REG[f.k] || []).forEach(function (n) {
+        if (n.value !== v) { n.value = v; if (n.tagName === 'TEXTAREA' && n.offsetParent !== null) grow(n); }
+      });
+    });
+    if (f.coin) {
+      if (!coinBox.parentNode) body.append(coinBox);
+      coinBox.append(el('label', {}, [el('span', { class: 'lbl', text: f.l }), inp]));
+    } else {
+      body.append(el('div', { class: 'f full equippopfield' }, [el('label', {}, [el('span', { class: 'lbl', text: f.l }), inp])]));
+      if (!first) first = inp;
+    }
+  });
+  function close() {
+    closeEquipmentPopup();
+    var b = document.getElementById('equipment-fab');
+    if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+  }
+  var done = el('button', { type: 'button', class: 'btn', id: 'equipment-pop-done', text: 'Done', onclick: close });
+  var pop = el('div', { class: 'modal notespop equippop', id: 'equipment-popup', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Equipment: ' + sheetName(sheet),
+    onclick: function (e) { if (e.target === pop) close(); },
+    onkeydown: function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'Tab') {
+        var items = Array.prototype.slice.call(pop.querySelectorAll('button, input, textarea'));
+        if (!items.length) return;
+        var a = items[0], z = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+        else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      }
+    } }, [
+    el('div', { class: 'mbox' }, [
+      el('div', { class: 'nedbar' }, [el('div', { class: 'nedtitle' }, [el('h2', { text: 'Equipment' }), el('small', { text: sheetName(sheet) })]), done]),
+      body, el('div', { class: 'nedfoot' }, [st])])]);
+  equipPopEl = pop;
+  document.body.append(pop);
+  setTimeout(function () { try { if (equipPopEl === pop && first) first.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
+}
+
 function ambDock() {
   if (!ST.amb) return null;
   ambBtnEl = el('button', { class: 'ambbtn', id: 'amb-btn', 'aria-label': 'Soundscapes', title: 'Soundscapes', onclick: ambPanel });
@@ -5944,6 +6065,7 @@ function fbPortrait(W, rerender) {
 
 /* ---------- routing & boot ---------- */
 function route() {
+  if (equipPopEl) closeEquipmentPopup();
   var h = location.hash, m = /^#\/sheet\/([A-Za-z0-9_-]+)$/.exec(h), im = /^#\/import\/([A-Za-z0-9_-]+)$/.exec(h);
   if (m) viewSheet(m[1]);
   else if (im) importShared(im[1]);
