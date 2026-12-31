@@ -1180,3 +1180,17 @@ body.aidmplayer{padding-bottom:190px}
 #fx-card .fxtile input[type=range]{max-width:100%;min-height:36px}
 #fx-card .fxtile > :last-child{margin-bottom:0}
 @media(max-width:480px){#fx-card .fxtile .segb{padding:0 8px}}
+
+/* v94: Map text boxes tile */
+.tbaddontile .tbtext{display:block;width:100%;min-height:88px;margin:4px 0 2px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:inherit;resize:vertical;box-sizing:border-box}
+.tbaddontile .tbhint{margin:0 0 4px}
+.tbaddontile .tbalign .btn{min-width:64px}
+.tbaddontile input[type=range]{flex:1 1 120px;min-width:0;max-width:100%}
+.tbaddontile #tb-size-out{min-width:2.5em;font-variant-numeric:tabular-nums}
+.tbaddontile .tbcolor{width:44px;height:36px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--field)}
+.tbaddontile .tbpresetshd{margin:10px 0 2px;font-size:14px}
+.tbaddontile #tb-preset-name{flex:1 1 140px;min-height:40px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);font:inherit}
+.tbaddontile .tbrow.on{outline:2px solid #ffb300;outline-offset:1px;border-radius:8px}
+.tbaddontile .tbrow{flex-wrap:wrap}
+.tbaddontile .tbrowvis{flex:0 1 auto}
+.tbaddontile #tb-preset-pick{flex:1 1 150px;max-width:100%}

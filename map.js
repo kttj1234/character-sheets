@@ -564,6 +564,10 @@
       }
       ctx.restore();
     }
+    if (A && A.drawTexts && ((view.texts && view.texts.length) || view.textPreview)) {   // v94: text boxes on top of everything
+      canvas.__csRedraw = redraw || null;
+      A.drawTexts(canvas, view.texts || [], { dm: !!view.dm, sel: view.textSel || '', handles: !!view.textHandles, animate: !view.dm, preview: view.textPreview || null });
+    } else if (A && A.drawTexts) { canvas.removeAttribute('data-texts'); canvas.__tbT = false; if (canvas.__tbSeen) canvas.__tbSeen = {}; }
     if (A && view.pins && view.pins.length) {
       var visPins = view.dm ? view.pins : view.pins.filter(function (p) { return !p.dmOnly && !isFogged(fog, p.x, p.y); });
       A.drawPins(ctx, visPins, W, H, cols, !!view.dm);

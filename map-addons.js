@@ -1217,6 +1217,199 @@
     else { ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
   }
 
+  /* v94: map text boxes. Positions and sizes are fractions of the map, so every screen draws them alike. */
+  var TEXT_FONTS = {
+    medieval: { label: 'Medieval', css: '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif', weight: '600' },
+    hand: { label: 'Handwritten', css: '"Segoe Script", "Bradley Hand", "Brush Script MT", "Lucida Handwriting", "Comic Sans MS", cursive', weight: '400' },
+    plain: { label: 'Plain', css: 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif', weight: '500' }
+  };
+  var TEXT_FONT_ORDER = ['medieval', 'hand', 'plain'];
+  var TEXT_MAX = 40, TEXT_LEN = 2000;
+  function tbNum(v, d, lo, hi) { v = Number(v); if (!isFinite(v)) return d; return Math.max(lo, Math.min(hi, v)); }
+  function cleanTexts(list) {
+    if (!Array.isArray(list)) return [];
+    var out = [];
+    list.slice(0, TEXT_MAX).forEach(function (t, i) {
+      if (!t || typeof t !== 'object') return;
+      var o = {
+        id: typeof t.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(t.id) ? t.id : 'tb-' + i + '-' + Math.random().toString(36).slice(2, 7),
+        text: typeof t.text === 'string' ? t.text.replace(/\r\n?/g, '\n').slice(0, TEXT_LEN) : '',
+        x: tbNum(t.x, 0.1, 0, 0.98), y: tbNum(t.y, 0.1, 0, 0.98),
+        w: tbNum(t.w, 0.3, 0.02, 1), h: tbNum(t.h, 0.15, 0.02, 1),
+        align: t.align === 'left' || t.align === 'right' ? t.align : 'center',
+        size: tbNum(t.size, 4, 1, 20),
+        font: TEXT_FONTS[t.font] ? t.font : 'medieval',
+        color: typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color) ? t.color.toLowerCase() : '#2b1a0e',
+        outline: t.outline === true,
+        dmOnly: t.dmOnly === true,
+        hidden: t.hidden === true,
+        reveal: t.reveal === 'fade' || t.reveal === 'type' ? t.reveal : 'none',
+        rev: Math.round(tbNum(t.rev, 0, 0, 1e9))
+      };
+      o.x = Math.min(o.x, 1 - o.w); o.y = Math.min(o.y, 1 - o.h);
+      out.push(o);
+    });
+    return out;
+  }
+  function tbLum(hex) {
+    var r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+  function tbWrap(ctx, text, maxW) {
+    var lines = [];
+    String(text || '').split('\n').forEach(function (para) {
+      var words = para.split(/[ \t]+/), cur = '';
+      words.forEach(function (word) {
+        var trial = cur ? cur + ' ' + word : word;
+        if (ctx.measureText(trial).width <= maxW || !cur) {
+          if (!cur && ctx.measureText(word).width > maxW && word.length > 1) {
+            var piece = '';
+            for (var i = 0; i < word.length; i++) {
+              if (piece && ctx.measureText(piece + word[i]).width > maxW) { lines.push(piece); piece = ''; }
+              piece += word[i];
+            }
+            cur = piece;
+          } else cur = trial;
+        } else { lines.push(cur); cur = word; }
+      });
+      lines.push(cur);
+    });
+    return lines;
+  }
+  function textLayout(ctx, t, W, H) {
+    var bx = t.x * W, by = t.y * H, bw = t.w * W, bh = t.h * H;
+    var f = TEXT_FONTS[t.font] || TEXT_FONTS.medieval;
+    var px = Math.max(4, (t.size || 4) / 100 * W);
+    var pad = Math.max(2, px * 0.3);
+    ctx.font = f.weight + ' ' + px + 'px ' + f.css;
+    var lines = tbWrap(ctx, t.text, Math.max(4, bw - pad * 2));
+    var lh = px * 1.25;
+    return { bx: bx, by: by, bw: bw, bh: bh, px: px, pad: pad, lines: lines, lh: lh, font: ctx.font };
+  }
+  function drawOneText(ctx, t, W, H, opts) {
+    var L = textLayout(ctx, t, W, H);
+    var alpha = opts.alpha == null ? 1 : opts.alpha;
+    var chars = opts.chars == null ? Infinity : opts.chars;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(L.bx, L.by, L.bw, L.bh); ctx.clip();
+    ctx.globalAlpha = alpha * (opts.dim ? 0.4 : 1);
+    ctx.font = L.font;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    var total = L.lines.length * L.lh;
+    var top = L.by + Math.max(L.pad * 0.5, (L.bh - total) / 2);
+    var left = L.bx + L.pad, right = L.bx + L.bw - L.pad, mid = L.bx + L.bw / 2;
+    var light = tbLum(t.color) > 0.55;
+    var used = 0;
+    L.lines.forEach(function (line, i) {
+      var shown = line;
+      if (chars !== Infinity) {
+        var remain = chars - used;
+        used += line.length + 1;
+        if (remain <= 0) return;
+        shown = line.slice(0, remain);
+      }
+      var full = ctx.measureText(line).width;
+      var x = t.align === 'left' ? left : t.align === 'right' ? right - full : mid - full / 2;
+      var y = top + i * L.lh + (L.lh - L.px) / 2;
+      if (t.outline) {
+        ctx.save();
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(1.5, L.px * 0.16);
+        ctx.strokeStyle = light ? 'rgba(0,0,0,.85)' : 'rgba(255,250,235,.92)';
+        ctx.shadowColor = light ? 'rgba(0,0,0,.7)' : 'rgba(255,250,235,.85)';
+        ctx.shadowBlur = L.px * 0.25;
+        ctx.strokeText(shown, x, y);
+        ctx.restore();
+      }
+      ctx.fillStyle = t.color;
+      ctx.fillText(shown, x, y);
+    });
+    ctx.restore();
+    if (opts.dm) {
+      ctx.save();
+      var sel = opts.sel === t.id;
+      ctx.lineWidth = Math.max(1, W / 700) * (sel ? 2.2 : 1.2);
+      ctx.strokeStyle = sel ? '#ffb300' : t.hidden ? 'rgba(120,120,120,.9)' : t.dmOnly ? 'rgba(120,70,200,.95)' : 'rgba(40,90,160,.55)';
+      ctx.setLineDash(t.hidden ? [3, 5] : t.dmOnly ? [8, 5] : sel ? [] : [4, 4]);
+      ctx.strokeRect(L.bx, L.by, L.bw, L.bh);
+      ctx.setLineDash([]);
+      var tag = t.hidden ? 'Hidden' : t.dmOnly ? 'DM only' : '';
+      if (tag) {
+        var tp = Math.max(9, Math.min(16, W / 70));
+        ctx.font = '700 ' + tp + 'px system-ui, sans-serif';
+        var tw = ctx.measureText(tag).width;
+        var ty = Math.max(0, L.by - tp * 1.3);
+        ctx.fillStyle = t.hidden ? 'rgba(70,70,70,.9)' : 'rgba(90,50,170,.92)';
+        ctx.fillRect(L.bx, ty, tw + tp * 0.6, tp * 1.3);
+        ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+        ctx.fillText(tag, L.bx + tp * 0.3, ty + tp * 0.65);
+      }
+      if (sel && opts.handles) {
+        var hs = Math.max(7, Math.min(16, W / 80));
+        [[L.bx, L.by], [L.bx + L.bw, L.by], [L.bx, L.by + L.bh], [L.bx + L.bw, L.by + L.bh]].forEach(function (c) {
+          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ffb300'; ctx.lineWidth = 2;
+          ctx.fillRect(c[0] - hs / 2, c[1] - hs / 2, hs, hs); ctx.strokeRect(c[0] - hs / 2, c[1] - hs / 2, hs, hs);
+        });
+      }
+      ctx.restore();
+    }
+  }
+  function tbReduced() { try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+  /* Reveal state lives on each canvas: a box animates when it first shows there or when its rev changes (re-shown). */
+  function textRevealState(canvas, t, animate, now) {
+    var st = canvas.__tbSeen || (canvas.__tbSeen = {});
+    var s = st[t.id];
+    if (!animate || t.reveal === 'none' || tbReduced()) { st[t.id] = { rev: t.rev, start: -1 }; return { alpha: 1, chars: Infinity, busy: false }; }
+    if (!s || s.rev !== t.rev || s.reveal !== t.reveal) { s = st[t.id] = { rev: t.rev, reveal: t.reveal, start: now }; }
+    if (s.start < 0) return { alpha: 1, chars: Infinity, busy: false };
+    var el = now - s.start;
+    if (t.reveal === 'fade') {
+      var a = Math.min(1, el / 1400);
+      return { alpha: a, chars: Infinity, busy: a < 1 };
+    }
+    var n = String(t.text || '').length, dur = Math.min(9000, Math.max(600, n * 45));
+    var c = Math.floor(n * Math.min(1, el / dur));
+    return { alpha: 1, chars: c, busy: el < dur };
+  }
+  function drawTexts(canvas, list, opts) {
+    opts = opts || {};
+    var ctx = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+    var now = (window.performance && performance.now()) || Date.now();
+    var busy = false, drawn = [], present = {};
+    (list || []).forEach(function (t) {
+      if (!t) return;
+      present[t.id] = true;
+      if (!opts.dm && (t.hidden || t.dmOnly)) return;
+      var rv = textRevealState(canvas, t, !!opts.animate && !opts.dm, now);
+      if (rv.busy) busy = true;
+      drawOneText(ctx, t, W, H, { dm: !!opts.dm, sel: opts.sel, handles: opts.handles, dim: !!opts.dm && t.hidden, alpha: rv.alpha, chars: rv.chars });
+      drawn.push({ id: t.id, alpha: Math.round(rv.alpha * 100) / 100, chars: rv.chars === Infinity ? -1 : rv.chars, reveal: t.reveal });
+    });
+    if (canvas.__tbSeen) Object.keys(canvas.__tbSeen).forEach(function (k) { if (!present[k]) delete canvas.__tbSeen[k]; });
+    if (opts.preview) {
+      var p = opts.preview;
+      ctx.save(); ctx.strokeStyle = '#ffb300'; ctx.lineWidth = Math.max(1.5, W / 600); ctx.setLineDash([7, 5]);
+      ctx.strokeRect(Math.min(p.x0, p.x1) * W, Math.min(p.y0, p.y1) * H, Math.abs(p.x1 - p.x0) * W, Math.abs(p.y1 - p.y0) * H);
+      ctx.restore();
+    }
+    canvas.setAttribute('data-texts', JSON.stringify(drawn));
+    if (busy) startTextLoop(canvas); else stopTextLoop(canvas);
+  }
+  function startTextLoop(canvas) {
+    if (canvas.__tbT) return;
+    canvas.__tbT = true;
+    (function step() {
+      if (!canvas.__tbT) return;
+      if (!canvas.isConnected) { stopTextLoop(canvas); return; }
+      if (!document.hidden && canvas.__csView && canvas.__csView.texts && canvas.__csView.texts.length && canvas.__csRedraw) {
+        try { canvas.__csRedraw(); } catch (e) { /* ignore */ }
+      }
+      requestAnimationFrame(step);
+    })();
+  }
+  function stopTextLoop(canvas) { canvas.__tbT = false; }
+
   window.CSAddons = {
     AOE_SHAPES: AOE_SHAPES, AOE_SIZES: AOE_SIZES, AOE_COLORS: AOE_COLORS, cleanAoe: cleanAoe, drawAoe: drawAoe,
     measureDist: measureDist, drawRuler: drawRuler,
@@ -1225,6 +1418,7 @@
     DRAW_COLORS: DRAW_COLORS, DRAW_WIDTHS: DRAW_WIDTHS, cleanStrokes: cleanStrokes, drawStrokes: drawStrokes,
     STATUS_DEFS: STATUS_DEFS, STATUS_ORDER: STATUS_ORDER, cleanStatuses: cleanStatuses, drawTokenStatuses: drawTokenStatuses,
     HAZARD_KINDS: HAZARD_KINDS, HAZARD_ORDER: HAZARD_ORDER, HAZARD_SIZES: HAZARD_SIZES, cleanHazards: cleanHazards, drawHazards: drawHazards,
+    TEXT_FONTS: TEXT_FONTS, TEXT_FONT_ORDER: TEXT_FONT_ORDER, cleanTexts: cleanTexts, drawTexts: drawTexts, textLayout: textLayout,   // v94
     DRAGON_STYLES: DRAGON_STYLES, DRAGON_KEYS: DRAGON_KEYS, drawDragon: drawDragon
   };
 })();
