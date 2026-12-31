@@ -1244,6 +1244,10 @@
         dmOnly: t.dmOnly === true,
         hidden: t.hidden === true,
         reveal: t.reveal === 'fade' || t.reveal === 'type' ? t.reveal : 'none',
+        typeSpeed: t.typeSpeed == null ? 22 : tbNum(t.typeSpeed, 22, 5, 120),   // v95
+        autoScroll: t.autoScroll === true,
+        scrollSpeed: t.scrollSpeed == null ? 0.5 : tbNum(t.scrollSpeed, 0.5, 0.2, 3),
+        scrollLoop: t.scrollLoop !== false,
         rev: Math.round(tbNum(t.rev, 0, 0, 1e9))
       };
       o.x = Math.min(o.x, 1 - o.w); o.y = Math.min(o.y, 1 - o.h);
@@ -1286,6 +1290,65 @@
     var lh = px * 1.25;
     return { bx: bx, by: by, bw: bw, bh: bh, px: px, pad: pad, lines: lines, lh: lh, font: ctx.font };
   }
+  function tbScrollMetrics(L) {
+    var total = L.lines.length * L.lh;
+    var top = L.by + Math.max(L.pad * 0.5, (L.bh - total) / 2);
+    var bottom = L.by + L.bh;
+    var max = total > L.bh - L.pad ? Math.max(0, top + total + L.pad * 0.5 - bottom) : 0;
+    return { top: top, max: max };
+  }
+  // v95: independent scroll clock. Offset is stored in lines so it is consistent at every resolution.
+  function textScrollState(canvas, t, ctx, W, H, animate, now, rv) {
+    var all = canvas.__tbScroll || (canvas.__tbScroll = {});
+    if (!t.autoScroll) { delete all[t.id]; return { offset: 0, busy: false, max: 0 }; }
+    var L = textLayout(ctx, t, W, H), m = tbScrollMetrics(L);
+    if (m.max <= 0.5) { delete all[t.id]; return { offset: 0, busy: false, max: 0 }; }
+    if (!animate) return { offset: 0, busy: false, max: m.max };
+    var s = all[t.id];
+    if (!s || s.rev !== t.rev) s = all[t.id] = { rev: t.rev, last: now, phase: 'top', waited: 0, lines: 0 };
+    var dt = Math.max(0, Math.min(250, now - s.last));
+    s.last = now;
+    var maxLines = m.max / L.lh;
+    var speed = t.scrollSpeed == null ? 0.5 : Number(t.scrollSpeed);
+    if (!isFinite(speed) || speed <= 0) speed = 0.5;
+    var loop = t.scrollLoop !== false;
+    var typing = t.reveal === 'type' && rv.chars !== Infinity && rv.busy;
+    if (s.phase === 'top') {
+      s.waited += dt;
+      if (s.waited >= 1200) s.phase = 'move';
+    } else if (s.phase === 'move') {
+      s.lines = Math.min(maxLines, s.lines + speed * dt / 1000);
+    } else if (s.phase === 'end') {
+      if (loop) {
+        s.waited += dt;
+        if (s.waited >= 2000) { s.phase = 'top'; s.waited = 0; s.lines = 0; return { offset: 0, busy: true, max: m.max }; }
+      } else if (s.lines < maxLines - 0.001) {
+        s.phase = 'move';
+      }
+    }
+    if (typing && (s.phase === 'top' || s.phase === 'move')) {
+      // Keep the letters being typed inside the box while the text is still appearing.
+      var remain = rv.chars, idx = 0;
+      for (var i = 0; i < L.lines.length; i++) {
+        idx = i;
+        if (remain <= L.lines[i].length) break;
+        remain -= L.lines[i].length + 1;
+      }
+      var lineBottom = m.top + (idx + 1) * L.lh;
+      var follow = Math.max(0, lineBottom + L.pad * 0.5 - (L.by + L.bh)) / L.lh;
+      if (follow > s.lines) {
+        var step = Math.max(speed, 4) * dt / 1000;
+        s.lines = Math.min(follow, maxLines, s.lines + step);
+        s.phase = 'move';
+      }
+      // Do not scroll entirely past the current typed line.
+      var ahead = Math.max(0, m.top + idx * L.lh - L.by) / L.lh;
+      if (s.lines > ahead && s.lines > follow) s.lines = Math.max(ahead, follow);
+    }
+    s.lines = Math.max(0, Math.min(maxLines, s.lines));
+    if (s.phase === 'move' && s.lines >= maxLines - 0.001) { s.phase = 'end'; s.waited = 0; }
+    return { offset: s.lines * L.lh, busy: loop || s.phase !== 'end', max: m.max };
+  }
   function drawOneText(ctx, t, W, H, opts) {
     var L = textLayout(ctx, t, W, H);
     var alpha = opts.alpha == null ? 1 : opts.alpha;
@@ -1312,6 +1375,10 @@
       var full = ctx.measureText(line).width;
       var x = t.align === 'left' ? left : t.align === 'right' ? right - full : mid - full / 2;
       var y = top + i * L.lh + (L.lh - L.px) / 2;
+      if (t.autoScroll) {
+        y -= opts.scroll || 0;
+        if (y > L.by + L.bh + L.lh || y + L.lh < L.by - L.lh) return;
+      }
       if (t.outline) {
         ctx.save();
         ctx.lineJoin = 'round';
@@ -1345,6 +1412,19 @@
         ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
         ctx.fillText(tag, L.bx + tp * 0.3, ty + tp * 0.65);
       }
+      if (t.autoScroll) {
+        var sp = Math.max(9, Math.min(16, W / 70));
+        var scrollTag = tbScrollMetrics(L).max > 0.5 ? (t.scrollLoop !== false ? '\u21bb Auto scroll (loops)' : '\u2191 Auto scroll') : 'Auto scroll (text fits)';
+        ctx.font = '700 ' + sp + 'px system-ui, sans-serif';
+        var sw = ctx.measureText(scrollTag).width;
+        var sx = Math.max(0, L.bx + L.bw - sw - sp * 0.6);
+        var sy = L.by + L.bh;
+        if (sy + sp * 1.3 > H) sy = Math.max(0, L.by + L.bh - sp * 1.3);
+        ctx.fillStyle = 'rgba(35,75,135,.92)';
+        ctx.fillRect(sx, sy, sw + sp * 0.6, sp * 1.3);
+        ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+        ctx.fillText(scrollTag, sx + sp * 0.3, sy + sp * 0.65);
+      }
       if (sel && opts.handles) {
         var hs = Math.max(7, Math.min(16, W / 80));
         [[L.bx, L.by], [L.bx + L.bw, L.by], [L.bx, L.by + L.bh], [L.bx + L.bw, L.by + L.bh]].forEach(function (c) {
@@ -1369,6 +1449,13 @@
       return { alpha: a, chars: Infinity, busy: a < 1 };
     }
     var n = String(t.text || '').length, dur = Math.min(9000, Math.max(600, n * 45));
+    if (t.typeSpeed != null && Number(t.typeSpeed) !== 22) dur = Math.max(1, n / tbNum(t.typeSpeed, 22, 5, 120) * 1000);   // v95
+    // Changing the speed while typing continues from the current letter rather than jumping.
+    if (s.dur != null && s.dur !== dur && el < s.dur) {
+      s.start = now - (el / s.dur) * dur;
+      el = now - s.start;
+    }
+    s.dur = dur;
     var c = Math.floor(n * Math.min(1, el / dur));
     return { alpha: 1, chars: c, busy: el < dur };
   }
@@ -1376,17 +1463,26 @@
     opts = opts || {};
     var ctx = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
     var now = (window.performance && performance.now()) || Date.now();
-    var busy = false, drawn = [], present = {};
+    var busy = false, scrolling = false, drawn = [], present = {};
     (list || []).forEach(function (t) {
       if (!t) return;
       present[t.id] = true;
       if (!opts.dm && (t.hidden || t.dmOnly)) return;
       var rv = textRevealState(canvas, t, !!opts.animate && !opts.dm, now);
       if (rv.busy) busy = true;
-      drawOneText(ctx, t, W, H, { dm: !!opts.dm, sel: opts.sel, handles: opts.handles, dim: !!opts.dm && t.hidden, alpha: rv.alpha, chars: rv.chars });
-      drawn.push({ id: t.id, alpha: Math.round(rv.alpha * 100) / 100, chars: rv.chars === Infinity ? -1 : rv.chars, reveal: t.reveal });
+      var sc = (t.autoScroll || (canvas.__tbScroll && canvas.__tbScroll[t.id])) ? textScrollState(canvas, t, ctx, W, H, !!opts.animate && !opts.dm, now, rv) : null;
+      if (sc && sc.busy) { scrolling = true; }
+      drawOneText(ctx, t, W, H, { dm: !!opts.dm, sel: opts.sel, handles: opts.handles, dim: !!opts.dm && t.hidden, alpha: rv.alpha, chars: rv.chars, scroll: sc ? sc.offset : 0 });
+      var info = { id: t.id, alpha: Math.round(rv.alpha * 100) / 100, chars: rv.chars === Infinity ? -1 : rv.chars, reveal: t.reveal };
+      if (t.autoScroll) {
+        info.scroll = sc ? Math.round(sc.offset / H * 100000) / 100000 : 0;
+        info.scrollMax = sc ? Math.round(sc.max / H * 100000) / 100000 : 0;
+        info.scrollLoop = t.scrollLoop !== false;
+      }
+      drawn.push(info);
     });
     if (canvas.__tbSeen) Object.keys(canvas.__tbSeen).forEach(function (k) { if (!present[k]) delete canvas.__tbSeen[k]; });
+    if (canvas.__tbScroll) Object.keys(canvas.__tbScroll).forEach(function (k) { if (!present[k]) delete canvas.__tbScroll[k]; });
     if (opts.preview) {
       var p = opts.preview;
       ctx.save(); ctx.strokeStyle = '#ffb300'; ctx.lineWidth = Math.max(1.5, W / 600); ctx.setLineDash([7, 5]);
@@ -1394,7 +1490,8 @@
       ctx.restore();
     }
     canvas.setAttribute('data-texts', JSON.stringify(drawn));
-    if (busy) startTextLoop(canvas); else stopTextLoop(canvas);
+    canvas.__tbScrollOnly = !busy && scrolling;
+    if (busy || scrolling) startTextLoop(canvas); else stopTextLoop(canvas);
   }
   function startTextLoop(canvas) {
     if (canvas.__tbT) return;
@@ -1402,6 +1499,11 @@
     (function step() {
       if (!canvas.__tbT) return;
       if (!canvas.isConnected) { stopTextLoop(canvas); return; }
+      if (canvas.__tbScrollOnly) {
+        var now = performance.now();
+        if (now - (canvas.__tbLastFrame || 0) < 32) { requestAnimationFrame(step); return; }
+        canvas.__tbLastFrame = now;
+      }
       if (!document.hidden && canvas.__csView && canvas.__csView.texts && canvas.__csView.texts.length && canvas.__csRedraw) {
         try { canvas.__csRedraw(); } catch (e) { /* ignore */ }
       }

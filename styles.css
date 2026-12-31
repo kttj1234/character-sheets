@@ -1194,3 +1194,7 @@ body.aidmplayer{padding-bottom:190px}
 .tbaddontile .tbrow{flex-wrap:wrap}
 .tbaddontile .tbrowvis{flex:0 1 auto}
 .tbaddontile #tb-preset-pick{flex:1 1 150px;max-width:100%}
+
+/* v95: text box typing and scroll speeds */
+.tbaddontile .tbspeedout{flex:0 1 auto;min-width:0;font-size:13px;font-variant-numeric:tabular-nums}
+.tbaddontile .tbhint#tb-scroll-hint{margin-top:4px}

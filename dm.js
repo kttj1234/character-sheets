@@ -688,8 +688,18 @@
   /* =====================================================================
      v94: optional Map text boxes (Settings > Table & DM > Map text boxes, off by default). */
   var tbSel = null;          // id of the selected text box on the edited map
-  var tbCfg = { text: '', align: 'center', size: 4, font: 'medieval', color: '#2b1a0e', outline: false, dmOnly: false, reveal: 'none' };
-  var TB_STYLE = ['align', 'size', 'font', 'color', 'outline', 'reveal'];
+  var tbCfg = { text: '', align: 'center', size: 4, font: 'medieval', color: '#2b1a0e', outline: false, dmOnly: false, reveal: 'none', typeSpeed: 22, autoScroll: false, scrollSpeed: 0.5, scrollLoop: true };
+  var TB_STYLE = ['align', 'size', 'font', 'color', 'outline', 'reveal', 'typeSpeed', 'autoScroll', 'scrollSpeed', 'scrollLoop'];
+  function tbMotion(t) {
+    var ts = Number(t.typeSpeed), ss = Number(t.scrollSpeed);
+    return {
+      typeSpeed: t.typeSpeed != null && isFinite(ts) ? Math.max(5, Math.min(120, ts)) : 22,
+      autoScroll: t.autoScroll === true,
+      scrollSpeed: t.scrollSpeed != null && isFinite(ss) ? Math.max(0.2, Math.min(3, ss)) : 0.5,
+      scrollLoop: t.scrollLoop !== false
+    };
+  }
+  function tbCopyMotion(from, to) { var m = tbMotion(from); Object.keys(m).forEach(function (k) { to[k] = m[k]; }); }
   var TB_PRESET_KEY = 'cs-text-presets';
   function textBoxesOn() { return settings().textBoxes === true; }
   function textsOf(TB) { if (!TB) return []; if (!Array.isArray(TB.texts)) TB.texts = []; return TB.texts; }
@@ -708,6 +718,7 @@
   function tbLoadIntoCfg(t) {
     tbCfg.text = t.text; tbCfg.align = t.align; tbCfg.size = t.size; tbCfg.font = t.font; tbCfg.color = t.color;
     tbCfg.outline = !!t.outline; tbCfg.dmOnly = !!t.dmOnly; tbCfg.reveal = t.reveal;
+    tbCopyMotion(t, tbCfg);
   }
   function tbSelect(id) {
     var t = id ? tbFind(id) : null;
@@ -722,12 +733,17 @@
     if (!t) return;
     if (field === 'dmOnly') {
       if (!!t.dmOnly !== !!value) { t.dmOnly = !!value; if (!t.dmOnly && !t.hidden) t.rev = (t.rev || 0) + 1; }
-    } else t[field] = value;
+    } else {
+      t[field] = value;
+      if (field === 'autoScroll' && value) t.rev = (t.rev || 0) + 1;
+      if (field === 'scrollLoop') t.rev = (t.rev || 0) + 1;
+    }
     tbChanged(field !== 'text');
   }
   function tbNewBox(x, y, w, h) {
     var t = { id: 'tb-' + uid(), text: tbCfg.text || '', x: x, y: y, w: w, h: h, align: tbCfg.align, size: tbCfg.size, font: tbCfg.font,
       color: tbCfg.color, outline: !!tbCfg.outline, dmOnly: !!tbCfg.dmOnly, hidden: false, reveal: tbCfg.reveal, rev: 1 };
+    tbCopyMotion(tbCfg, t);
     textsOf(M).push(t);
     tbSel = t.id;
     return t;
@@ -847,15 +863,34 @@
     var vis = el('select', { id: 'tb-visibility', class: 'mapsizesel', 'aria-label': 'Visibility' }, [['table', 'Show on Table'], ['dm', 'DM only']].map(function (v) { var o = el('option', { value: v[0], text: v[1] }); if ((tbCfg.dmOnly ? 'dm' : 'table') === v[0]) o.selected = true; return o; }));
     vis.addEventListener('change', function () { tbSet('dmOnly', vis.value === 'dm'); renderAddonsToolsCard(); });
     var rev = el('select', { id: 'tb-reveal', class: 'mapsizesel', 'aria-label': 'Reveal effect' }, [['none', 'None'], ['fade', 'Fade in'], ['type', 'Typewriter']].map(function (v) { var o = el('option', { value: v[0], text: v[1] }); if (tbCfg.reveal === v[0]) o.selected = true; return o; }));
-    rev.addEventListener('change', function () { tbSet('reveal', rev.value); });
+    rev.addEventListener('change', function () { tbSet('reveal', rev.value); renderAddonsToolsCard(); });
     kids.push(el('div', { class: 'maprow' }, [
       chk('tb-outline', 'Outline / shadow', tbCfg.outline, function (v) { tbSet('outline', v); }),
       el('label', { class: 'maplbl', for: 'tb-visibility', text: 'Visibility' }), vis,
       el('label', { class: 'maplbl', for: 'tb-reveal', text: 'Reveal' }), rev]));
+    // v95: typing and automatic scrolling speeds, saved per box and in presets.
+    if (tbCfg.reveal === 'type') {
+      var typeLabel = function (v) { return Number(v) === 22 ? '22 characters/s (Normal)' : v + ' characters/s'; };
+      var typing = el('input', { type: 'range', id: 'tb-type-speed', min: '5', max: '120', step: '1', value: String(tbCfg.typeSpeed), 'aria-label': 'Typing speed' });
+      var typingOut = el('output', { id: 'tb-type-speed-out', for: 'tb-type-speed', class: 'tbspeedout', text: typeLabel(tbCfg.typeSpeed) });
+      typing.addEventListener('input', function () { typingOut.textContent = typeLabel(typing.value); tbSet('typeSpeed', Number(typing.value)); });
+      kids.push(el('div', { class: 'maprow', id: 'tb-type-speed-row' }, [el('label', { class: 'maplbl', for: 'tb-type-speed', text: 'Typing speed' }), typing, typingOut]));
+    }
+    kids.push(el('div', { class: 'maprow', id: 'tb-scroll-row' }, [
+      chk('tb-autoscroll', 'Auto scroll', tbCfg.autoScroll, function (v) { tbSet('autoScroll', v); renderAddonsToolsCard(); }),
+      tbCfg.autoScroll ? chk('tb-scroll-loop', 'Loop', tbCfg.scrollLoop, function (v) { tbSet('scrollLoop', v); renderAddonsToolsCard(); }) : null
+    ]));
+    if (tbCfg.autoScroll) {
+      var scroll = el('input', { type: 'range', id: 'tb-scroll-speed', min: '0.2', max: '3', step: '0.1', value: String(tbCfg.scrollSpeed), 'aria-label': 'Auto scroll speed' });
+      var scrollOut = el('output', { id: 'tb-scroll-speed-out', for: 'tb-scroll-speed', class: 'tbspeedout', text: tbCfg.scrollSpeed + ' lines/s' });
+      scroll.addEventListener('input', function () { scrollOut.textContent = scroll.value + ' lines/s'; tbSet('scrollSpeed', Number(scroll.value)); });
+      kids.push(el('div', { class: 'maprow', id: 'tb-scroll-speed-row' }, [el('label', { class: 'maplbl', for: 'tb-scroll-speed', text: 'Auto scroll speed' }), scroll, scrollOut]));
+      kids.push(el('p', { class: 'phint tbhint', id: 'tb-scroll-hint', text: 'Text longer than the box scrolls upward on the Table and players\u2019 phones. ' + (tbCfg.scrollLoop ? 'It pauses at the end, then starts again.' : 'It stops at the end.') + ' Your DM map shows a still preview.' }));
+    }
     kids.push(el('div', { class: 'maprow' }, [
       el('button', { type: 'button', class: 'btn alt small' + (mapTool === 'text' ? ' on' : ''), id: 'tb-place', 'aria-pressed': String(mapTool === 'text'), text: mapTool === 'text' ? 'Placing text box\u2026' : 'Place text box', onclick: function () { mapTool = mapTool === 'text' ? 'move' : 'text'; renderMapTools(); renderAddonsToolsCard(); } }),
       sel ? el('button', { type: 'button', class: 'btn alt small', id: 'tb-deselect', text: 'New message', onclick: function () { tbSel = null; tbCfg.text = ''; drawMap(); renderAddonsToolsCard(); } }) : null,
-      sel && sel.reveal !== 'none' ? el('button', { type: 'button', class: 'btn alt small', id: 'tb-replay', text: 'Replay reveal', onclick: function () { sel.rev = (sel.rev || 0) + 1; tbChanged(false); } }) : null,
+      sel && (sel.reveal !== 'none' || sel.autoScroll) ? el('button', { type: 'button', class: 'btn alt small', id: 'tb-replay', text: sel.autoScroll ? 'Replay' : 'Replay reveal', onclick: function () { sel.rev = (sel.rev || 0) + 1; tbChanged(false); } }) : null,
       el('button', { type: 'button', class: 'btn alt small', id: 'tb-undo', text: 'Undo', disabled: !list.length && !trCanUndo(M, 'texts'), onclick: function () { tbSel = null; trUndoOverlay('texts', textsOf(M)); } }),
       el('button', { type: 'button', class: 'btn alt small danger', id: 'tb-clear', text: 'Clear', disabled: !list.length, onclick: function () { M.texts = []; tbSel = null; tbChanged(true); } })
     ]));
@@ -892,6 +927,7 @@
         var src = tbSelected();
         var st = src || tbCfg;
         var item = { id: 'tp-' + uid(), name: name, text: src ? src.text : tbCfg.text, align: st.align, size: st.size, font: st.font, color: st.color, outline: !!st.outline, dmOnly: !!st.dmOnly, reveal: st.reveal };
+        tbCopyMotion(st, item);
         var all = tbPresets().filter(function (p) { return p.name !== name; });
         all.push(item);
         if (tbSavePresets(all)) { toast('Saved \u201c' + name + '\u201d'); renderAddonsToolsCard(); }
@@ -902,6 +938,7 @@
         if (!p) { toast('Pick a saved message first.'); return; }
         tbCfg.text = String(p.text || ''); tbCfg.align = p.align || 'center'; tbCfg.size = Number(p.size) || 4; tbCfg.font = p.font || 'medieval';
         tbCfg.color = p.color || '#2b1a0e'; tbCfg.outline = !!p.outline; tbCfg.dmOnly = !!p.dmOnly; tbCfg.reveal = p.reveal || 'none';
+        tbCopyMotion(p, tbCfg);
         var t = tbSelected();
         if (t) {
           t.text = tbCfg.text; TB_STYLE.forEach(function (k) { t[k] = tbCfg[k]; });
