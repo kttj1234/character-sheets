@@ -879,7 +879,7 @@
     if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
     return fetch('maps/' + item.slug + '.webp')
       .then(function (res) { if (!res.ok) throw new Error('fetch'); return res.blob(); })
-      .then(function (blob) { return window.CSMap.compressMap(blob); })
+      .then(function (blob) { return window.CSMap.compressMap(blob, true); })
       .then(function (r) {
         applyMapImage(r);
         if (M) { M.mapSlug = item.slug; M.mapName = item.name; M.name = item.name.slice(0, 24); saveMap(); }
@@ -3538,7 +3538,7 @@
       }
       // Otherwise fetch bundled WebP and apply to target slot
       return fetch('maps/' + item.slug + '.webp').then(function (res) { if (!res.ok) throw new Error('fetch'); return res.blob(); })
-        .then(function (blob) { return window.CSMap.compressMap(blob); })
+        .then(function (blob) { return window.CSMap.compressMap(blob, true); })
         .then(function (r) {
           var keepPcs2 = dst.tokens.filter(function (t) { return t.kind === 'pc'; });
           dst.img = r.img; dst.w = r.w; dst.h = r.h;

@@ -483,9 +483,15 @@
 
   function draw(canvas, view) {
     var ctx = canvas.getContext('2d');
+    var redraw = view.redraw;
+    if (!redraw && canvas.id === 'aidm-map-preview' && view.img && view.img.length > 420000) {
+      redraw = function () { if (canvas.isConnected) draw(canvas, view); };
+    }
+    var im = view.img ? getImg(view.img, redraw) : null;
+    fitDetailCanvas(canvas, view, im);
     var W = canvas.width, H = canvas.height;
     ctx.clearRect(0, 0, W, H);
-    var im = view.img ? getImg(view.img, view.redraw) : null;
+    if (im && highDetailMap(view.img, im)) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; }
     if (im) ctx.drawImage(im, 0, 0, W, H);
     else { ctx.fillStyle = view.img ? '#222' : '#cdbf9f'; ctx.fillRect(0, 0, W, H); }
     var cols = Math.max(2, view.cols || 20), rows = Math.max(1, Math.round(cols * H / W));
@@ -608,6 +614,32 @@
     var dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+    canvas.__csFit = { w: cw, h: ch };
+  }
+
+  function highDetailMap(src, im) {
+    return !!src && ((!!im && Math.max(im.naturalWidth || im.width, im.naturalHeight || im.height) > 1400) || src.length > 420000);
+  }
+
+  /* Use the device's full pixel density (up to 3x on phones) for detailed custom maps. */
+  function fitDetailCanvas(canvas, view, im) {
+    if (!highDetailMap(view.img, im)) return;
+    var dpr = Math.min(3, window.devicePixelRatio || 1), cw, ch;
+    if (canvas.__csFit) { cw = canvas.__csFit.w; ch = canvas.__csFit.h; }
+    else if (canvas.id === 'aidm-map-preview') {
+      cw = canvas.clientWidth || Math.min(3200, (im && im.naturalWidth) || 1100);
+      ch = Math.round(cw * canvas.height / canvas.width);
+      var limit = Math.max(canvas.width, Math.round(cw * dpr));
+      limit = Math.min(limit, 4096);
+      ch = Math.round(limit * canvas.height / canvas.width);
+      if (limit * ch > 12000000) { limit = Math.floor(limit * Math.sqrt(12000000 / (limit * ch))); ch = Math.round(limit * canvas.height / canvas.width); }
+      canvas.width = limit; canvas.height = ch;
+      return;
+    } else return;
+    if (!cw || !ch) return;
+    if (cw * ch * dpr * dpr > 12000000) dpr = Math.max(Math.min(dpr, 2), Math.sqrt(12000000 / (cw * ch)));
+    var w = Math.round(cw * dpr), h = Math.round(ch * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   }
   function pos(canvas, e) {
     var r = canvas.getBoundingClientRect();
@@ -630,8 +662,50 @@
     return best;
   }
 
-  /* shrink a map picture for sending over the connection */
-  function compressMap(file) {
+  /* shrink a map picture for sending over the connection.
+     Bundled maps keep their previous encoding; custom uploads keep much more detail. */
+  var CUSTOM_MAP_MAX = 3200, CUSTOM_MAP_BUDGET = 4500000;
+  function compressMap(file, bundled) {
+    if (bundled === true) return compressBundledMap(file);
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        var c = null;
+        try {
+          var w = im.naturalWidth, h = im.naturalHeight;
+          if (!w || !h) throw new Error('decode');
+          var scale = Math.min(1, CUSTOM_MAP_MAX / Math.max(w, h)), out = '';
+          var qualities = [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6];
+          var done = false;
+          for (var a = 0; a < 30 && !done; a++) {
+            c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+            var x = c.getContext('2d');
+            if (!x) throw new Error('decode');
+            x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+            x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+            x.drawImage(im, 0, 0, c.width, c.height);
+            for (var qi = 0; qi < qualities.length; qi++) {
+              out = c.toDataURL('image/jpeg', qualities[qi]);
+              if (out.indexOf('data:image/jpeg') !== 0) throw new Error('decode');
+              if (out.length <= CUSTOM_MAP_BUDGET) { done = true; break; }
+            }
+            c.width = c.height = 1; c = null;
+            if (!done) scale *= 0.9;
+          }
+          if (!done) throw new Error('too large');
+          URL.revokeObjectURL(url);
+          resolve({ img: out, w: w, h: h });
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          reject(e);
+        }
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); reject(new Error('decode')); };
+      im.src = url;
+    });
+  }
+  function compressBundledMap(file) {
     return new Promise(function (resolve, reject) {
       var url = URL.createObjectURL(file), im = new Image();
       im.onload = function () {
@@ -664,15 +738,48 @@
       q.onerror = function () { rej(); };
     });
   }
+  /* localStorage holds only about 5 MB. Keep repeated copies of the same map picture once
+     (the DM bundle mirrors the main table), without changing the IndexedDB format. */
+  function fallbackJSON(val) {
+    var raw = JSON.stringify(val);
+    if (!raw || raw.length <= 1000000) return raw;
+    var images = [], index = new Map();
+    var packed = JSON.stringify(val, function (k, v) {
+      if (typeof v === 'string' && v.length > 1000 && v.indexOf('data:image/') === 0) {
+        if (!index.has(v)) { index.set(v, images.length); images.push(v); }
+        return { __csImageRef: index.get(v) };
+      }
+      return v;
+    });
+    if (!images.length) return raw;
+    var out = JSON.stringify({ __csPackedMaps: 1, value: JSON.parse(packed), images: images });
+    return out.length < raw.length ? out : raw;
+  }
+  function fallbackRead(key) {
+    var raw = JSON.parse(localStorage.getItem('cs-map-' + key) || 'null');
+    if (!raw || raw.__csPackedMaps !== 1) return raw;
+    function unpack(v) {
+      if (Array.isArray(v)) return v.map(unpack);
+      if (v && typeof v === 'object') {
+        if (typeof v.__csImageRef === 'number' && Object.keys(v).length === 1) return raw.images[v.__csImageRef] || '';
+        var o = {}; Object.keys(v).forEach(function (k) { o[k] = unpack(v[k]); }); return o;
+      }
+      return v;
+    }
+    return unpack(raw.value);
+  }
   function storeSave(key, val) {
     return idb().then(function (db) {
-      return new Promise(function (res) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(val, key); tx.oncomplete = function () { res(); }; tx.onerror = function () { res(); }; });
-    }, function () { try { localStorage.setItem('cs-map-' + key, JSON.stringify(val)); } catch (e) { /* full */ } });
+      return new Promise(function (res) {
+        var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(val, key);
+        tx.oncomplete = function () { res(); }; tx.onerror = function () { res(); }; tx.onabort = function () { res(); };
+      });
+    }, function () { try { localStorage.setItem('cs-map-' + key, fallbackJSON(val)); } catch (e) { /* full */ } });
   }
   function storeLoad(key) {
     return idb().then(function (db) {
       return new Promise(function (res) { var q = db.transaction(STORE).objectStore(STORE).get(key); q.onsuccess = function () { res(q.result || null); }; q.onerror = function () { res(null); }; });
-    }, function () { try { return JSON.parse(localStorage.getItem('cs-map-' + key) || 'null'); } catch (e) { return null; } });
+    }, function () { try { return fallbackRead(key); } catch (e) { return null; } });
   }
 
   /* chunked sending of the map image */

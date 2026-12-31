@@ -6386,15 +6386,17 @@ function pmOnData(d) {
   if (ST.map && d && typeof d === 'object' && d.type === 'mappin') { pmPingIn(d); return; }   // v51
   if (!ST.map || !d || typeof d !== 'object' || (d.type !== 'mapimg' && d.type !== 'mapstate' && d.type !== 'mapfamstate')) return;
   pmLoad().then(function () {
+    var imageDone = true;
     if (d.fam && d.type === 'mapimg') {
       if (d.n === 0) { pmFamImg = ''; }
-      else { if (!pmFamRx) pmFamRx = new window.CSMap.ImageRx(); var gf = pmFamRx.add(d); if (gf) pmFamImg = gf.img; }
+      else { if (!pmFamRx) pmFamRx = new window.CSMap.ImageRx(); var gf = pmFamRx.add(d); if (gf) pmFamImg = gf.img; imageDone = !!gf; }
     } else if (d.type === 'mapfamstate') {
       pmFamState = d;
     } else if (d.type === 'mapimg') {
       if (d.n === 0) { pmImg = ''; pmImgId = ''; }
-      else { if (!pmRx) pmRx = new window.CSMap.ImageRx(); var got = pmRx.add(d); if (got) { pmImg = got.img; pmImgId = got.id; } }
+      else { if (!pmRx) pmRx = new window.CSMap.ImageRx(); var got = pmRx.add(d); if (got) { pmImg = got.img; pmImgId = got.id; } imageDone = !!got; }
     } else { pmState = d; if (!d.fam) pmFamState = null; }
+    if (d.type === 'mapimg' && !imageDone && d.n > 28) return;
     tablePaintIndicators();
     if (pmOpen) pmDraw();
   }, function () { /* offline */ });
