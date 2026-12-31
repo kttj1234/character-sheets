@@ -1169,3 +1169,14 @@ body.aidmplayer{padding-bottom:190px}
 @media(prefers-reduced-motion:reduce){.maptaphighlight{animation:none}}
 .maptapremove.maptapnotice{position:fixed;left:50%;top:auto;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:75;max-width:calc(100vw - 16px)}
 .maptapnotice .maptapname{max-width:220px}
+
+/* v93: Map add-ons uses the same boxed tiles as Map overlays & tools */
+#fx-card{container-type:inline-size}
+.pcard #fx-card .addonstile > h3.fxh,#fx-card .addonstile > h3.fxh{cursor:default}
+#fx-card .fxtile .fxseg{max-width:100%;min-width:0}
+#fx-card .fxtile .seg{max-width:100%;min-width:0;justify-content:flex-start}
+#fx-card .fxtile .segb{max-width:100%;min-height:40px}
+#fx-card .fxtile .mapcheck{max-width:100%}
+#fx-card .fxtile input[type=range]{max-width:100%;min-height:36px}
+#fx-card .fxtile > :last-child{margin-bottom:0}
+@media(max-width:480px){#fx-card .fxtile .segb{padding:0 8px}}

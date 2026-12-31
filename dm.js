@@ -602,6 +602,7 @@
   function drawMap() {
     queueAddonToolsSync();
     trSync();
+    queueFxTileSync();
     drawLocalDisplay();
     if (!mapCanvas || !M || dmTab !== 'map') return;
     window.CSMap.fitCanvas(mapCanvas, mapBox, M.w, M.h);
@@ -678,7 +679,7 @@
     if (mapCanvas) window.CSFx.attach(mapCanvas, dmTab === 'map' ? fxFor('dm', M) : null);
     if (ldCanvas) window.CSFx.attach(ldCanvas, ldIdx == null ? null : fxFor('display', TBL.tables[ldIdx]));
   }
-  function fxChanged() { saveMap(); fxUpdate(); broadcastMap(); drawLocalDisplay(); }
+  function fxChanged() { saveMap(); fxUpdate(); broadcastMap(); drawLocalDisplay(); queueFxTileSync(); }
   function aspect() { return (M.h || 3) / (M.w || 4); }
 
   /* =====================================================================
@@ -2333,7 +2334,50 @@
       kids.push(chk('fx-minis-on', 'Mini-style tokens on this table', MN.on, function (v) { M.minis = minisOf(M); M.minis.on = v; redo(); }));
       if (MN.on) kids.push(segPick('fx-minis-where', 'Show on', WHERE, MN.where, function (v) { M.minis = minisOf(M); M.minis.where = v; redo(); }));
     }
-    return el('div', { class: 'pcard fxcard', id: 'fx-card', 'data-table': String(sel) }, kids);
+    /* v93: box each add-on like the Map overlays & tools tiles. */
+    var icons = {
+      'Drifting clouds': ['clouds', '☁️'], 'Birds': ['birds', '🐦'], 'Snow & blizzard': ['snow', '❄️'],
+      'Rain & lightning': ['rain', '🌧️'], 'Ground mist': ['mist', '🌫️'], 'Embers & fireflies': ['embers', '✨'],
+      'Day / Night tint': ['tint', '🌙'], 'Map ping': ['ping', '📍'], 'Peeking wildlife': ['wildlife', '🦊'],
+      'Flying dragons': ['dragons', '🐉'], 'Mini-style tokens': ['minis', '♟️']
+    };
+    var top = [], tiles = [], tile = null;
+    kids.forEach(function (k) {
+      if (!k) return;
+      if (k.tagName === 'H3' && icons[k.textContent]) {
+        var name = k.textContent, def = icons[name];
+        k.replaceChildren(el('span', { class: 'addonsicon', 'aria-hidden': 'true', text: def[1] }),
+          el('span', { class: 'addonsname', text: name }));
+        tile = el('div', { class: 'addonstile fxtile' + (fxTileActive(M, def[0]) ? ' on' : ''), role: 'group', 'aria-label': name, 'data-fx': def[0] }, [k]);
+        tiles.push(tile);
+      } else if (tile) tile.append(k);
+      else top.push(k);
+    });
+    top.push(el('div', { class: 'addonstiles' }, tiles));
+    var card = el('div', { class: 'pcard fxcard', id: 'fx-card', 'data-table': String(sel) }, top);
+    return card;
+  }
+  function fxTileActive(m, key) {
+    if (!m) return false;
+    if (key === 'ping') return !!pingOf(m).on;
+    if (key === 'minis') return !!minisOf(m).on;
+    var f = m.fx || {};
+    if (key === 'clouds' || key === 'birds') return !!(f[key] && f[key].on);
+    if (key === 'mist' || key === 'wildlife' || key === 'dragons') return !!f[key];
+    return !!f[key] && f[key] !== 'off';
+  }
+  var fxTileSyncQueued = false;
+  function queueFxTileSync() {
+    if (fxTileSyncQueued) return;
+    fxTileSyncQueued = true;
+    Promise.resolve().then(function () {
+      fxTileSyncQueued = false;
+      var card = document.getElementById('fx-card');
+      if (!card || !M) return;
+      card.querySelectorAll('.fxtile').forEach(function (t) {
+        t.classList.toggle('on', fxTileActive(M, t.getAttribute('data-fx')));
+      });
+    });
   }
   /* v52: "Map props" card on the DM Map tab (only when the Map props master switch is on). */
   function propsCard() {
