@@ -103,3 +103,5 @@ self.addEventListener('fetch', (e) => {
     )
   );
 });
+
+// v90: screen names. APP_VERSION sets CACHE_VERSION above.

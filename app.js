@@ -4980,7 +4980,7 @@ function openEquipmentPopup(sheet) {
       body, el('div', { class: 'nedfoot' }, [st])])]);
   equipPopEl = pop;
   document.body.append(pop);
-  setTimeout(function () { try { if (equipPopEl === pop && first) first.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
+  setTimeout(function () { try { if (equipPopEl === pop && first && !pop.contains(document.activeElement)) first.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);   // v90: don't take focus from a field the player already chose
 }
 
 function ambDock() {

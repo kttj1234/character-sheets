@@ -391,7 +391,7 @@
     var MM = TBL.tables[ti];
     return { type: 'mapstate', on: true, imgId: MM.img ? MM.imgId : '', w: MM.w, h: MM.h, grid: !!MM.grid, cols: MM.cols,
       allowMove: !!MM.allowMove && !!sheet, me: sheet, fogOn: !!MM.fogOn,
-      fog: MM.fogOn ? fogCopy(MM) : null, tokens: publicTokens(sheet, MM), table: ti, tableName: tableName(ti),
+      fog: MM.fogOn ? fogCopy(MM) : null, tokens: publicTokens(sheet, MM), table: ti, tableName: fullName(ti),
       fx: fxTable(MM, isViewer(p)),   // v41/v42: this table's add-ons, if the master switch allows
       minis: minisFor(MM, isViewer(p)),   // v44: mini-style tokens for this viewer on this table
       ping: isViewer(p) ? pingDm(MM) : pingPlayers(MM),   // v51: may this viewer ping on this table
@@ -1896,7 +1896,7 @@
     if (!(ms.clouds || ms.birds || ms.minis || WX_KEYS.some(function (k) { return ms[k]; }))) return null;
     var F = fxTableRaw(M), sel = okIdx(TBL.sel);
     var kids = [el('h2', { id: 'fx-card-title' }, [el('span', { text: 'Map add-ons' })]),
-      el('p', { class: 'fxfor', id: 'fx-card-for', text: 'Add-ons for ' + tableName(sel) }),
+      el('p', { class: 'fxfor', id: 'fx-card-for', text: 'Add-ons for ' + fullName(sel) }),
       el('p', { class: 'phint', text: 'Each table has its own add-ons. Visual only: clouds and birds never block taps, drags or fog painting, and never hide tokens. The Settings switches \u201cDrifting clouds\u201d, \u201cBirds\u201d and \u201cMini-style tokens\u201d turn each add-on on or off for every table.' })];
     function redo() { fxChanged(); renderMapTab(); }
     var WHERE = [['display', 'Table display only'], ['players', 'Players\u2019 maps too']];
@@ -1994,7 +1994,7 @@
       list.push(p); selectedProp = p.id; propChanged();
     } });
     var kids = [el('h2', { id: 'props-card-title' }, [el('span', { text: 'Map props' })]),
-      el('p', { class: 'fxfor', id: 'props-card-for', text: 'Props on ' + tableName(okIdx(TBL.sel)) }),
+      el('p', { class: 'fxfor', id: 'props-card-for', text: 'Props on ' + fullName(okIdx(TBL.sel)) }),
       el('p', { class: 'phint', text: 'Sculpted 3D scatter props with no stand underneath. Pick a prop and a size, then Add prop. Drag props on the map with "Move tokens" selected (tokens are grabbed first when they overlap). Props sit underneath tokens and show on the table display and players\u2019 maps.' }),
       el('div', { class: 'maprow propaddrow', id: 'prop-add-row' }, [sel, sizeSel, addBtn])];
     var rows = list.map(function (p, i) {
@@ -2027,7 +2027,7 @@
     });
     kids.push(el('div', { class: 'proplist', id: 'prop-list' }, rows.length ? rows : [el('p', { class: 'phint', id: 'prop-none', text: 'No props on this table yet.' })]));
     if (rows.length) kids.push(el('div', { class: 'maprow' }, [el('button', { type: 'button', class: 'btn alt small danger', id: 'prop-clear', text: 'Remove all props', onclick: function () {
-      if (window.confirm('Remove all ' + list.length + ' props from "' + tableName(TBL.sel) + '"?')) { M.props = []; selectedProp = null; propChanged(); } } })]));
+      if (window.confirm('Remove all ' + list.length + ' props from "' + fullName(TBL.sel) + '"?')) { M.props = []; selectedProp = null; propChanged(); } } })]));
     return el('div', { class: 'pcard propscard', id: 'props-card' }, kids);
   }
   function renderPropsCard() {
@@ -2164,7 +2164,7 @@
         session && session.code ? el('button', { type: 'button', class: 'btn alt small', id: 'map-display-open', text: T2_ON ? 'Open Table ' + editDisp + ' display here' : 'Open table display here', onclick: openLocalDisplay }) : null, el('p', { class: 'phint', text: 'Shows the display full screen in this tab, so the session keeps running. For a separate tablet or TV, use the address above.' })]),
       el('div', { class: 'pcard', id: 'map-clear-card' }, [
         el('h2', { text: 'Clear this table' }),
-        el('p', { class: 'phint', text: 'Removes the NPC tokens and fog from "' + tableName(TBL.sel) + '" only. Players stay where they are.' }),
+        el('p', { class: 'phint', text: 'Removes the NPC tokens and fog from "' + fullName(TBL.sel) + '" only. Players stay where they are.' }),
         el('button', { type: 'button', class: 'btn alt small danger', id: 'map-clear-table', text: 'Clear this table\u2026', onclick: clearDialog })])
     ]));
     renderMapTools(); renderTokenList(); drawMap();
@@ -2528,7 +2528,19 @@
      v27: four tables (maps). Main + Table 2..4, each with its own map, grid, fog, tokens and settings.
      Players start on Main; the DM moves them. Each player and display only receives its own table. */
   var TBL = null;
-  var DEFAULT_NAMES = ['Main', 'Table 2', 'Table 3', 'Table 4'];
+  var DEFAULT_NAMES = ['Screen 1', 'Screen 2', 'Screen 3', 'Screen 4'];
+  var OLD_DEFAULT_NAMES = ['Main', 'Table 2', 'Table 3', 'Table 4'];
+  // v90: rename only old default slot names, once. Custom names stay as they are.
+  function needsScreenMigration(m) { return !!(m && typeof m === 'object' && m.screenNames !== 90); }
+  function migrateScreenName(name) {
+    var old = OLD_DEFAULT_NAMES.indexOf(name);
+    return old >= 0 ? DEFAULT_NAMES[old] : name;
+  }
+  function migrateArchiveNames(a) {
+    if (a && typeof a === 'object') Object.keys(a).forEach(function (k) {
+      if (a[k] && typeof a[k] === 'object' && typeof a[k].name === 'string') a[k].name = migrateScreenName(a[k].name);
+    });
+  }
   /* =====================================================================
      v89: Table 2. A second display-only computer (table.html?table=2) with its own independent set of four screens
      (map slots), controlled from this same DM screen through the Table 1 / Table 2 picker. Off by default
@@ -2588,6 +2600,7 @@
     for (var i = 0; i < 4; i++) {
       var s = src[i], d = fixMap(s);
       d.name = s && typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 24) : DEFAULT_NAMES[i];
+      if (needsScreenMigration(m)) d.name = migrateScreenName(d.name);
       d.minis = cleanMinis(s && s.minis);   // v44: missing (older saves) = off
       d.ping = cleanPing(s && s.ping);   // v51
       d.props = window.CSMap.cleanProps ? window.CSMap.cleanProps(s && s.props) : [];   // v52
@@ -2602,7 +2615,10 @@
       if (m.where && typeof m.where === 'object') b.where = m.where;
       if (m.spots && typeof m.spots === 'object') b.spots = m.spots;
       if (m.screens && typeof m.screens === 'object') b.screens = m.screens;
-      if (m.mapArchive && typeof m.mapArchive === 'object') b.mapArchive = m.mapArchive;
+      if (m.mapArchive && typeof m.mapArchive === 'object') {
+        b.mapArchive = m.mapArchive;
+        if (needsScreenMigration(m)) migrateArchiveNames(b.mapArchive);
+      }
     }
     if (m && m.pcolors && typeof m.pcolors === 'object') Object.keys(m.pcolors).forEach(function (k) { if (window.CSMap.validColor(m.pcolors[k])) b.pcolors[k] = m.pcolors[k]; });
     if (multi) {
@@ -2632,13 +2648,14 @@
   }
   function bundle() {
     // tables[0] (Main) is also mirrored at the top level
-    var o = { v: 2, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens, show: showDefault(), pcolors: TBL.pcolors || {}, mapArchive: TBL.mapArchive || {} };
+    var o = { v: 2, screenNames: 90, sel: TBL.sel, tables: TBL.tables, where: TBL.where, spots: TBL.spots, screens: TBL.screens, show: showDefault(), pcolors: TBL.pcolors || {}, mapArchive: TBL.mapArchive || {} };
     var main = TBL.tables[0];
     ['img', 'imgId', 'w', 'h', 'grid', 'cols', 'allowMove', 'tokens', 'fogOn', 'fog'].forEach(function (k) { o[k] = main[k]; });
     return o;
   }
   function okIdx(i) { i = Number(i); return i >= 0 && i < 4 && i === Math.floor(i) ? i : 0; }
   function tableName(i) { return TBL && TBL.tables[i] ? TBL.tables[i].name : DEFAULT_NAMES[i] || ''; }
+  function fullName(i) { return T2_ON ? 'Table ' + editDisp + ' · ' + tableName(i) : tableName(i); }
   function tableOfSheet(sid) { if (!TBL || !sid) return 0; var i = TBL.where[sid]; return i === undefined ? 0 : okIdx(i); }
   function screenKey(p, pid) { return p && p.vid ? 'v:' + p.vid : 'p:' + pid; }
   function tableForPeer(p, pid) {
@@ -2688,11 +2705,11 @@
     if (session) Object.keys(session.peers).forEach(function (pid) { if (sheetOf(session.peers[pid]) === sid) { session.peers[pid].mapImg = null; sendMapTo(pid); } });
   }
   function tableOptions(cur) {
-    return [0, 1, 2, 3].map(function (i) { var o = el('option', { value: String(i), text: tableName(i) }); if (i === cur) o.selected = true; return o; });
+    return [0, 1, 2, 3].map(function (i) { var o = el('option', { value: String(i), text: fullName(i) }); if (i === cur) o.selected = true; return o; });
   }
   function tablePicker(sid, name, cls) {
     var s = el('select', { class: 'dmtpick ' + (cls || ''), 'data-sheet': sid, 'aria-label': 'Table for ' + name, title: 'Which table ' + name + ' is on' }, tableOptions(tableOfSheet(sid)));
-    s.addEventListener('change', function () { var to = okIdx(s.value); var nm = ''; withDisp(1, function () { moveSheetTo(sid, to); nm = tableName(to); }); toast(name + ' moved to ' + nm); });
+    s.addEventListener('change', function () { var to = okIdx(s.value); var nm = ''; withDisp(1, function () { moveSheetTo(sid, to); nm = fullName(to); }); toast(name + ' moved to ' + nm); });
     s.addEventListener('click', function (e) { e.stopPropagation(); });
     return el('label', { class: 'dmtpickwrap' }, [el('span', { class: 'dmtpicklbl', text: 'Table' }), s]);
   }
@@ -2729,7 +2746,7 @@
     var tabs = el('div', { class: 'tbltabs', id: 'tbl-tabs', role: 'tablist', 'aria-label': 'Tables' }, [0, 1, 2, 3].map(function (i) {
       var n = playersOn(i);
       return el('button', { type: 'button', role: 'tab', class: 'tbltab' + (TBL.sel === i ? ' on' : ''), id: 'tbl-tab-' + i, 'aria-selected': TBL.sel === i ? 'true' : 'false',
-        onclick: function () { selectTable(i); } }, [el('span', { class: 'tbltabname', text: tableName(i) }), el('span', { class: 'tbltabn', text: String(n), 'aria-label': n + (n === 1 ? ' player' : ' players') })]);
+        onclick: function () { selectTable(i); } }, [T2_ON ? el('span', { class: 'tbltabdisp', text: 'Table ' + editDisp + ' ·' }) : null, el('span', { class: 'tbltabname', text: tableName(i) }), el('span', { class: 'tbltabn', text: String(n), 'aria-label': n + (n === 1 ? ' player' : ' players') })]);
     }));
     var inp = el('input', { type: 'text', id: 'tbl-name', class: 'tblname', maxlength: '24', 'aria-label': 'Name of this table', value: tableName(TBL.sel) });
     inp.addEventListener('change', function () {
@@ -2738,7 +2755,7 @@
       saveMap(); renderMapTab(); renderParty(); renderScreens(); broadcastMap();
     });
     return el('div', { class: 'pcard tblswitch', id: 'tbl-switch' }, [nowDisplaying(), tabs,
-      el('div', { class: 'maprow tblnamerow' }, [el('label', { class: 'maplbl', for: 'tbl-name', text: 'Table name' }), inp])]);
+      el('div', { class: 'maprow tblnamerow' }, [el('label', { class: 'maplbl', for: 'tbl-name', text: 'Screen name' }), inp])]);
   }
 
   /* =====================================================================
@@ -2770,20 +2787,21 @@
     });
     if (ldIdx != null) ldIdx = i;
     saveMap(); renderScreens(); renderNow(); drawLocalDisplay();
-    toast('Displays now show "' + tableName(i) + '"');
+    toast((T2_ON ? 'Display now shows "' : 'Displays now show "') + fullName(i) + '"');
   }
   function nowDisplaying() {
     var set = shownSet(), mixed = Object.keys(set).length > 1;
     var grid = el('div', { class: 'nowgrid', id: 'now-grid', role: 'group', 'aria-label': 'Currently displaying' }, [0, 1, 2, 3].map(function (i) {
       var on = !!set[i];
       return el('button', { type: 'button', class: 'nowtog' + (on ? ' on' : '') + (on && mixed ? ' mixed' : ''), id: 'now-tog-' + i, 'aria-pressed': on ? 'true' : 'false',
-        'aria-label': 'Show ' + tableName(i) + ' on the displays', title: 'Show ' + tableName(i) + ' on the displays',
+        'aria-label': 'Show ' + fullName(i) + ' on the displays', title: 'Show ' + fullName(i) + ' on the displays',
         onclick: function () { setAllDisplays(i); } }, [
         el('span', { class: 'nowic', 'aria-hidden': 'true', text: '\ud83d\udcfa' }),
+        el('span', { class: 'nowslot', 'aria-hidden': 'true', text: fullName(i) }),
         el('span', { class: 'nowtxt', text: on ? (mixed ? 'Shown' : 'On screen') : 'Show' })]);
     }));
     return el('div', { class: 'nowdisp', id: 'now-disp' }, [
-      el('div', { class: 'nowlbl', id: 'now-lbl' }, [el('span', { text: 'Currently displaying' }), el('a', { class: 'helpq', id: 'help-tables', href: 'help.html#dm-page', 'aria-label': 'Help: Tables and Currently displaying', title: 'Help', text: '?' }),
+      el('div', { class: 'nowlbl', id: 'now-lbl' }, [el('span', { text: T2_ON ? 'Currently displaying on Table ' + editDisp : 'Currently displaying' }), el('a', { class: 'helpq', id: 'help-tables', href: 'help.html#dm-page', 'aria-label': 'Help: Tables and Currently displaying', title: 'Help', text: '?' }),
         mixed ? el('span', { class: 'nowmixed', id: 'now-mixed', text: ' \u00b7 displays differ' }) : null]),
       grid]);
   }
@@ -2800,7 +2818,7 @@
     function close() { var d = document.getElementById('dm-clear-dlg'); if (d) d.remove(); }
     var dlg = el('div', { class: 'dmoverlay', id: 'dm-clear-dlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Clear this table' }, [
       el('div', { class: 'dmoverlaybox pcard' }, [
-        el('h2', { text: 'Clear "' + tableName(idx) + '"?' }),
+        el('h2', { text: 'Clear "' + fullName(idx) + '"?' }),
         el('p', { class: 'mmsg', text: 'Removes the NPC tokens and fog from this table only. Players on it stay, and the other tables are not changed.' }),
         el('label', { class: 'mapcheck', for: 'clear-keep-map' }, [keep, el('span', { text: 'Keep the map image' })]),
         el('button', { class: 'btn', id: 'clear-go', text: 'Clear this table', onclick: function () { close(); clearTable(idx, keep.checked); } }),
@@ -2815,7 +2833,7 @@
     TB.tokens = pcs;
     if (session) Object.keys(session.peers).forEach(function (pid) { if (tableForPeer(session.peers[pid], pid) === idx) session.peers[pid].mapImg = null; });
     saveMap(); renderMapTab(); broadcastMap();
-    toast('Cleared "' + tableName(idx) + '"');
+    toast('Cleared "' + fullName(idx) + '"');
   }
   /* =====================================================================
      v28: "Open table display here" shows the display inside the DM tab, drawn from the DM's own
@@ -2862,7 +2880,7 @@
     window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay, minis: minisFor(MM, true), props: propsFor(MM, true),
       aoe: pubAoe, pins: pubPins, strokes: pubStr, hazards: pubHaz, statusesOn: addonMaster('statuses') });
     if (window.CSFx) window.CSFx.attach(ldCanvas, fxFor('display', MM));
-    var n = document.getElementById('ld-table'); if (n) n.textContent = tableName(ldIdx);
+    var n = document.getElementById('ld-table'); if (n) n.textContent = fullName(ldIdx);
   }
   window.addEventListener('resize', function () { drawLocalDisplay(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && ldIdx != null) closeLocalDisplay(); });
@@ -2873,11 +2891,22 @@
   if (MAP_ON) loadMapLib().then(function () {
     return window.CSMap.load(MKEY);
   }).then(function (m) { TBL = loadBundle(m); M = TBL.tables[TBL.sel];
-    if (m && window.CSFx && !(m.v === 2 && Array.isArray(m.tables) && m.tables.length && m.tables.every(function (t) { return t && t.fx; }))) window.CSMap.save(MKEY, bundle());   // v42: persist migrated per-table add-ons
-    if (!T2_ON) return null;
+    if (m && (needsScreenMigration(m) || (window.CSFx && !(m.v === 2 && Array.isArray(m.tables) && m.tables.length && m.tables.every(function (t) { return t && t.fx; }))))) window.CSMap.save(MKEY, bundle());   // v42 / v90: persist migrations
+    if (!T2_ON) {
+      // v90: also migrate saved Table 2 data while that display is switched off, changing only slot names
+      window.CSMap.load(M2KEY).then(function (m2) {
+        if (!needsScreenMigration(m2) || !Array.isArray(m2.tables)) return;
+        m2.tables.forEach(function (t) { if (t && typeof t.name === 'string') t.name = migrateScreenName(t.name); });
+        migrateArchiveNames(m2.mapArchive);
+        m2.screenNames = 90;
+        window.CSMap.save(M2KEY, m2);
+      }, function () {});
+      return null;
+    }
     return window.CSMap.load(M2KEY).then(function (m2) {   // v89: Table 2's own four screens
       T2PARK = { TBL: loadBundle(m2), M: null, ld: null };
       T2PARK.M = T2PARK.TBL.tables[T2PARK.TBL.sel];
+      if (needsScreenMigration(m2)) { var b2 = bundleOf(T2PARK.TBL); b2.mapArchive = T2PARK.TBL.mapArchive || {}; window.CSMap.save(M2KEY, b2); }
       var want = 1; try { want = Number(sessionStorage.getItem('cs-dm-edit-disp')) === 2 ? 2 : 1; } catch (e) { /* ignore */ }
       if (want === 2) swapDisp(2);
     }, function () { T2PARK = { TBL: loadBundle(null), M: null, ld: null }; T2PARK.M = T2PARK.TBL.tables[0]; });
@@ -2952,7 +2981,7 @@
     }).catch(function () { toast('Could not make the backup.', 4000); });
   }
   function bundleOf(b) {
-    var o = { v: 2, sel: b.sel, tables: b.tables, where: b.where, spots: b.spots, screens: b.screens, show: b.show == null ? 0 : b.show, pcolors: b.pcolors || {} };
+    var o = { v: 2, screenNames: 90, sel: b.sel, tables: b.tables, where: b.where, spots: b.spots, screens: b.screens, show: b.show == null ? 0 : b.show, pcolors: b.pcolors || {} };
     var main = b.tables[0];
     ['img', 'imgId', 'w', 'h', 'grid', 'cols', 'allowMove', 'tokens', 'fogOn', 'fog'].forEach(function (k) { o[k] = main[k]; });
     return o;
@@ -3015,8 +3044,12 @@
   function cleanBundle(m) {
     if (!m || typeof m !== 'object' || !Array.isArray(m.tables) || !m.tables.length) return null;
     if (!m.tables.some(function (t) { return t && typeof t === 'object'; })) return null;
-    var b = { v: 2, sel: idx4(m.sel) || 0, tables: [], where: {}, spots: {}, screens: {}, pcolors: {} };
-    for (var i = 0; i < 4; i++) b.tables.push(cleanTable(m.tables[i], i));
+    var b = { v: 2, screenNames: 90, sel: idx4(m.sel) || 0, tables: [], where: {}, spots: {}, screens: {}, pcolors: {} };
+    for (var i = 0; i < 4; i++) {
+      var ct = cleanTable(m.tables[i], i);
+      if (needsScreenMigration(m)) ct.name = migrateScreenName(ct.name);
+      b.tables.push(ct);
+    }
     if (m.where && typeof m.where === 'object') Object.keys(m.where).slice(0, 500).forEach(function (k) { var id = cleanId(k), v = idx4(m.where[k]); if (id && v !== null) b.where[id] = v; });
     if (m.spots && typeof m.spots === 'object') Object.keys(m.spots).slice(0, 500).forEach(function (k) {
       var id = cleanId(k), sp = m.spots[k]; if (!id || !sp || typeof sp !== 'object') return;
@@ -3087,11 +3120,12 @@
     };
     r.readAsText(file);
   }
+  function screenLabelForRestore(name) { return T2_ON ? 'Table ' + editDisp + ' · ' + name : name; }
   function restoreDialog(b, sheets, exported) {
     closeDmDlg('dm-restore-dlg');
     var when = exported && !isNaN(Date.parse(exported)) ? new Date(exported).toLocaleString() : 'an unknown date';
     var src = el('select', { id: 'dm-restore-src', class: 'dmtpick', 'aria-label': 'Table in the backup' }, [0, 1, 2, 3].map(function (i) { return el('option', { value: String(i), text: b.tables[i].name }); }));
-    var dst = el('select', { id: 'dm-restore-dst', class: 'dmtpick', 'aria-label': 'Table slot to put it in' }, [0, 1, 2, 3].map(function (i) { return el('option', { value: String(i), text: TBL ? tableName(i) : DEFAULT_NAMES[i] }); }));
+    var dst = el('select', { id: 'dm-restore-dst', class: 'dmtpick', 'aria-label': 'Table slot to put it in' }, [0, 1, 2, 3].map(function (i) { return el('option', { value: String(i), text: TBL ? fullName(i) : screenLabelForRestore(DEFAULT_NAMES[i]) }); }));
     var oneBox = el('div', { class: 'dmrestoreone', id: 'dm-restore-one', hidden: true }, [
       el('label', { class: 'dmrestorelbl' }, [el('span', { text: 'Table in the backup' }), src]),
       el('label', { class: 'dmrestorelbl' }, [el('span', { text: 'Put it in' }), dst]),
@@ -3142,7 +3176,7 @@
         sheetMsg = ' Sheets merged: ' + r.added + ' added, ' + r.updated + ' updated' + (r.skipped ? ', ' + r.skipped + ' already up to date' : '') + '.';
       }
       clearTimeout(saveT);
-      window.CSMap.save(MKEY, bundle());
+      window.CSMap.save(editDisp === 2 ? M2KEY : MKEY, bundle());
     } catch (e) {
       if (before) { TBL = loadBundle(before); M = TBL.tables[TBL.sel]; }
       if (sheetsBefore) {
@@ -3166,7 +3200,7 @@
       broadcastMap();
       drawLocalDisplay();
     }
-    toast((mode === 'all' ? 'All tables restored.' : 'Table restored into ' + tableName(dst) + '.') + sheetMsg, 5000);
+    toast((mode === 'all' ? 'All tables restored.' : 'Table restored into ' + fullName(dst) + '.') + sheetMsg, 5000);
   }
   function backupCard() {
     var inp = el('input', { type: 'file', accept: 'application/json,.json', id: 'dm-restore-file', hidden: true });

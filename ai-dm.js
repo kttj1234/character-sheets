@@ -625,13 +625,13 @@
       o.speed = sp + ' ft'; o.speedSquares = Math.max(1, Math.floor(sp / 5));
       var hit = dm && dm.findPcAny ? (dm.findPcAny(p.sheetId) || dm.findPcAny(p.name)) : null;
       if (hit && hit.token) {
-        o.map = hit.map.mapName || hit.map.name || 'Main';
+        o.map = hit.map.mapName || hit.map.name || 'Screen 1';
         o.x = gx(hit.token, hit.map); o.y = gy(hit.token, hit.map);
         o.onActiveMap = hit.tableIdx === activeIdx;
       } else {
         var t = m ? m.tokens.filter(function (x) { return x.kind === 'pc' && !x.fam && x.sheetId === p.sheetId; })[0] : null;
         if (!t) t = m ? m.tokens.filter(function (x) { return x.kind === 'pc' && !x.fam && String(x.name || '').toLowerCase() === p.name.toLowerCase(); })[0] : null;
-        if (t) { o.map = m.mapName || m.name || 'Main'; o.x = gx(t, m); o.y = gy(t, m); o.onActiveMap = true; }
+        if (t) { o.map = m.mapName || m.name || 'Screen 1'; o.x = gx(t, m); o.y = gy(t, m); o.onActiveMap = true; }
         else { o.map = null; o.x = null; o.y = null; o.onMap = false; }
       }
       delete o.mods;
@@ -689,7 +689,7 @@
   function stateText() {
     var dm = DM(), m = dm && dm.map();
     var activeMaps = dm && dm.tables ? dm.tables().filter(function (t) { return t.hasMap || t.pcs.length || t.monsters.length || t.props.length; }).map(function (t) {
-      return { name: t.name, active: t.active, players: t.pcs.map(function (p) { return p.name; }), monsters: t.monsters.map(function (x) { return x.name; }), props: t.props.map(function (p) { return p.label || window.CSMap.propLabel(p.key); }) };
+      return { name: t.name, screen: (T2_ON ? 'Table 1 · ' : '') + 'Screen ' + (t.idx + 1), active: t.active, players: t.pcs.map(function (p) { return p.name; }), monsters: t.monsters.map(function (x) { return x.name; }), props: t.props.map(function (p) { return p.label || window.CSMap.propLabel(p.key); }) };
     }) : [];
     return JSON.stringify({ party: partyPositions(), monsters: monsters().map(function (x) { var o = clone(x); delete o.tableIdx; return o; }),
       props: propsOnMap().map(function (p) { return { prop: p.prop, label: p.label || undefined, x: p.x, y: p.y, size: p.size }; }),
@@ -1244,7 +1244,7 @@
     var switcher = activeTables.length > 1 ? el('div', { class: 'aidmmaptabs', id: 'aidm-map-tabs', role: 'tablist', 'aria-label': 'Active maps' }, activeTables.map(function (t) {
       return el('button', { type: 'button', role: 'tab', class: 'btn alt small aidmmaptab' + (t.active ? ' on' : ''), 'data-map-slug': t.mapSlug, 'aria-selected': t.active ? 'true' : 'false',
         onclick: function () { dm.showTable(t.idx); renderPanel(); },
-        text: t.name + ' (' + t.pcs.length + ')' });
+        text: (T2_ON ? 'Table 1 · ' : '') + t.name + ' (' + t.pcs.length + ')' });
     })) : null;
     return el('div', { class: 'aidmbox aidmmapbox', id: 'aidm-map-box' }, [el('h3', { class: 'setsub', text: 'Live map' + (m.mapName ? ': ' + m.mapName : '') + ' · ' + pcs + ' character token' + (pcs === 1 ? '' : 's') + ', ' + mons + ' monster' + (mons === 1 ? '' : 's') + (m.fogOn ? ' · fog of war on' : '') }), switcher, c,
       el('p', { class: 'phint', text: 'The full DM map tools are below. While the AI is paused you can move tokens, edit the map and change fog yourself.' })]);
