@@ -381,8 +381,17 @@
   var CFG_KEY = 'cs-aidm-config', CAMP_KEY = 'cs-aidm-campaign', VOICE_KEY = 'cs-aidm-voice';
   var cfg = Object.assign({ provider: 'gemini', models: {}, keys: {}, endpoint: PROVIDERS.custom.url }, lsGet(CFG_KEY, {}));
   // v82: where the AI DM voice plays: 'host' (this computer, default), 'table' (shared Table display) or 'phones' (players' phones)
-  var VOICE_OUTS = [['host', 'Host computer'], ['table', 'Table screen'], ['phones', 'Individual phones']];
-  function voiceOut() { return cfg.voiceOut === 'table' || cfg.voiceOut === 'phones' ? cfg.voiceOut : 'host'; }
+  var T2_ON = (function () { try { return (JSON.parse(localStorage.getItem('cs-settings') || '{}') || {}).table2 === true; } catch (e) { return false; } })();
+  // v89: with Table 2 on, the Table screen choices are Table 1 screen, Table 2 screen, or both
+  var VOICE_OUTS = T2_ON ? [['host', 'Host computer'], ['table', 'Table 1 screen'], ['table2', 'Table 2 screen'], ['both', 'Table 1 + Table 2 screens'], ['phones', 'Individual phones']]
+    : [['host', 'Host computer'], ['table', 'Table screen'], ['phones', 'Individual phones']];
+  function voiceOut() {
+    var v = cfg.voiceOut;
+    if (v === 'table' || v === 'phones') return v;
+    if (T2_ON && (v === 'table2' || v === 'both')) return v;
+    if (v === 'table2' || v === 'both') return 'table';   // v89: Table 2 switched off later: fall back to the Table 1 screen
+    return 'host';
+  }
   if (cfg.voiceOut !== voiceOut()) { cfg.voiceOut = 'host'; }
   if (cfg.models && cfg.models.gemini === 'gemini-2.5-flash') { cfg.models.gemini = 'gemini-3.5-flash-lite'; lsSet(CFG_KEY, cfg); }
   function saveCfg() { lsSet(CFG_KEY, cfg); }
@@ -1084,16 +1093,24 @@
     }
   }
 
+  function voiceOutLabel(short) {
+    var v = voiceOut();
+    if (v === 'host') return 'AI DM voice plays on this computer';
+    if (v === 'phones') return 'AI DM voice plays on players\u2019 phones';
+    if (v === 'table2') return 'AI DM voice plays on the Table 2 screen';
+    if (v === 'both') return 'AI DM voice plays on the Table 1 and Table 2 screens';
+    return T2_ON ? 'AI DM voice plays on the Table 1 screen' : 'AI DM voice plays on the Table screen';
+  }
   function voiceOutSelect() {
     var sel = el('select', { id: 'aidm-voice-out', 'aria-label': 'Voice output' }, VOICE_OUTS.map(function (o) { return el('option', { value: o[0], text: o[1] }); }));
     sel.value = voiceOut();
     sel.addEventListener('change', function () {
       var was = voiceOut();
-      cfg.voiceOut = sel.value === 'table' || sel.value === 'phones' ? sel.value : 'host'; saveCfg();
+      cfg.voiceOut = sel.value === 'table' || sel.value === 'phones' || (T2_ON && (sel.value === 'table2' || sel.value === 'both')) ? sel.value : 'host'; saveCfg();
       try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { /* ignore */ }
       if (was !== 'host' || cfg.voiceOut !== 'host') broadcastAll({ type: 'aidm-stop-speak' });
       syncPlayers(); renderPanel();
-      toast(cfg.voiceOut === 'host' ? 'AI DM voice plays on this computer' : cfg.voiceOut === 'table' ? 'AI DM voice plays on the Table screen' : 'AI DM voice plays on players\u2019 phones');
+      toast(voiceOutLabel(true));
     });
     return field('Voice output', sel);
   }
@@ -1118,7 +1135,7 @@
     var addN = el('input', { type: 'text', id: 'aidm-npc-name', placeholder: 'NPC name', 'aria-label': 'NPC name' });
     return el('details', { class: 'aidmbox', id: 'aidm-voices' }, [el('summary', { text: 'Voices (table speaker)' }),
       el('div', { class: 'aidmrow' }, [voiceOutSelect(), field('Narrator voice', sel), field('Speed', rate)]),
-      el('p', { class: 'phint', id: 'aidm-voice-out-hint', text: voiceOut() === 'host' ? 'Voice output: this computer (connect it to the table speaker).' : voiceOut() === 'table' ? 'Voice output: the Table screen (table.html joined with the room code). This computer stays silent. If the Table screen shows \u201cTap to enable AI DM voice\u201d, tap it once.' : 'Voice output: each player\u2019s phone. This computer and the Table screen stay silent; each player can mute their own phone.' }),
+      el('p', { class: 'phint', id: 'aidm-voice-out-hint', text: (function () { var v = voiceOut(), tap = ' If the Table screen shows “Tap to enable AI DM voice”, tap it once.'; if (v === 'host') return 'Voice output: this computer (connect it to the table speaker).'; if (v === 'phones') return 'Voice output: each player’s phone. This computer and the Table screen stay silent; each player can mute their own phone.'; if (v === 'table2') return 'Voice output: the Table 2 screen (table.html?table=2 joined with the room code). This computer and Table 1 stay silent.' + tap; if (v === 'both') return 'Voice output: both the Table 1 and Table 2 screens. This computer stays silent.' + tap; return 'Voice output: the ' + (T2_ON ? 'Table 1' : 'Table') + ' screen (table.html joined with the room code). This computer stays silent.' + (T2_ON ? ' Table 2 stays silent.' : '') + tap; })() }),
       el('div', { class: 'aidmrow' }, [
         el('button', { type: 'button', class: 'btn alt small', id: 'aidm-mute', text: voiceCfg.muted ? 'Unmute' : 'Mute / Stop speaking', onclick: function () { voiceCfg.muted = !voiceCfg.muted; lsSet(VOICE_KEY, voiceCfg); stopSpeaking(); renderPanel(); } }),
         el('button', { type: 'button', class: 'btn alt small', id: 'aidm-stop', text: 'Stop speaking', onclick: stopSpeaking }),

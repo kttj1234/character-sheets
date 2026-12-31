@@ -1112,3 +1112,11 @@ body.aidmplayer{padding-bottom:190px}
 @media print{
   .equipfab,.equippop{display:none !important}
 }
+
+/* v89: Table 1 / Table 2 picker on the DM screen */
+.t2pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0;padding:8px 10px;border:1.5px solid var(--accent);border-radius:12px}
+.t2picklbl{font-weight:700}
+.t2pickbtn{border:1.5px solid var(--accent);background:transparent;color:var(--accent);border-radius:10px;min-height:38px;padding:0 14px;font-weight:700;font-size:15px;cursor:pointer}
+.t2pickbtn.on{background:var(--accent);color:var(--accent-ink)}
+.t2pickhint{flex-basis:100%;margin:0}
+.t2urlhd{margin-top:12px}

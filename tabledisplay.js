@@ -32,6 +32,11 @@
     return scriptP[src];
   }
   var KEY = 'cs-table-display';
+  /* v89: Table 2 display (table.html?table=2), only while Settings > Table & DM > Table 2 is on. Same join code and passcode as Table 1. */
+  var IS_T2 = /[?&]table=2(?:&|$)/.test(location.search);
+  var TNAME = IS_T2 ? 'Table 2' : 'Table 1';
+  if (IS_T2) { KEY = 'cs-table-display-2'; document.title = 'Table 2 display · Character Sheets'; }
+  else document.title = 'Table 1 display · Character Sheets';
   var conn = null, status = '', code = '', state = null, img = '', imgId = '', rx = null;
   var canvas = null, box = null, wake = null;
   function saved() { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
@@ -108,7 +113,7 @@
   function onData(d) {
     if (!d || typeof d !== 'object') return;
     if (d.type === 'aidm-speak') {
-      if (d.target !== 'table') return;
+      if (IS_T2 ? !(d.target === 'table2' || d.target === 'both') : !(d.target === 'table' || d.target === 'both')) return;   // v89
       if (d.id && tvSeen[d.id]) return; if (d.id) tvSeen[d.id] = 1;
       tvActive = true; tvControls(); tvSpeak(d);
       return;
@@ -186,7 +191,7 @@
     code = c; save(c); state = null; img = '';
     conn = window.CSTable.join(code, {
       onStatus: function (s) { status = s; noteStatus(); paintStatus(); if (s !== 'connected') draw(); },
-      onConnected: function () { conn.send({ type: 'viewer', vid: viewerId() }); conn.send({ type: 'mapneed' }); paintStatus(); },
+      onConnected: function () { conn.send({ type: 'viewer', vid: viewerId(), display: IS_T2 ? 2 : 1 }); conn.send({ type: 'mapneed' }); paintStatus(); },
       onData: onData,
       onKicked: function () { conn = null; save(''); status = ''; render(); },
       onRemoved: function (d) { conn = null; save(''); status = ''; state = null; render(); }
@@ -213,10 +218,10 @@
       var inp = el('input', { type: 'text', id: 'td-code', 'aria-label': 'Join code', placeholder: 'Join code', autocapitalize: 'characters', autocomplete: 'off', maxlength: '8', class: 'joincode' });
       var pre = /^#\/?([A-Za-z0-9]{4,8})$/.exec(location.hash); if (pre) inp.value = pre[1].toUpperCase();
       app.replaceChildren(
-        el('div', { class: 'bar' }, [el('a', { class: 'back', href: 'index.html', text: '\u2039 Sheets' }), el('h1', { text: 'Table display' })]),
+        el('div', { class: 'bar' }, [el('a', { class: 'back', href: 'index.html', text: '\u2039 Sheets' }), el('h1', { text: TNAME + ' display' })]),
         el('div', { class: 'home' }, [el('div', { class: 'pcard dmstart' }, [
-          el('h2', { text: 'Show the table map' }),
-          el('p', { class: 'mmsg', text: 'For a tablet or TV in the middle of the table. Enter the join code from the DM screen. This display only watches: it shows the map, tokens and fog, and cannot change anything.' }),
+          el('h2', { text: IS_T2 ? 'Show the Table 2 map' : 'Show the Table 1 map' }),
+          el('p', { class: 'mmsg', text: (IS_T2 ? 'Table 2: a second display computer with its own four screens, controlled by the DM. ' : '') + 'For a tablet or TV in the middle of the table. Enter the join code from the DM screen. This display only watches: it shows the map, tokens and fog, and cannot change anything.' }),
           inp,
           el('button', { class: 'btn', id: 'td-join', text: 'Show map', onclick: function () { join(inp.value); } })]),
           el('p', { class: 'appver', text: 'Version ' + (window.APP_VERSION || '') })]));

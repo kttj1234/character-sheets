@@ -57,7 +57,7 @@
         code: code || '',
         onReady: function (c) { saveCode(c); render(); },
         onStatus: function (s) { hostStatus = s; paintStatus(); },
-        onChange: function () { renderParty(); if (MAP_ON && M) { syncTokens(); renderTokenList(); renderTabCounts(); drawMap(); broadcastMap(); } },
+        onChange: function () { renderParty(); if (MAP_ON && M) { onDisp(1, syncTokens); renderTokenList(); renderTabCounts(); drawMap(); broadcastMap(); } },
         onMessage: function (id, d, p) { if (window.CSAIDMHost && d && typeof d.type === 'string' && d.type.indexOf('aidm') === 0) { try { window.CSAIDMHost.onMessage(id, d, p); } catch (e) { /* ignore */ } } onMsg25(id, d, p); if (MAP_ON) onPeerMessage(id, d, p); if (d && d.type !== 'ping') refreshSoon(); },
         onLeave: function (id, p) { var sid = sheetOf(p); if (sid) { if (ghostsOn()) ghostFor(sid); else removeTokenFor(sid); } if (MAP_ON) onPeerGone(id); refreshSoon(); }
       });
@@ -97,7 +97,7 @@
       el('div', { class: 'dmline' }, [el('small', { text: 'Conditions' }), el('span', { class: 'dmconds' }, conds.length ? conds.map(function (c) { return el('span', { class: 'dmchip', text: String(c) }); }) : [el('span', { class: 'dmmuted', text: 'None' })])]),
       s.type === 'familiar' ? null : el('div', { class: 'dmline' }, [el('small', { text: 'Spell slots used' }), el('span', { class: 'dmslots' }, slots.length ? slots.map(function (x) { return el('span', { class: 'dmslot' + (x.used >= x.max ? ' spent' : ''), text: 'L' + x.l + ': ' + x.used + '/' + x.max }); }) : [el('span', { class: 'dmmuted', text: 'None' })])]),
       s.conc ? el('div', { class: 'dmline conc' }, [el('small', { text: 'Concentrating' }), el('span', { text: String(s.conc) })]) : null,
-      el('div', { class: 'dmcardfoot' }, [dc ? el('span', { class: 'dcbadge', text: 'Disconnected' }) : null, MAP_ON && TBL && s.id ? tablePicker(String(s.id), s.name || 'player', 'partypick') : null, removeBtn(peerId, s.name || 'player')]),
+      el('div', { class: 'dmcardfoot' }, [dc ? el('span', { class: 'dcbadge', text: 'Disconnected' }) : null, MAP_ON && TBL && s.id ? withDisp(1, function () { return tablePicker(String(s.id), s.name || 'player', 'partypick'); }) : null, removeBtn(peerId, s.name || 'player')]),
       famSubCard(peerId, p)
     ]);
   }
@@ -113,6 +113,7 @@
     var body = el('div', { class: 'home dmbody' });
     mapCanvas = null;
     if (session && MAP_ON) body.append(tabBar());
+    if (session && MAP_ON && T2_ON) body.append(dispPicker());   // v89
     var showMap = !!(session && MAP_ON && dmTab === 'map');
     if (!session) {
       body.append(el('div', { class: 'pcard dmstart' }, [
@@ -306,7 +307,12 @@
       TBL.spots[t.sheetId][i] = { x: t.x, y: t.y };
     }); });
   }
-  function saveMap() { rememberSpots(); clearTimeout(saveT); saveT = setTimeout(function () { if (M && window.CSMap) window.CSMap.save(MKEY, bundle()); }, 250); }
+  function saveMap() { rememberSpots(); clearTimeout(saveT); saveT = setTimeout(flushMaps, 250); }
+  function flushMaps() {   // v89: saves the edited display, and Table 2's bundle too when Table 2 is on
+    if (!window.CSMap) return;
+    if (M && TBL) { rememberSpots(); window.CSMap.save(editDisp === 2 ? M2KEY : MKEY, bundle()); }
+    if (T2_ON && T2PARK && T2PARK.TBL) withDisp(editDisp === 2 ? 1 : 2, function () { rememberSpots(); window.CSMap.save(editDisp === 2 ? M2KEY : MKEY, bundle()); });
+  }
   function loadMapLib() {
     return loadScript('map.js').then(function () { return loadScript('map-addons.js').catch(function () {}); }).then(function () { return loadScript('fx.js').catch(function () { /* add-ons optional */ }); });
   }
@@ -314,6 +320,7 @@
 
   function isViewer(p) { return p && p.role === 'viewer'; }
   function syncTokens() {
+    if (T2_ON && editDisp !== 1) return withDisp(1, syncTokens);   // v89
     // one portrait token per joined character, on the table that player is on (v27)
     if (!M || !session || resetting) return false;
     var changed = false, live = {};
@@ -399,6 +406,7 @@
   function sendMapTo(pid) {
     if (!session || !MAP_ON || !M) return;
     var p = session.peers[pid]; if (!p) return;
+    if (isViewer(p) && dispForPeer(p) !== editDisp) { withDisp(dispForPeer(p), function () { sendMapTo(pid); }); return; }   // v89
     if (!isViewer(p) && !p.summary) return;   // wait until we know who this is
     var ti = tableForPeer(p, pid), MM = TBL.tables[ti];
     if (MM.img && p.mapImg !== MM.imgId) { p.mapImg = MM.imgId; window.CSMap.sendImage(function (d) { session.send(pid, d); }, MM.imgId, MM.img); }
@@ -430,6 +438,7 @@
     drawLocalDisplay();
   }
   function onPeerMessage(pid, d, p) {
+    if (T2_ON && editDisp !== 1) { onDisp(1, function () { onPeerMessage(pid, d, p); }); return; }   // v89
     if (!MAP_ON || !d || typeof d !== 'object') return;
     if (d.type === 'summary' || d.type === 'hello' || d.type === 'viewer' || d.type === 'mapneed') {
       if (!M) return;
@@ -465,6 +474,7 @@
     }
   }
   function onPeerGone(pid) {
+    if (T2_ON && editDisp !== 1) { onDisp(1, function () { onPeerGone(pid); }); return; }   // v89
     if (!MAP_ON || !M) return;
     syncTokens(); broadcastMap(); renderTokenList(); drawMap();
   }
@@ -480,6 +490,7 @@
   }
   function peerTableIdx(pid) {
     var p = session && session.peers[pid]; if (!p) return -1;
+    if (isViewer(p) && dispForPeer(p) !== editDisp) return withDisp(dispForPeer(p), function () { return tableForPeer(p, pid); });   // v89
     return tableForPeer(p, pid);
   }
   function relayPing(ti, x, y, label, exceptPid) {
@@ -489,6 +500,8 @@
       if (pid === exceptPid) return;
       var p = session.peers[pid];
       var on = peerTableIdx(pid) === ti;
+      if (isViewer(p) && dispForPeer(p) !== editDisp) on = false;   // v89: a ping stays on the display it was made on
+      if (!isViewer(p) && editDisp === 2) on = false;   // v89: players are on Table 1
       if (!on && !isViewer(p) && p.summary) { var fm = famOf(p); if (fm && tableOfSheet(String(fm.id)) === ti) on = true; }
       if (on) { try { session.send(pid, { type: 'mappin', x: x, y: y, label: label, table: ti }); } catch (e) { /* ignore */ } }
     });
@@ -794,8 +807,9 @@
   }
   function pickMap(file) {
     if (!file) return;
+    var startedOn = editDisp;
     window.CSMap.compressMap(file).then(function (r) {
-      applyMapImage(r);
+      withDisp(startedOn, function () { applyMapImage(r); });
     }, function () { toast('Could not read that picture.'); });
   }
   /* =====================================================================
@@ -877,12 +891,15 @@
   }
   function useBundledMap(item, btn) {
     if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+    var startedOn = editDisp;
     return fetch('maps/' + item.slug + '.webp')
       .then(function (res) { if (!res.ok) throw new Error('fetch'); return res.blob(); })
       .then(function (blob) { return window.CSMap.compressMap(blob, true); })
       .then(function (r) {
-        applyMapImage(r);
-        if (M) { M.mapSlug = item.slug; M.mapName = item.name; M.name = item.name.slice(0, 24); saveMap(); }
+        withDisp(startedOn, function () {
+          applyMapImage(r);
+          if (M) { M.mapSlug = item.slug; M.mapName = item.name; M.name = item.name.slice(0, 24); saveMap(); }
+        });
         closeDmDlg('map-lib-modal');
         toast('Loaded ' + item.name);
       })
@@ -2138,10 +2155,13 @@
       fxCard(),
       propsCard(),
       el('div', { class: 'pcard' }, [
-        el('h2', { text: 'Table display' }),
+        el('h2', { text: T2_ON ? 'Table 1 display' : 'Table display' }),
         el('p', { class: 'mmsg', text: 'Show the map on a tablet or TV in the middle of the table. Open this address there and enter the join code:' }),
         el('p', { class: 'mapurl', id: 'map-display-url', text: location.href.replace(/dm\.html.*$/, '').replace(/[?#].*$/, '') + 'table.html' }),
-        session && session.code ? el('button', { type: 'button', class: 'btn alt small', id: 'map-display-open', text: 'Open table display here', onclick: openLocalDisplay }) : null, el('p', { class: 'phint', text: 'Shows the display full screen in this tab, so the session keeps running. For a separate tablet or TV, use the address above.' })]),
+        T2_ON ? el('h2', { class: 't2urlhd', text: 'Table 2 display' }) : null,
+        T2_ON ? el('p', { class: 'mmsg', text: 'A second display computer. Open this address there and enter the same join code. Table 2 has its own four screens, chosen with the Table 1 / Table 2 picker at the top of this page:' }) : null,
+        T2_ON ? el('p', { class: 'mapurl', id: 'map-display-url-2', text: t2Url() }) : null,
+        session && session.code ? el('button', { type: 'button', class: 'btn alt small', id: 'map-display-open', text: T2_ON ? 'Open Table ' + editDisp + ' display here' : 'Open table display here', onclick: openLocalDisplay }) : null, el('p', { class: 'phint', text: 'Shows the display full screen in this tab, so the session keeps running. For a separate tablet or TV, use the address above.' })]),
       el('div', { class: 'pcard', id: 'map-clear-card' }, [
         el('h2', { text: 'Clear this table' }),
         el('p', { class: 'phint', text: 'Removes the NPC tokens and fog from "' + tableName(TBL.sel) + '" only. Players stay where they are.' }),
@@ -2182,6 +2202,7 @@
      The same character (same sheet id) reclaims it on rejoin. DM Remove / kick still deletes the token. */
   function ghostsOn() { return settings().ghosts === true; }
   function ghostFor(sid) {
+    if (T2_ON && editDisp !== 1) { onDisp(1, function () { ghostFor(sid); }); return; }   // v89
     if (!M || !sid || !ghostsOn()) return;
     var changed = false;
     TBL.tables.forEach(function (TB) { TB.tokens.forEach(function (t) {
@@ -2201,6 +2222,7 @@
   }
   function ghostCount() { var n = 0; if (TBL) TBL.tables.forEach(function (TB) { TB.tokens.forEach(function (t) { if (t.ghost) n++; }); }); return n; }
   function removeTokenFor(sid) {
+    if (T2_ON && editDisp !== 1) { onDisp(1, function () { removeTokenFor(sid); }); return; }   // v89
     if (!M || !sid) return;
     var changed = false;
     TBL.tables.forEach(function (TB) {
@@ -2322,7 +2344,7 @@
     return el('div', { class: 'dmfam', 'data-fam': fm.id }, [
       img,
       el('div', { class: 'dmfamname' }, [el('b', { text: '\ud83d\udc26 ' + fm.name }), el('span', { class: 'dmfamstats', text: 'HP ' + hp + ' \u00b7 AC ' + (fm.ac !== '' ? fm.ac : '\u2014') })]),
-      MAP_ON && TBL ? tablePicker(fm.id, fm.name, 'fampick') : null,
+      MAP_ON && TBL ? withDisp(1, function () { return tablePicker(fm.id, fm.name, 'fampick'); }) : null,
       el('button', { type: 'button', class: 'btn alt small danger dmremove famremove', text: 'Remove', 'aria-label': 'Remove ' + fm.name + ' from the table',
         onclick: function () { if (window.confirm('Remove ' + fm.name + ' from the table? The player can bring it again.')) { removeFamiliar(fm.id); toast('Removed ' + fm.name); } } })]);
   }
@@ -2357,7 +2379,7 @@
       return;
     }
     if (p) { p.lastSeen = now(); p.linkDown = false; }
-    if (d.type === 'viewer' && p) p.vid = String(d.vid || '');
+    if (d.type === 'viewer' && p) { p.vid = String(d.vid || ''); p.display = Number(d.display) === 2 ? 2 : 1; }   // v89: Table 2 displays say display: 2
     if (d.type === 'summary' && p) noteFamiliar(p, d.s);
     if (d.type === 'summary' || d.type === 'hello' || d.type === 'viewer') dedupe(pid, p);
     if (d.type === 'ping') { if (MAP_ON && M && p && !isViewer(p) && p.summary) { /* heartbeat only */ } }
@@ -2366,6 +2388,7 @@
   /* periodic ghost check */
   var ghostTimer = null, lastSig = '';
   function ghostCheck() {
+    if (T2_ON && editDisp !== 1) { onDisp(1, ghostCheck); return; }   // v89
     if (!session) return;
     var changed = false;
     Object.keys(session.peers).forEach(function (pid) {
@@ -2412,12 +2435,15 @@
     var ids = Object.keys(session.peers).filter(function (id) { return isViewer(session.peers[id]); });
     var wrap = document.getElementById('dm-screens-card'); if (wrap) wrap.hidden = false;
     if (!ids.length) { box.replaceChildren(el('p', { class: 'phint', id: 'dm-screens-empty', text: 'No table displays connected.' })); return; }
+    var cnt = { 1: 0, 2: 0 };
     box.replaceChildren.apply(box, ids.map(function (id, i) {
-      var p = session.peers[id], dc = isDisconnected(p);
-      return el('div', { class: 'dmscreen' + (dc ? ' dc' : ''), 'data-peer': id }, [
-        el('span', { class: 'dmscreenname', text: 'Table display ' + (i + 1) }),
+      var p = session.peers[id], dc = isDisconnected(p), dg = dispForPeer(p);
+      cnt[dg]++;
+      var nm = T2_ON ? 'Table ' + dg + ' display' + (cnt[dg] > 1 ? ' ' + cnt[dg] : '') : 'Table display ' + (i + 1);
+      return el('div', { class: 'dmscreen' + (dc ? ' dc' : ''), 'data-peer': id, 'data-disp': String(dg) }, [
+        el('span', { class: 'dmscreenname', text: nm }),
         dc ? el('span', { class: 'dcbadge', text: 'Disconnected' }) : el('span', { class: 'tableind ok', text: 'Connected' }),
-        MAP_ON && TBL ? screenPicker(id, i) : null,
+        MAP_ON && TBL ? withDisp(dg, function () { return screenPicker(id, i); }) : null,
         removeBtn(id, 'table display ' + (i + 1))]);
     }));
   }
@@ -2458,9 +2484,14 @@
     if (!MAP_ON || !M) return Promise.resolve();
     TBL.tables.forEach(function (TB) { clearOneTable(TB, keepImg); });
     TBL.where = {}; TBL.spots = {}; TBL.screens = {}; TBL.show = 0; TBL.sel = 0; M = TBL.tables[0];
+    if (T2_ON && T2PARK && T2PARK.TBL) withDisp(editDisp === 2 ? 1 : 2, function () {   // v89: reset clears Table 2's screens too
+      TBL.tables.forEach(function (TB) { clearOneTable(TB, keepImg); });
+      TBL.where = {}; TBL.spots = {}; TBL.screens = {}; TBL.show = 0; TBL.sel = 0; M = TBL.tables[0];
+    });
     monsterN = 0;
     clearTimeout(saveT);
-    return window.CSMap.save(MKEY, bundle());
+    flushMaps();
+    return Promise.resolve();
   }
   var resetting = false;
   function resetTable(keepImg, newCode) {
@@ -2498,6 +2529,58 @@
      Players start on Main; the DM moves them. Each player and display only receives its own table. */
   var TBL = null;
   var DEFAULT_NAMES = ['Main', 'Table 2', 'Table 3', 'Table 4'];
+  /* =====================================================================
+     v89: Table 2. A second display-only computer (table.html?table=2) with its own independent set of four screens
+     (map slots), controlled from this same DM screen through the Table 1 / Table 2 picker. Off by default
+     (Settings > Table & DM > Table 2). Table 1 keeps the original bundle ('dm'); Table 2 is saved as 'dm2'.
+     TBL / M always point at the display being edited; the other display's bundle is parked in T2PARK. */
+  var T2_ON = settings().table2 === true;
+  var M2KEY = 'dm2';
+  var editDisp = 1;
+  var T2PARK = null;   // { TBL, M, ld }
+  function dispForPeer(p) { return T2_ON && p && isViewer(p) && Number(p.display) === 2 ? 2 : 1; }
+  function swapDisp(n) {
+    if (!T2_ON || !T2PARK || !T2PARK.TBL || n === editDisp) return false;
+    var t = TBL, m = M, ld = ldIdx;
+    TBL = T2PARK.TBL; M = T2PARK.M; ldIdx = T2PARK.ld;
+    T2PARK = { TBL: t, M: m, ld: ld };
+    editDisp = n;
+    if (TBL && (!M || TBL.tables.indexOf(M) < 0)) M = TBL.tables[TBL.sel] || TBL.tables[0];
+    return true;
+  }
+  function withDisp(n, fn) {
+    var prev = editDisp;
+    var did = swapDisp(n);
+    try { return fn(); }
+    finally { if (did) swapDisp(prev); }
+  }
+  function onDisp(n, fn) {   // run fn in display n's context, then redraw the edited display if it was swapped away
+    if (!T2_ON || !T2PARK || editDisp === n) return fn();
+    var r = withDisp(n, fn);
+    try { if (dmTab === 'map') drawMap(); drawLocalDisplay(); } catch (e) { /* ignore */ }
+    return r;
+  }
+  function setEditDisp(n) {
+    n = n === 2 ? 2 : 1;
+    if (!T2_ON || n === editDisp) return;
+    swapDisp(n);
+    selectedTok = null; selectedProp = null; drag = null;
+    try { sessionStorage.setItem('cs-dm-edit-disp', String(n)); } catch (e) { /* ignore */ }
+    render();
+    toast('Editing Table ' + n + ' (its own four screens)');
+  }
+  function dispPicker() {
+    if (!T2_ON || !session) return null;
+    var kids = [el('span', { class: 't2picklbl', text: 'Controlling' })];
+    [1, 2].forEach(function (n) {
+      kids.push(el('button', { type: 'button', role: 'tab', class: 't2pickbtn' + (editDisp === n ? ' on' : ''), id: 'dm-disp-' + n, 'aria-selected': editDisp === n ? 'true' : 'false',
+        text: 'Table ' + n, onclick: function () { setEditDisp(n); } }));
+    });
+    kids.push(el('span', { class: 'phint t2pickhint', text: editDisp === 2 ? 'Editing Table 2’s own four screens. Players stay on Table 1.' : 'Editing Table 1’s four screens (players and the AI DM use Table 1).' }));
+    return el('div', { class: 't2pick', id: 'dm-disp-pick', role: 'tablist', 'aria-label': 'Which table display to control' }, kids);
+  }
+  function t2Url() { return location.href.replace(/dm\.html.*$/, '').replace(/[?#].*$/, '') + 'table.html?table=2'; }
+
   function loadBundle(m) {
     var b = { v: 2, sel: 0, tables: [], where: {}, spots: {}, screens: {}, pcolors: {}, mapArchive: {} };
     var multi = !!(m && m.v === 2 && Array.isArray(m.tables));
@@ -2609,22 +2692,27 @@
   }
   function tablePicker(sid, name, cls) {
     var s = el('select', { class: 'dmtpick ' + (cls || ''), 'data-sheet': sid, 'aria-label': 'Table for ' + name, title: 'Which table ' + name + ' is on' }, tableOptions(tableOfSheet(sid)));
-    s.addEventListener('change', function () { var to = okIdx(s.value); moveSheetTo(sid, to); toast(name + ' moved to ' + tableName(to)); });
+    s.addEventListener('change', function () { var to = okIdx(s.value); var nm = ''; withDisp(1, function () { moveSheetTo(sid, to); nm = tableName(to); }); toast(name + ' moved to ' + nm); });
     s.addEventListener('click', function (e) { e.stopPropagation(); });
     return el('label', { class: 'dmtpickwrap' }, [el('span', { class: 'dmtpicklbl', text: 'Table' }), s]);
   }
   function screenPicker(pid, i) {
     var p = session.peers[pid], cur = tableForPeer(p, pid);
+    var dgS = dispForPeer(session.peers[pid]);
     var s = el('select', { class: 'dmtpick screenpick', 'data-peer': pid, 'aria-label': 'Table shown on table display ' + (i + 1) }, tableOptions(cur));
-    s.addEventListener('change', function () {
+    s.addEventListener('change', function () { if (dgS !== editDisp) { withDisp(dgS, function () { screenPickChange(s, pid); }); renderScreens(); return; } screenPickChange(s, pid); });
+    return el('label', { class: 'dmtpickwrap' }, [el('span', { class: 'dmtpicklbl', text: 'Shows' }), s]);
+  }
+  function screenPickChange(s, pid) {
+    var p = session.peers[pid]; if (!p) return;
+    {
       var k = screenKey(p, pid), to = okIdx(s.value);
       TBL.screens[k] = to;   // v29: stored even for table 0, because the default may be another table
       if (p.vid) delete TBL.screens['p:' + pid];
       p.mapImg = null;
       agreeShow();
       saveMap(); sendMapTo(pid); renderScreens();
-    });
-    return el('label', { class: 'dmtpickwrap' }, [el('span', { class: 'dmtpicklbl', text: 'Shows' }), s]);
+    }
   }
   function playersOn(i) {
     if (!session) return 0;
@@ -2658,7 +2746,7 @@
      (each connected table.html display and the in-tab "Open table display here" view) to that table.
      The table tabs below only choose which table the DM edits. */
   function showDefault() { return TBL && TBL.show !== undefined ? okIdx(TBL.show) : 0; }
-  function viewerIds() { return session ? Object.keys(session.peers).filter(function (id) { return isViewer(session.peers[id]); }) : []; }
+  function viewerIds() { return session ? Object.keys(session.peers).filter(function (id) { var p = session.peers[id]; return isViewer(p) && dispForPeer(p) === editDisp; }) : []; }   // v89: only the edited display's viewers
   function shownSet() {   // tables that some display shows right now; with no display, the saved default
     var set = {}, ids = viewerIds();
     ids.forEach(function (pid) { set[tableForPeer(session.peers[pid], pid)] = true; });
@@ -2786,7 +2874,14 @@
     return window.CSMap.load(MKEY);
   }).then(function (m) { TBL = loadBundle(m); M = TBL.tables[TBL.sel];
     if (m && window.CSFx && !(m.v === 2 && Array.isArray(m.tables) && m.tables.length && m.tables.every(function (t) { return t && t.fx; }))) window.CSMap.save(MKEY, bundle());   // v42: persist migrated per-table add-ons
-    if (prev) startSession(prev); render(); }, function () { M = null; MAP_ON = false; if (prev) startSession(prev); });
+    if (!T2_ON) return null;
+    return window.CSMap.load(M2KEY).then(function (m2) {   // v89: Table 2's own four screens
+      T2PARK = { TBL: loadBundle(m2), M: null, ld: null };
+      T2PARK.M = T2PARK.TBL.tables[T2PARK.TBL.sel];
+      var want = 1; try { want = Number(sessionStorage.getItem('cs-dm-edit-disp')) === 2 ? 2 : 1; } catch (e) { /* ignore */ }
+      if (want === 2) swapDisp(2);
+    }, function () { T2PARK = { TBL: loadBundle(null), M: null, ld: null }; T2PARK.M = T2PARK.TBL.tables[0]; });
+  }).then(function () { if (prev) startSession(prev); render(); }, function () { M = null; MAP_ON = false; if (prev) startSession(prev); });
   else if (prev) startSession(prev);   // page reloaded during a session: host the same code again
   window.addEventListener('online', function () { /* PeerJS reconnect handled in table.js */ });
   startGhostTimer();
@@ -3355,7 +3450,7 @@
   window.addEventListener('storage', function (e) { if (e.key === 'cs-settings' || e.key === BOARD_KEY) { boardSync(); drawMapSafe(); } });
 
   /* v80: control hooks for the AI Dungeon Master panel (ai-dm.js). Only used when dm.html?aidm=1 and the AI DM switch is on. */
-  window.CSDM = {
+  var CSDM_API = {
     session: function () { return session; },
     startSession: function (cb) { if (!session) startSession(''); var n = 0, t = setInterval(function () { n++; if ((session && session.code) || n > 100) { clearInterval(t); if (cb) cb(session); } }, 100); },
     code: function () { return session ? session.code : ''; },
@@ -3367,11 +3462,21 @@
     },
     send: function (id, d) { if (session) session.send(id, d); },
     broadcast: function (d) { if (session) Object.keys(session.peers).forEach(function (id) { session.send(id, d); }); },
-    snapshot: function () { return TBL ? JSON.parse(JSON.stringify(bundle())) : null; },
+    snapshot: function () {   // v89: includes Table 2's screens so Undo last turn restores them too
+      return withDisp(1, function () {
+        if (!TBL) return null;
+        var b = JSON.parse(JSON.stringify(bundle()));
+        if (T2_ON && T2PARK && T2PARK.TBL) withDisp(2, function () { b.table2Bundle = JSON.parse(JSON.stringify(bundle())); });
+        return b;
+      });
+    },
     restore: function (b) {
       if (!MAP_ON || !b) return;
-      TBL = loadBundle(JSON.parse(JSON.stringify(b))); M = TBL.tables[TBL.sel];
-      if (ldIdx != null) ldIdx = showDefault();
+      withDisp(1, function () {   // v89: the AI DM works on Table 1
+        TBL = loadBundle(JSON.parse(JSON.stringify(b))); M = TBL.tables[TBL.sel];
+        if (ldIdx != null) ldIdx = showDefault();
+        if (b.table2Bundle && T2_ON && T2PARK) withDisp(2, function () { TBL = loadBundle(JSON.parse(JSON.stringify(b.table2Bundle))); M = TBL.tables[TBL.sel]; if (ldIdx != null) ldIdx = showDefault(); });
+      });
       if (session) Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; session.peers[pid].mapImgF = null; });
       saveMap(); render(); drawLocalDisplay(); broadcastMap();
     },
@@ -3539,7 +3644,7 @@
       // Otherwise fetch bundled WebP and apply to target slot
       return fetch('maps/' + item.slug + '.webp').then(function (res) { if (!res.ok) throw new Error('fetch'); return res.blob(); })
         .then(function (blob) { return window.CSMap.compressMap(blob, true); })
-        .then(function (r) {
+        .then(function (r) { return withDisp(1, function () {   // v89: AI DM map loads land on Table 1
           var keepPcs2 = dst.tokens.filter(function (t) { return t.kind === 'pc'; });
           dst.img = r.img; dst.w = r.w; dst.h = r.h;
           dst.imgId = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -3552,7 +3657,7 @@
           if (session) Object.keys(session.peers).forEach(function (pid) { session.peers[pid].mapImg = null; });
           saveMap();
           return { idx: target, item: item, map: dst };
-        }, function () { return null; });
+        }); }, function () { return null; });
     },
     setMap: function (nameOrSlug, opts) {
       if (!TBL || !M) return Promise.resolve(false);
@@ -3561,7 +3666,7 @@
       var pcTables = {};
       TBL.tables.forEach(function (T, i) { if (T.tokens.some(function (t) { return t.kind === 'pc' && !t.fam; })) pcTables[i] = true; });
       var split = Object.keys(pcTables).length > 1;
-      return self.ensureMapTable(nameOrSlug).then(function (res) {
+      return self.ensureMapTable(nameOrSlug).then(function (res) { return withDisp(1, function () {
         if (!res) return false;
         if (!split || (opts && opts.party === true)) {
           // Move all PCs (and their familiars) to the destination map when traveling as a whole party
@@ -3571,12 +3676,12 @@
         }
         self.showTable(res.idx);
         return res.item.name;
-      });
+      }); });
     },
     moveToMap: function (targetName, mapNameOrSlug, xFrac, yFrac) {
       if (!TBL || !M) return Promise.resolve(null);
       var self = this;
-      return self.ensureMapTable(mapNameOrSlug).then(function (res) {
+      return self.ensureMapTable(mapNameOrSlug).then(function (res) { return withDisp(1, function () {
         if (!res) return null;
         var toIdx = res.idx, dst = res.map;
         var pcHit = self.findPcAny(targetName);
@@ -3610,7 +3715,7 @@
           return { kind: 'monster', name: mt.name, mapName: res.item.name, mapSlug: res.item.slug, tableIdx: toIdx };
         }
         return null;
-      });
+      }); });
     },
     revealFog: function (x, y, radius) {
       if (!M) return;
@@ -3674,4 +3779,26 @@
       return before - M.props.length;
     }
   };
+  /* v89: every AI DM hook runs against Table 1, even while the DM is editing Table 2. Promise results are
+     delivered back in Table 1's context too, and the edited display is redrawn afterwards. */
+  window.CSDM = {};
+  Object.keys(CSDM_API).forEach(function (k) {
+    var f = CSDM_API[k];
+    if (typeof f !== 'function' || k === 'snapshot' || k === 'restore') { window.CSDM[k] = f; return; }
+    window.CSDM[k] = function () {
+      var self = this, args = arguments;
+      if (!T2_ON || !T2PARK || editDisp === 1) return f.apply(self, args);
+      var r = withDisp(1, function () { return f.apply(self, args); });
+      if (r && typeof r.then === 'function') {
+        return r.then(function (v) {
+          if (editDisp === 1) return v;
+          var w = withDisp(1, function () { return v; });
+          try { if (dmTab === 'map') drawMap(); drawLocalDisplay(); } catch (e) { /* ignore */ }
+          return w;
+        });
+      }
+      try { if (dmTab === 'map') drawMap(); drawLocalDisplay(); } catch (e) { /* ignore */ }
+      return r;
+    };
+  });
 })();
