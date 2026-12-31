@@ -109,6 +109,7 @@
     box.replaceChildren.apply(box, ids.map(function (id) { return partyCard(id, session.peers[id]); }));
   }
   function render() {
+    if (trSel || trPress) trClose();
     var bar = el('div', { class: 'bar' }, [el('a', { class: 'back', href: 'index.html', text: '\u2039 Sheets' }), el('h1', { text: 'DM tools' }), window.CSDmSound ? (window.CSDmSound.headerBtn() || '') : '', el('a', { class: 'hdr-pdf gear helpbtn', id: 'help-btn', href: 'help.html', 'aria-label': 'Help', title: 'Help', text: '?' })]);
     var body = el('div', { class: 'home dmbody' });
     mapCanvas = null;
@@ -600,6 +601,7 @@
 
   function drawMap() {
     queueAddonToolsSync();
+    trSync();
     drawLocalDisplay();
     if (!mapCanvas || !M || dmTab !== 'map') return;
     window.CSMap.fitCanvas(mapCanvas, mapBox, M.w, M.h);
@@ -678,16 +680,366 @@
   }
   function fxChanged() { saveMap(); fxUpdate(); broadcastMap(); drawLocalDisplay(); }
   function aspect() { return (M.h || 3) / (M.w || 4); }
+
+  /* =====================================================================
+     v92: optional Tap to remove on map. DM map only; tokens always keep priority. */
+  var trPress = null, trSel = null, trUndo = new WeakMap();
+  var TR_NAMES = { aoe: 'Spell template', pins: 'Map pin', strokes: 'Drawing', hazards: 'Ground hazard', props: 'Map prop' };
+  function trOn() { return settings().tapRemove === true; }
+  function trList(m, key) { return m && Array.isArray(m[key]) ? m[key] : []; }
+  function trStack(m, key) {
+    if (!m) return [];
+    var o = trUndo.get(m);
+    if (!o) { o = {}; trUndo.set(m, o); }
+    if (!o[key]) o[key] = [];
+    return o[key];
+  }
+  function trCanUndo(m, key) { return trOn() && !!m && trUndo.has(m) && !!(trUndo.get(m)[key] || []).length; }
+  function trSegDist(x, y, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+    var t = l ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l)) : 0;
+    return Math.hypot(x - (a[0] + t * dx), y - (a[1] + t * dy));
+  }
+  function trHit(p, touch) {
+    if (!M || !mapCanvas || !window.CSMap) return null;
+    if (window.CSMap.tokenAt(M.tokens, p.x, p.y, M.cols, 1 / aspect(), null, minisDm(M))) return null;
+    var W = mapCanvas.width, H = mapCanvas.height, r = mapCanvas.getBoundingClientRect();
+    if (!W || !H || !r.width) return null;
+    var scale = W / r.width, tol = (touch ? 12 : 7) * scale;
+    var x = p.x * W, y = p.y * H, cols = Math.max(2, M.cols || 20), cell = W / cols;
+    var A = window.CSAddons;
+    function find(key, list, test) {
+      for (var i = list.length - 1; i >= 0; i--) {
+        if (list[i] && test(list[i])) {
+          var original = trList(M, key).filter(function (q) { return q === list[i] || (q && q.id === list[i].id); })[0] || list[i];
+          return { key: key, item: original, map: M, disp: editDisp, x: p.x, y: p.y, canvas: mapCanvas };
+        }
+      }
+      return null;
+    }
+    var pinBase = Math.max(12, Math.min(26, Math.round(W / Math.max(24, cols) * 1.4))), pr = pinBase * 0.72;
+    var hit = find('pins', pinsFor(M, true), function (q) {
+      var qx = q.x * W, qy = q.y * H;
+      return Math.hypot(x - qx, y - (qy - pr * 1.65)) <= pr + tol ||
+        trSegDist(x, y, [qx, qy], [qx, qy - pr * 1.65]) <= tol + pr * 0.35;
+    });
+    if (hit) return hit;
+    hit = find('strokes', strokesFor(M), function (q) {
+      var pts = q.pts || [], lw = Math.max(1.5, ((A && A.DRAW_WIDTHS[q.width]) || 0.0055) * Math.min(W, H));
+      for (var i = 1; i < pts.length; i++) {
+        if (trSegDist(x, y, [pts[i - 1][0] * W, pts[i - 1][1] * H], [pts[i][0] * W, pts[i][1] * H]) <= tol + lw / 2) return true;
+      }
+      return false;
+    });
+    if (hit) return hit;
+    // Props are physical objects; prefer a prop standing inside a large spell or hazard area.
+    if (propsMaster()) {
+      var prop = window.CSMap.propAt(propsOf(M), p.x, p.y, M.cols, 1 / aspect());
+      if (prop) {
+        hit = find('props', [prop], function () { return true; });
+        if (hit) return hit;
+      }
+    }
+    hit = find('aoe', aoeFor(M), function (a) {
+      var dx = x - a.x * W, dy = y - a.y * H, dist = (a.ft / 5) * cell, ang = a.angle || 0;
+      var along = dx * Math.cos(ang) + dy * Math.sin(ang), across = -dx * Math.sin(ang) + dy * Math.cos(ang);
+      if (a.shape === 'cube') return Math.abs(dx) <= dist / 2 + 2 && Math.abs(dy) <= dist / 2 + 2;
+      if (a.shape === 'line') return along >= -tol && along <= dist + tol && Math.abs(across) <= cell / 2 + tol / 2;
+      if (a.shape === 'cone') {
+        var d = Math.hypot(dx, dy);
+        if (d <= tol) return true;
+        var delta = Math.atan2(dy, dx) - ang;
+        delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+        return d <= dist + 2 && Math.abs(delta) <= Math.atan(0.5);
+      }
+      return Math.hypot(dx, dy) <= dist + 2;
+    });
+    if (hit) return hit;
+    return find('hazards', hazardsFor(M), function (h) {
+      return Math.hypot(x - h.x * W, y - h.y * H) <= (h.ft / 5) * cell + 2;
+    });
+  }
+  function trCancelPress() {
+    if (trPress) { clearTimeout(trPress.timer); clearTimeout(trPress.previewTimer); }
+    trPress = null;
+  }
+  function trClose() {
+    trCancelPress();
+    ['map-tap-remove', 'map-tap-highlight'].forEach(function (id) { var n = document.getElementById(id); if (n) n.remove(); });
+    if (trSel && trSel.undoTimer) clearTimeout(trSel.undoTimer);
+    trSel = null;
+  }
+  function trValid(s) {
+    if (!s || !trOn() || !mapCanvas || s.canvas !== mapCanvas || !mapCanvas.isConnected || dmTab !== 'map') return false;
+    if (s.map !== M || s.disp !== editDisp) return false;
+    if (s.removed) return true;
+    return trList(M, s.key).indexOf(s.item) >= 0;
+  }
+  function trName(s) {
+    var q = s.item, A = window.CSAddons;
+    if (s.key === 'pins') return 'Pin: ' + (q.label || (A && A.PIN_KINDS[q.kind] ? A.PIN_KINDS[q.kind].label : 'Pin'));
+    if (s.key === 'props') return 'Prop: ' + (q.label || window.CSMap.propLabel(q.key));
+    if (s.key === 'hazards') return 'Hazard: ' + (A && A.HAZARD_KINDS[q.kind] ? A.HAZARD_KINDS[q.kind].label : 'Ground hazard');
+    if (s.key === 'aoe') return 'Spell template (' + q.ft + ' ft)';
+    return TR_NAMES[s.key];
+  }
+  function trHighlight(s) {
+    var old = document.getElementById('map-tap-highlight'); if (old) old.remove();
+    if (!s || !mapBox || !mapCanvas) return;
+    var NS = 'http://www.w3.org/2000/svg', W = mapCanvas.width, H = mapCanvas.height;
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('id', 'map-tap-highlight');
+    svg.setAttribute('class', 'maptaphighlight');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('data-item', s.item.id || '');
+    svg.setAttribute('data-kind', s.key);
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    var q = s.item, cols = Math.max(2, M.cols || 20), cell = W / cols, node;
+    function shape(tag, attrs) {
+      var n = document.createElementNS(NS, tag);
+      Object.keys(attrs).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+      return n;
+    }
+    var x = (q.x || 0) * W, y = (q.y || 0) * H;
+    if (s.key === 'strokes') {
+      var pts = q.pts || [], d = pts.length ? 'M ' + pts[0][0] * W + ' ' + pts[0][1] * H : '';
+      for (var i = 1; i < pts.length - 1; i++) d += ' Q ' + pts[i][0] * W + ' ' + pts[i][1] * H + ' ' + (pts[i][0] + pts[i + 1][0]) * W / 2 + ' ' + (pts[i][1] + pts[i + 1][1]) * H / 2;
+      if (pts.length > 1) d += ' L ' + pts[pts.length - 1][0] * W + ' ' + pts[pts.length - 1][1] * H;
+      node = shape('path', { d: d, fill: 'none', 'class': 'tapstroke' });
+      var lw = Math.max(1.5, ((window.CSAddons && window.CSAddons.DRAW_WIDTHS[q.width]) || 0.0055) * Math.min(W, H));
+      var rect = mapCanvas.getBoundingClientRect();
+      node.style.strokeWidth = String(lw + 9 * W / Math.max(1, rect.width));
+    } else if (s.key === 'pins') {
+      var base = Math.max(12, Math.min(26, Math.round(W / Math.max(24, cols) * 1.4))), rr = base * 0.72;
+      node = shape('ellipse', { cx: x, cy: y - rr * 1.25, rx: rr * 1.65, ry: rr * 2.35 });
+    } else if (s.key === 'props') {
+      var g = window.CSMap.propBox(q, W, H, cols), pad = cell * 0.12;
+      node = shape('rect', { x: g.left - pad, y: g.top - pad, width: g.iw + pad * 2, height: Math.max(g.bot, g.y + cell * g.n * 0.5) - g.top + pad * 2, rx: pad });
+    } else if (s.key === 'aoe' && q.shape === 'cube') {
+      var side = (q.ft / 5) * cell;
+      node = shape('rect', { x: x - side / 2, y: y - side / 2, width: side, height: side });
+    } else if (s.key === 'aoe' && (q.shape === 'cone' || q.shape === 'line')) {
+      var dist = (q.ft / 5) * cell, ang = q.angle || 0, points = [];
+      if (q.shape === 'cone') {
+        points.push([x, y]);
+        var half = Math.atan(0.5);
+        for (var j = 0; j <= 24; j++) { var a = ang - half + 2 * half * j / 24; points.push([x + Math.cos(a) * dist, y + Math.sin(a) * dist]); }
+      } else {
+        [[0, -cell / 2], [dist, -cell / 2], [dist, cell / 2], [0, cell / 2]].forEach(function (v) {
+          points.push([x + v[0] * Math.cos(ang) - v[1] * Math.sin(ang), y + v[0] * Math.sin(ang) + v[1] * Math.cos(ang)]);
+        });
+      }
+      node = shape('polygon', { points: points.map(function (v) { return v.join(','); }).join(' ') });
+    } else {
+      node = shape('circle', { cx: x, cy: y, r: (q.ft / 5) * cell });
+    }
+    svg.appendChild(node);
+    mapBox.classList.add('maptapbox');
+    mapBox.appendChild(svg);
+    trPosition();
+  }
+  function trPosition() {
+    if (!mapCanvas || !mapBox) return;
+    var c = mapCanvas.getBoundingClientRect(), b = mapBox.getBoundingClientRect();
+    var left = c.left - b.left - mapBox.clientLeft, top = c.top - b.top - mapBox.clientTop;
+    var svg = document.getElementById('map-tap-highlight');
+    if (svg) {
+      svg.style.left = left + 'px'; svg.style.top = top + 'px';
+      svg.style.width = c.width + 'px'; svg.style.height = c.height + 'px';
+    }
+    var pop = document.getElementById('map-tap-remove');
+    if (pop && trSel && !trSel.removed) {
+      var pw = pop.offsetWidth, ph = pop.offsetHeight;
+      var px = left + trSel.x * c.width - pw / 2;
+      var py = top + trSel.y * c.height + 22;
+      if (py + ph > left + c.height - 4) py = top + trSel.y * c.height - ph - 22;
+      px = Math.max(left + 4, Math.min(left + c.width - pw - 4, px));
+      py = Math.max(top + 4, Math.min(top + c.height - ph - 4, py));
+      pop.style.left = px + 'px'; pop.style.top = py + 'px';
+    }
+  }
+  function trPopup(s, children) {
+    var old = document.getElementById('map-tap-remove'); if (old) old.remove();
+    var pop = el('div', { id: 'map-tap-remove', class: 'maptapremove', role: 'dialog', 'aria-label': trName(s), 'data-kind': s.key, 'data-item': s.item.id || '' }, children);
+    pop.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    mapBox.classList.add('maptapbox');
+    mapBox.appendChild(pop);
+    trPosition();
+  }
+  function trOpen(s) {
+    if (!trValid(s)) { trClose(); return; }
+    var existing = document.getElementById('map-tap-highlight');
+    trSel = s;
+    s.opened = Date.now();
+    if (!existing || existing.getAttribute('data-item') !== (s.item.id || '') || existing.getAttribute('data-kind') !== s.key) trHighlight(s);
+    var remove = el('button', { type: 'button', class: 'maptapbtn danger', id: 'map-tap-remove-btn', text: 'Remove', 'aria-label': 'Remove ' + trName(s), onclick: function (e) {
+      e.stopPropagation();
+      if (Date.now() - s.opened < 250 && e.detail !== 0) return;
+      trRemove(s);
+    } });
+    var cancel = el('button', { type: 'button', class: 'maptapbtn', id: 'map-tap-cancel', text: '\u00d7', 'aria-label': 'Cancel removal', onclick: function (e) { e.stopPropagation(); trClose(); } });
+    trPopup(s, [el('span', { class: 'maptapname', text: trName(s) }), remove, cancel]);
+  }
+  function trChanged() {
+    saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); renderPropsCard();
+  }
+  function trRestore(s) {
+    if (!s || !s.removed || M !== s.map || editDisp !== s.disp) return false;
+    var list = trList(M, s.key);
+    if (list.indexOf(s.item) < 0) list.splice(Math.min(s.index, list.length), 0, s.item);
+    M[s.key] = list;
+    s.removed = false;
+    var stack = trStack(M, s.key), at = stack.indexOf(s);
+    if (at >= 0) stack.splice(at, 1);
+    if (s.key === 'props') selectedProp = s.item.id;
+    return true;
+  }
+  function trRemove(s) {
+    if (!trValid(s) || s.removed) { trClose(); return; }
+    var key = s.key;
+    if (!Object.prototype.hasOwnProperty.call(TR_NAMES, key)) { trClose(); return; }
+    var list = trList(M, key), idx = list.indexOf(s.item);
+    if (idx < 0) { trClose(); return; }
+    s.index = idx;
+    list.splice(idx, 1);
+    s.removed = true;
+    s.remaining = list.slice();
+    trStack(M, key).push(s);
+    if (key === 'props' && selectedProp === s.item.id) selectedProp = null;
+    // Keep the selection object so the on-map Undo can restore pins and props as well.
+    ['map-tap-remove', 'map-tap-highlight'].forEach(function (id) { var n = document.getElementById(id); if (n) n.remove(); });
+    trSel = s;
+    trChanged();
+    if (trSel !== s) return;
+    var undo = el('button', { type: 'button', class: 'maptapbtn', id: 'map-tap-undo', text: 'Undo', onclick: function (e) {
+      e.stopPropagation();
+      if (!trValid(s)) { trClose(); return; }
+      trRestore(s); s.restored = true; trClose(); trChanged();
+    } });
+    trPopup(s, [el('span', { class: 'maptapname', text: 'Removed ' + trName(s) }), undo]);
+    // Keep the temporary Undo notice out of the way of nearby map items.
+    var notice = document.getElementById('map-tap-remove');
+    notice.classList.add('maptapnotice');
+    notice.style.left = ''; notice.style.top = '';
+    document.body.appendChild(notice);
+    s.undoTimer = setTimeout(function () { if (trSel === s) trClose(); }, 6000);
+  }
+  function trUndoOverlay(key, captured) {
+    if (trCanUndo(M, key)) {
+      var stack = trStack(M, key), s = stack[stack.length - 1], list = trList(M, key);
+      var last = list[list.length - 1];
+      // A newer item added after this removal is undone first, preserving the existing Undo behavior.
+      if (last && s.remaining.indexOf(last) < 0) {
+        list.pop();
+      } else {
+        trRestore(s);
+      }
+      if (trSel === s || (trSel && trSel.map === M)) trClose();
+      trChanged();
+      return;
+    }
+    captured.pop();
+    saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard();
+  }
+  // Returns true when the event belongs entirely to the removal gesture.
+  function trDown(e, p) {
+    if (!trOn()) return false;
+    trClose();
+    if (e.isPrimary === false) return false;
+    if (mapTool === 'ping' || (e.shiftKey && pingDm(M))) return false;
+    var touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    var right = e.pointerType === 'mouse' && e.button === 2;
+    if (e.pointerType === 'mouse' && e.button !== 0 && !right) return false;
+    if (!right && e.button !== 0 && e.pointerType !== 'touch') return false;
+    // Drawing, placing, measuring and fog tools keep their primary gestures. Desktop right-click can still select an item.
+    if (mapTool !== 'move' && !right) return false;
+    var hit = trHit(p, touch);
+    if (!hit) return false;
+    trPress = { hit: hit, id: e.pointerId, cx: e.clientX, cy: e.clientY, right: right, touch: touch, opened: false, moved: false };
+    var press = trPress;
+    if (right) {
+      e.preventDefault();
+      drag = null; lpCancel();
+      try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+      press.opened = true;
+      trOpen(hit);
+      return true;
+    }
+    press.previewTimer = setTimeout(function () {
+      if (trPress === press && !press.moved && trValid(hit)) trHighlight(hit);
+    }, 140);
+    if (touch) press.timer = setTimeout(function () {
+      if (trPress !== press || press.moved) return;
+      if (!trValid(hit)) { trClose(); return; }
+      lpCancel(); lpFired = false;
+      drag = null;
+      press.opened = true;
+      trOpen(hit);
+    }, 500);
+    return false;
+  }
+  function trMove(e) {
+    if (!trPress || (e.pointerId !== trPress.id)) return false;
+    if (trPress.opened) { e.preventDefault(); return true; }
+    if (Math.hypot(e.clientX - trPress.cx, e.clientY - trPress.cy) > 8) {
+      trClose();
+    }
+    return false;
+  }
+  function trUp(e) {
+    if (!trPress) return false;
+    if (e && e.pointerId != null && e.pointerId !== trPress.id) return false;
+    var press = trPress;
+    trCancelPress();
+    if (press.opened) {
+      lpCancel(); lpFired = false; drag = null;
+      drawMap();
+      return true;
+    }
+    if (e && e.type === 'pointercancel') { trClose(); return false; }
+    if (!press.moved && e && Math.hypot(e.clientX - press.cx, e.clientY - press.cy) <= 8) {
+      press.release = true;
+      trPending = press.hit;
+    } else trClose();
+    return false;
+  }
+  var trPending = null;
+
+  // Close the popup when the DM leaves this map, changes tools, or turns the switch off.
+  var trSyncQueued = false;
+  function trSync() {
+    if ((!trSel && !trPress) || trSyncQueued) return;
+    trSyncQueued = true;
+    Promise.resolve().then(function () {
+      trSyncQueued = false;
+      if (trPress && !trValid(trPress.hit)) { trClose(); return; }
+      if (trSel) {
+        if (!trValid(trSel)) { trClose(); return; }
+        trPosition();
+      }
+    });
+  }
+  document.addEventListener('pointerdown', function (e) {
+    if (!trSel && !trPress) return;
+    if (e.target && e.target.closest && (e.target.closest('#map-tap-remove') || e.target === mapCanvas)) return;
+    trClose();
+  }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (trSel || trPress)) trClose(); });
+
   function onDown(e) {
     if (!M) return;
     e.preventDefault();
     var p = window.CSMap.pos(mapCanvas, e);
+    trPending = null;
+    if (trOn() && trDown(e, p)) return;
     if (pingDm(M) && (mapTool === 'ping' || e.shiftKey)) {   // v51: Ping tool or Shift+click
       drag = { kind: 'ping', x: p.x, y: p.y };
       try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
       return;
     }
     lpStart(e, p);   // v51: long-press on an empty spot pings
+    if (trPress) lpCancel();   // v92: holding a placed item opens Remove instead of pinging
     try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
     if (mapTool === 'aoe' && addonMaster('aoe')) {
       drag = { kind: 'aoe', shape: aoeCfg.shape, ft: aoeCfg.ft, color: aoeCfg.color, x: p.x, y: p.y, angle: 0 };
@@ -736,6 +1088,7 @@
     }
   }
   function onMove(e) {
+    if (trPress && trMove(e)) return;
     lpMove(e);
     if (drag && drag.kind === 'ping') return;
     if (!drag || !M) return;
@@ -766,6 +1119,13 @@
     } else { window.CSMap.fogBrush(M.fog, p.x, p.y, brushSize, drag.val); drawMap(); }
   }
   function onUp(e) {
+    if (trPress) {
+      if (trUp(e)) return;
+      if (trPending) {
+        var removalHit = trPending; trPending = null;
+        Promise.resolve().then(function () { if (trValid(removalHit) && !trSel) trOpen(removalHit); });
+      }
+    }
     lpCancel();
     if (drag && drag.kind === 'ping') {
       drag = null;
@@ -1705,7 +2065,10 @@
     return el('button', { type: 'button', class: 'btn alt small maptool' + (mapTool === id ? ' on' : ''), id: 'map-tool-' + id, 'aria-pressed': mapTool === id ? 'true' : 'false', text: label,
       onclick: function () { mapTool = (id !== 'move' && mapTool === id) ? 'move' : id; if (mapTool !== 'ruler') lastRulerText = ''; renderMapTools(); renderAddonsToolsCard(); } });
   }
+  var trTool = null;
   function renderMapTools() {
+    if ((trSel || trPress) && trTool !== mapTool) trClose();
+    trTool = mapTool;
     queueAddonToolsSync();
     var box = document.getElementById('map-tools'); if (!box || !M) return;
     var fogTools = M.fogOn ? [
@@ -2056,7 +2419,7 @@
       kids.push(el('div', { class: 'maprow' }, [
         shSel, ftSel, colSel,
         el('button', { type: 'button', class: 'btn alt small' + (mapTool === 'aoe' ? ' on' : ''), id: 'aoe-place', 'aria-pressed': String(mapTool === 'aoe'), text: mapTool === 'aoe' ? 'Placing AoE…' : 'Place template', onclick: function () { mapTool = mapTool === 'aoe' ? 'move' : 'aoe'; renderMapTools(); renderAddonsToolsCard(); } }),
-        el('button', { type: 'button', class: 'btn alt small', id: 'aoe-undo', text: 'Undo', disabled: !aoeList.length, onclick: function () { aoeList.pop(); saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small', id: 'aoe-undo', text: 'Undo', disabled: !aoeList.length && !trCanUndo(M, 'aoe'), onclick: function () { trUndoOverlay('aoe', aoeList); } }),
         el('button', { type: 'button', class: 'btn alt small danger', id: 'aoe-clear', text: 'Clear', disabled: !aoeList.length, onclick: function () { M.aoe = []; saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } })
       ]));
     }
@@ -2096,7 +2459,7 @@
       kids.push(el('div', { class: 'maprow' }, [
         sws, wSel,
         el('button', { type: 'button', class: 'btn alt small' + (mapTool === 'draw' ? ' on' : ''), id: 'draw-toggle', 'aria-pressed': String(mapTool === 'draw'), text: mapTool === 'draw' ? 'Drawing…' : 'Draw', onclick: function () { mapTool = mapTool === 'draw' ? 'move' : 'draw'; renderMapTools(); renderAddonsToolsCard(); } }),
-        el('button', { type: 'button', class: 'btn alt small', id: 'draw-undo', text: 'Undo', disabled: !stList.length, onclick: function () { stList.pop(); saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small', id: 'draw-undo', text: 'Undo', disabled: !stList.length && !trCanUndo(M, 'strokes'), onclick: function () { trUndoOverlay('strokes', stList); } }),
         el('button', { type: 'button', class: 'btn alt small danger', id: 'draw-clear', text: 'Clear', disabled: !stList.length, onclick: function () { M.strokes = []; saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } })
       ]));
     }
@@ -2110,7 +2473,7 @@
       kids.push(el('div', { class: 'maprow' }, [
         hkSel, hfSel,
         el('button', { type: 'button', class: 'btn alt small' + (mapTool === 'hazard' ? ' on' : ''), id: 'haz-place', 'aria-pressed': String(mapTool === 'hazard'), text: mapTool === 'hazard' ? 'Placing hazard…' : 'Place hazard', onclick: function () { mapTool = mapTool === 'hazard' ? 'move' : 'hazard'; renderMapTools(); renderAddonsToolsCard(); } }),
-        el('button', { type: 'button', class: 'btn alt small', id: 'haz-undo', text: 'Undo', disabled: !hList.length, onclick: function () { hList.pop(); saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } }),
+        el('button', { type: 'button', class: 'btn alt small', id: 'haz-undo', text: 'Undo', disabled: !hList.length && !trCanUndo(M, 'hazards'), onclick: function () { trUndoOverlay('hazards', hList); } }),
         el('button', { type: 'button', class: 'btn alt small danger', id: 'haz-clear', text: 'Clear', disabled: !hList.length, onclick: function () { M.hazards = []; saveMap(); drawMap(); broadcastMap(); renderAddonsToolsCard(); } })
       ]));
     }
@@ -2189,6 +2552,7 @@
 
   function renderMapTab() {
     var box = document.getElementById('dm-map'); if (!box || !M) return;
+    trClose();
     boardRescue();   // v65: move the Table backup card back out before #dm-map is rebuilt
     var file = el('input', { type: 'file', id: 'map-file', accept: 'image/*', hidden: true, onchange: function (e) { pickMap(e.target.files && e.target.files[0]); e.target.value = ''; } });
     mapCanvas = el('canvas', { id: 'map-canvas', 'aria-label': 'Table map' });

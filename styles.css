@@ -1153,3 +1153,19 @@ body.aidmplayer{padding-bottom:190px}
  .addonstile select{min-height:40px}
  .addonstile .drawsws{gap:10px 8px;padding:3px}
 }
+
+/* v92: optional tap to remove on the DM map */
+.mapbox.maptapbox{position:relative}
+.maptaphighlight{position:absolute;pointer-events:none;z-index:4;overflow:hidden;animation:maptappulse 1.2s ease-out 1}
+.maptaphighlight>*{fill:rgba(255,214,0,.28);stroke:#fff36b;stroke-width:3;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 2px #241500) drop-shadow(0 0 3px #241500)}
+.maptaphighlight>.tapstroke{fill:none;vector-effect:none;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+@keyframes maptappulse{0%{opacity:1}35%{opacity:.45}65%{opacity:1}100%{opacity:.9}}
+.maptapremove{position:absolute;z-index:6;display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100% - 8px);padding:5px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);box-shadow:0 4px 16px rgba(0,0,0,.4);touch-action:manipulation}
+.maptapname{max-width:150px;padding:0 3px;font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.maptapbtn{flex:0 0 auto;min-width:40px;min-height:40px;padding:0 12px;border:1.5px solid var(--line);border-radius:9px;background:var(--field);color:var(--ink);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.maptapbtn.danger{background:#a32620;border-color:#a32620;color:#fff}
+#map-tap-cancel{padding:0;font-size:22px;line-height:1}
+@media(max-width:480px){.maptapname{max-width:112px}.maptapremove{gap:4px;padding:4px}}
+@media(prefers-reduced-motion:reduce){.maptaphighlight{animation:none}}
+.maptapremove.maptapnotice{position:fixed;left:50%;top:auto;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:75;max-width:calc(100vw - 16px)}
+.maptapnotice .maptapname{max-width:220px}
