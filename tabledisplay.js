@@ -147,9 +147,32 @@
     window.CSMap.draw(canvas, { img: img, grid: state.grid, cols: state.cols, fog: state.fogOn ? state.fog : null, tokens: state.tokens, dm: false, redraw: draw, minis: !!state.minis, props: state.props || null,
       aoe: state.aoe || null, pins: state.pins || null, strokes: state.strokes || null, hazards: state.hazards || null, statusesOn: state.statusesOn !== false, texts: state.texts || null });   // v52 + v63 + v94
     if (window.CSFx) window.CSFx.attach(canvas, state.fx || null);   // v41
+    if (window.CSMap.applyView) window.CSMap.applyView(canvas, state.view || null);   // v96: the DM's zoom/pan for this screen (null = whole map)
+    setAutoHide(state.autoHide === true);   // v96
     paintName();
     paintStatus();
   }
+  /* v96: auto-hide the top bar and the screen name after about 3 s without mouse, touch or key activity.
+     Only while the DM's Settings > Table & DM > Auto-hide table display bar is on (sent in mapstate). */
+  var AH_MS = 3000, ahOn = false, ahT = null, ahHidden = false;
+  function ahShow() {
+    ahHidden = false;
+    document.body.classList.remove('tdidle');
+    clearTimeout(ahT);
+    if (ahOn && conn) ahT = setTimeout(function () { if (ahOn && conn) { ahHidden = true; document.body.classList.add('tdidle'); } }, AH_MS);
+  }
+  function setAutoHide(on) {
+    on = !!on;
+    var bar = document.getElementById('td-bar');
+    if (bar) bar.classList.toggle('tdautohide', on);
+    if (on === ahOn) { if (on && !ahT && !ahHidden) ahShow(); return; }
+    ahOn = on;
+    if (ahOn) ahShow(); else { clearTimeout(ahT); ahT = null; ahHidden = false; document.body.classList.remove('tdidle'); }
+  }
+  ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel'].forEach(function (ev) {
+    window.addEventListener(ev, function () { if (ahOn) ahShow(); }, { passive: true, capture: true });
+  });
+
   /* v28: after a while without reaching the DM, say why instead of an endless "Reconnecting\u2026" */
   var UNREACH_MS = window.CS_DISPLAY_FAST ? 3000 : 15000;
   var downSince = 0, unreachT = null;
@@ -202,6 +225,7 @@
   function leave() {
     if (conn) { try { conn.close(); } catch (e) { /* ignore */ } }
     conn = null; save(''); status = ''; state = null; noteStatus();
+    setAutoHide(false);   // v96
     try { if (wake) wake.release(); } catch (e) { /* ignore */ }
     render();
   }

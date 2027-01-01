@@ -1198,3 +1198,16 @@ body.aidmplayer{padding-bottom:190px}
 /* v95: text box typing and scroll speeds */
 .tbaddontile .tbspeedout{flex:0 1 auto;min-width:0;font-size:13px;font-variant-numeric:tabular-nums}
 .tbaddontile .tbhint#tb-scroll-hint{margin-top:4px}
+
+/* v96: zoom table view */
+.tdstage{overflow:hidden}
+#map-canvas,#td-canvas,#ld-canvas{transition:none}
+.zmbar{align-items:center;flex-wrap:wrap;gap:6px}
+.zmbar input[type=range]{width:140px}
+#zm-level{min-width:3.2em;font-variant-numeric:tabular-nums}
+.zmhint{flex-basis:100%;margin:2px 0 0}
+#map-canvas.zmpan{cursor:grab}
+/* v96: auto-hide table display bar */
+#td-bar.tdautohide,#td-bar.tdautohide ~ .tdstage .tdtname{transition:opacity .35s}
+body.tdidle .tdbar,body.tdidle .tdtname{opacity:0;pointer-events:none}
+body.tdidle,body.tdidle *{cursor:none!important}

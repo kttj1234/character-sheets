@@ -645,6 +645,35 @@
     var w = Math.round(cw * dpr), h = Math.round(ch * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   }
+  /* v96: table view zoom/pan. view = { z, cx, cy }: z = zoom (1 = whole map), cx/cy = centre of the shown area (map fractions). */
+  var VIEW_MAX = 6;
+  function cleanView(v) {
+    v = v && typeof v === 'object' ? v : {};
+    var z = Number(v.z); if (!isFinite(z)) z = 1; z = Math.max(1, Math.min(VIEW_MAX, Math.round(z * 1000) / 1000));
+    var cx = Number(v.cx), cy = Number(v.cy);
+    if (!isFinite(cx)) cx = 0.5; if (!isFinite(cy)) cy = 0.5;
+    var half = 0.5 / z;
+    return { z: z, cx: Math.max(half, Math.min(1 - half, cx)), cy: Math.max(half, Math.min(1 - half, cy)) };
+  }
+  function viewTransform(canvas, view) {
+    var v = cleanView(view);
+    if (v.z <= 1.0001) return '';
+    var w = canvas.clientWidth || (canvas.__csFit && canvas.__csFit.w) || 0, h = canvas.clientHeight || (canvas.__csFit && canvas.__csFit.h) || 0;
+    var tx = -(v.cx - 0.5) * v.z * w, ty = -(v.cy - 0.5) * v.z * h;
+    return 'translate(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px) scale(' + v.z + ')';
+  }
+  function applyView(canvas, view) {
+    if (!canvas) return;
+    var tr = viewTransform(canvas, view);
+    var nodes = [canvas];
+    var parent = canvas.parentNode;
+    if (parent) parent.querySelectorAll('canvas.fxoverlay[data-for="' + canvas.id + '"], canvas.pingoverlay[data-for="' + canvas.id + '"]').forEach(function (o) { nodes.push(o); });
+    nodes.forEach(function (n) {
+      if (n.style.transform !== tr) n.style.transform = tr;
+      n.style.transformOrigin = tr ? 'center center' : '';
+    });
+    if (tr) canvas.setAttribute('data-view', JSON.stringify(cleanView(view))); else canvas.removeAttribute('data-view');
+  }
   function pos(canvas, e) {
     var r = canvas.getBoundingClientRect();
     return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
@@ -804,7 +833,8 @@
   };
 
   window.CSMap = { FOG_COLS: FOG_COLS, COLORS: COLORS, validColor: validColor, inkFor: inkFor, fogRows: fogRows, newFog: newFog, isFogged: isFogged, fogBrush: fogBrush, fogRect: fogRect,
-    fogFill: fogFill, fogCount: fogCount, draw: draw, fitCanvas: fitCanvas, pos: pos, tokenAt: tokenAt, compressMap: compressMap,
+    fogFill: fogFill, cleanView: cleanView, applyView: applyView, VIEW_MAX: VIEW_MAX,
+    fogCount: fogCount, draw: draw, fitCanvas: fitCanvas, pos: pos, tokenAt: tokenAt, compressMap: compressMap,
     save: storeSave, load: storeLoad, sendImage: sendImage, ImageRx: ImageRx, getImg: getImg,
     SIZES: SIZES, normSize: normSize, footprint: footprint,
     MINI_CLASSES: MINI_CLASSES, MINI_RACES: MINI_RACES, MINI_RACE_KEYS: MINI_RACE_KEYS, MINI_FAMILIARS: MINI_FAMILIARS, MINI_META: MINI_META, classKey: classKey, raceKey: raceKey, raceLabel: raceLabel, monsterKey: monsterKey, famKey: famKey,

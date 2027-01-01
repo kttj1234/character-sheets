@@ -403,6 +403,8 @@
       hazards: hazardsFor(MM),   // v63: lingering ground hazards
       texts: textsFor(MM, false),   // v94: text boxes shown on the Table ONLY (never DM-only or hidden ones)
       statusesOn: addonMaster('statuses'),   // v63: token status icons
+      view: viewFor(MM, isViewer(p)),   // v96: zoom/pan of this screen, Table displays only, and only while Zoom table view is on
+      autoHide: settings().autoHideBar === true,   // v96: table display bar auto-hide
       ruler: addonMaster('ruler') };   // v63: distance ruler
   }
   function sendMapTo(pid) {
@@ -608,7 +610,7 @@
     if (!mapCanvas || !M || dmTab !== 'map') return;
     window.CSMap.fitCanvas(mapCanvas, mapBox, M.w, M.h);
     window.CSMap.draw(mapCanvas, { img: M.img, grid: M.grid, cols: M.cols, fog: M.fogOn ? M.fog : null, tokens: M.tokens.map(withPick), dm: true,
-      previewRect: drag && drag.kind === 'rect' ? drag : null, redraw: drawMap, minis: minisDm(M), props: propsDm(M), propSel: selectedProp,
+      previewRect: drag && drag.kind === 'rect' ? drag : (zmDrag && zmDrag.box && typeof zmDrag.box === 'object' ? zmDrag.box : null), redraw: drawMap, minis: minisDm(M), props: propsDm(M), propSel: selectedProp,
       aoe: aoeFor(M), aoePreview: drag && drag.kind === 'aoe' ? drag : null,
       pins: pinsFor(M, true),
       strokes: strokesFor(M), liveStroke: drag && drag.kind === 'draw' ? drag.stroke : null,
@@ -618,6 +620,7 @@
       textPreview: drag && drag.kind === 'textnew' ? drag : null,
       ruler: drag && drag.kind === 'ruler' ? drag : null });
     fxUpdate();
+    zmApply(mapCanvas, M, true);   // v96
   }
   /* v41: overlay add-ons. The DM's own map previews whatever is on; displays and players get what their setting allows. */
   /* v42: add-ons are per table. Master switches (Settings) gate everything. */
@@ -1315,8 +1318,169 @@
   }, true);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (trSel || trPress)) trClose(); });
 
+  /* =====================================================================
+     v96: Zoom table view (Settings > Table & DM > Zoom table view, off by default).
+     Each screen of Table 1 and Table 2 keeps its own zoom and pan in TB.view; the Table display shows the same view. */
+  function zoomOn() { return settings().zoomView === true; }
+  function viewOf(TB) {
+    var v = window.CSMap && window.CSMap.cleanView ? window.CSMap.cleanView(TB && TB.view) : { z: 1, cx: 0.5, cy: 0.5 };
+    return v;
+  }
+  function viewFor(TB, isDisplay) { return zoomOn() && isDisplay && TB ? viewOf(TB) : null; }
+  function zmApply(canvas, TB, isDisplay) {
+    if (!canvas || !window.CSMap || !window.CSMap.applyView) return;
+    window.CSMap.applyView(canvas, viewFor(TB, isDisplay));
+  }
+  var zmPts = new Map(), zmPinch = null, zmDrag = null, zmSaveT = null, zmUiT = null;
+  function zmCommit(live) {
+    if (!M) return;
+    M.view = viewOf(M);
+    drawMap();
+    clearTimeout(zmSaveT);
+    zmSaveT = setTimeout(function () { saveMap(); broadcastMap(); }, live ? 90 : 0);
+    if (!live) { clearTimeout(zmSaveT); saveMap(); broadcastMap(); }
+    zmUi();
+  }
+  function zmSet(z, cx, cy, live) {
+    if (!M || !zoomOn()) return;
+    var cur = viewOf(M);
+    M.view = window.CSMap.cleanView({ z: z == null ? cur.z : z, cx: cx == null ? cur.cx : cx, cy: cy == null ? cur.cy : cy });
+    zmCommit(live);
+  }
+  // Zoom keeping the map point under (fx, fy) (fractions of the canvas box) fixed on screen.
+  function zmZoomAt(nz, fx, fy, live) {
+    if (!M) return;
+    var v = viewOf(M);
+    nz = Math.max(1, Math.min(window.CSMap.VIEW_MAX || 6, nz));
+    var mx = v.cx + (fx - 0.5) / v.z, my = v.cy + (fy - 0.5) / v.z;
+    zmSet(nz, mx - (fx - 0.5) / nz, my - (fy - 0.5) / nz, live);
+  }
+  function zmFrac(e) {
+    var c = mapCanvas, r = c.getBoundingClientRect(), v = viewOf(M);
+    var w = c.clientWidth, h = c.clientHeight;
+    // The transformed rect's centre is the layout centre shifted by the pan translation.
+    var tx = v.z > 1.0001 ? -(v.cx - 0.5) * v.z * w : 0, ty = v.z > 1.0001 ? -(v.cy - 0.5) * v.z * h : 0;
+    var lx = r.left + r.width / 2 - tx, ly = r.top + r.height / 2 - ty;
+    return { x: (e.clientX - lx) / (w || 1) + 0.5, y: (e.clientY - ly) / (h || 1) + 0.5, w: w, h: h };
+  }
+  function zmPanBy(dxPx, dyPx, start) {
+    var v = start.v, w = mapCanvas.clientWidth, h = mapCanvas.clientHeight;
+    zmSet(v.z, start.cx - dxPx / (w * v.z), start.cy - dyPx / (h * v.z), true);
+  }
+  function zmDown(e) {
+    if (!zoomOn() || !M || !mapCanvas) return false;
+    // A new primary pointer means any earlier pointer of the same kind was released elsewhere.
+    if (e.isPrimary) { zmPts.clear(); zmPinch = null; }
+    zmPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (zmPts.size === 2) {
+      var pts = Array.from(zmPts.values());
+      var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      var mid = { clientX: (pts[0].x + pts[1].x) / 2, clientY: (pts[0].y + pts[1].y) / 2 };
+      var f = zmFrac(mid), v = viewOf(M);
+      zmPinch = { d: d, z: v.z, mx: v.cx + (f.x - 0.5) / v.z, my: v.cy + (f.y - 0.5) / v.z };
+      zmDrag = null; drag = null; lpCancel();
+      e.preventDefault();
+      return true;
+    }
+    var panGesture = mapTool === 'pan' || mapTool === 'zbox' || (e.pointerType === 'mouse' && e.button === 1) || (e.shiftKey && e.button === 0);
+    if (!panGesture || zmPts.size > 2) return false;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return false;
+    e.preventDefault();
+    try { mapCanvas.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+    var v0 = viewOf(M);
+    zmDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, v: v0, cx: v0.cx, cy: v0.cy, box: mapTool === 'zbox' && e.button !== 1 && !e.shiftKey };
+    if (mapTool === 'zbox') {
+      var p = window.CSMap.pos(mapCanvas, e);
+      zmDrag.box = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    }
+    return true;
+  }
+  function zmMove(e) {
+    if (!zoomOn()) return false;
+    if (zmPts.has(e.pointerId)) zmPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (zmPinch && zmPts.size >= 2) {
+      var pts = Array.from(zmPts.values());
+      var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (zmPinch.d > 0) {
+        var nz = Math.max(1, Math.min(window.CSMap.VIEW_MAX || 6, zmPinch.z * d / zmPinch.d));
+        var mid = { clientX: (pts[0].x + pts[1].x) / 2, clientY: (pts[0].y + pts[1].y) / 2 };
+        var f = zmFrac(mid);
+        zmSet(nz, zmPinch.mx - (f.x - 0.5) / nz, zmPinch.my - (f.y - 0.5) / nz, true);
+      }
+      e.preventDefault();
+      return true;
+    }
+    if (zmDrag && e.pointerId === zmDrag.id) {
+      e.preventDefault();
+      if (zmDrag.box && typeof zmDrag.box === 'object') {
+        var p = window.CSMap.pos(mapCanvas, e);
+        zmDrag.box.x1 = p.x; zmDrag.box.y1 = p.y;
+        drawMap();
+        return true;
+      }
+      zmPanBy(e.clientX - zmDrag.x, e.clientY - zmDrag.y, zmDrag);
+      return true;
+    }
+    return false;
+  }
+  function zmUp(e) {
+    if (e && e.pointerId != null) zmPts.delete(e.pointerId);
+    if (zmPinch) {
+      if (zmPts.size < 2) { zmPinch = null; zmCommit(false); }
+      return true;
+    }
+    if (zmDrag && (!e || e.pointerId == null || e.pointerId === zmDrag.id)) {
+      var zd = zmDrag; zmDrag = null;
+      if (zd.box && typeof zd.box === 'object') {
+        var b = zd.box, w = Math.abs(b.x1 - b.x0), h = Math.abs(b.y1 - b.y0);
+        if (w > 0.01 && h > 0.01) {
+          // box is in map fractions; fit it into the canvas
+          var nz = Math.max(1, Math.min(window.CSMap.VIEW_MAX || 6, Math.min(1 / w, 1 / h)));
+          zmSet(nz, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, false);
+        } else drawMap();
+        return true;
+      }
+      zmCommit(false);
+      return true;
+    }
+    return false;
+  }
+  function zmWheel(e) {
+    if (!zoomOn() || !M || !mapCanvas) return;
+    e.preventDefault();
+    var f = zmFrac(e), v = viewOf(M);
+    var factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0018));
+    zmZoomAt(v.z * factor, Math.max(0, Math.min(1, f.x)), Math.max(0, Math.min(1, f.y)), true);
+    clearTimeout(zmUiT); zmUiT = setTimeout(function () { saveMap(); broadcastMap(); }, 250);
+  }
+  function zmUi() {
+    var out = document.getElementById('zm-level');
+    if (out && M) out.textContent = Math.round(viewOf(M).z * 100) + '%';
+    var sl = document.getElementById('zm-slider');
+    if (sl && M && document.activeElement !== sl) sl.value = String(viewOf(M).z);
+    else if (sl && M) sl.value = String(viewOf(M).z);
+  }
+  function zoomBar() {
+    if (!zoomOn() || !M) return null;
+    var v = viewOf(M);
+    var sl = el('input', { type: 'range', id: 'zm-slider', min: '1', max: String(window.CSMap.VIEW_MAX || 6), step: '0.05', value: String(v.z), 'aria-label': 'Zoom level' });
+    sl.addEventListener('input', function () { zmSet(Number(sl.value), null, null, true); });
+    sl.addEventListener('change', function () { zmCommit(false); });
+    return el('div', { class: 'maprow zmbar', id: 'zm-bar', role: 'group', 'aria-label': 'Zoom table view' }, [
+      el('span', { class: 'maplbl', text: '\uD83D\uDD0D Zoom' }),
+      el('button', { type: 'button', class: 'btn alt small', id: 'zm-out', 'aria-label': 'Zoom out', text: '\u2212', onclick: function () { zmSet(viewOf(M).z / 1.25, null, null, false); } }),
+      sl,
+      el('button', { type: 'button', class: 'btn alt small', id: 'zm-in', 'aria-label': 'Zoom in', text: '+', onclick: function () { zmSet(viewOf(M).z * 1.25, null, null, false); } }),
+      el('output', { id: 'zm-level', for: 'zm-slider', text: Math.round(v.z * 100) + '%' }),
+      toolBtn('pan', '\u270B Pan'),
+      toolBtn('zbox', '\u2b1a Box zoom'),
+      el('button', { type: 'button', class: 'btn alt small', id: 'zm-reset', text: 'Reset / Fit whole map', onclick: function () { zmSet(1, 0.5, 0.5, false); } }),
+      el('span', { class: 'phint zmhint', text: 'The Table shows this same view of this screen. Pan: choose Pan and drag, or Shift+drag / middle-drag with Move tokens. Wheel zooms on a computer; pinch zooms on a touch screen.' })
+    ]);
+  }
   function onDown(e) {
     if (!M) return;
+    if (zmDown(e)) return;   // v96
     e.preventDefault();
     var p = window.CSMap.pos(mapCanvas, e);
     trPending = null;
@@ -1380,6 +1544,7 @@
     }
   }
   function onMove(e) {
+    if (zmMove(e)) return;   // v96
     if (trPress && trMove(e)) return;
     if (drag && (drag.kind === 'textnew' || drag.kind === 'textmove' || drag.kind === 'textresize')) { e.preventDefault(); tbMove(window.CSMap.pos(mapCanvas, e)); return; }   // v94
     lpMove(e);
@@ -1412,6 +1577,7 @@
     } else { window.CSMap.fogBrush(M.fog, p.x, p.y, brushSize, drag.val); drawMap(); }
   }
   function onUp(e) {
+    if (zmUp(e)) return;   // v96
     if (trPress) {
       if (trUp(e)) return;
       if (trPending) {
@@ -2392,6 +2558,8 @@
     box.replaceChildren.apply(box, [el('div', { class: 'maprow' }, [toolBtn('move', 'Move tokens')].concat(extraTools))].concat(rulerInfo, fogTools));
     if (pingDm(M) && !document.getElementById('map-ping-hint')) box.append(el('p', { class: 'phint', id: 'map-ping-hint', text: 'Ping: choose \u201c\u25ce Ping\u201d and tap the map, or Shift+click / press and hold an empty spot. Everyone on this table sees a pulsing ring.' }));
     if (!pingDm(M)) { var ph = document.getElementById('map-ping-hint'); if (ph) ph.remove(); }
+    if ((mapTool === 'pan' || mapTool === 'zbox') && !zoomOn()) mapTool = 'move';   // v96
+    var zs = document.getElementById('zm-slot'); if (zs) { var zb = zoomBar(); zs.replaceChildren.apply(zs, zb ? [zb] : []); }   // v96
     renderFogInfo();
   }
   function renderFogInfo() {
@@ -2902,6 +3070,7 @@
     mapBox = el('div', { class: 'mapbox', id: 'map-box' }, [mapCanvas]);
     mapCanvas.addEventListener('pointerdown', onDown); mapCanvas.addEventListener('pointermove', onMove);
     mapCanvas.addEventListener('pointerup', onUp); mapCanvas.addEventListener('pointercancel', onUp);
+    mapCanvas.addEventListener('wheel', zmWheel, { passive: false });   // v96
     noSelectMap(mapCanvas);   // v53
     box.replaceChildren.apply(box, [tableSwitcher()].concat([
       el('div', { class: 'pcard mapcard' }, [
@@ -2918,7 +3087,8 @@
           (function () { var i = el('input', { type: 'number', id: 'map-cols', min: '4', max: '60', value: String(M.cols), class: 'mapcols' }); i.addEventListener('change', function () { M.cols = Math.max(4, Math.min(60, Math.round(Number(i.value) || 20))); i.value = String(M.cols); saveMap(); drawMap(); broadcastMap(); }); return i; })(),
           chk('map-fog', 'Fog of war', M.fogOn, function (v) { setFog(v); }),
           chk('map-allow', 'Players can move their own token', M.allowMove, function (v) { M.allowMove = v; saveMap(); broadcastMap(); })]),
-        el('div', { id: 'map-tools', class: 'maptools' })
+        el('div', { id: 'map-tools', class: 'maptools' }),
+        el('div', { id: 'zm-slot' })
       ]),
       el('div', { class: 'pcard' }, [
         el('div', { class: 'helphd' }, [el('h2', { text: 'Tokens' }), el('a', { class: 'helpq', id: 'help-tokens', href: 'help.html#map-tokens', 'aria-label': 'Help: Map & tokens', title: 'Help', text: '?' })]),
@@ -3386,6 +3556,7 @@
       d.strokes = window.CSAddons ? window.CSAddons.cleanStrokes(s && s.strokes) : [];   // v63
       d.hazards = window.CSAddons ? window.CSAddons.cleanHazards(s && s.hazards) : [];   // v63
       d.texts = window.CSAddons && window.CSAddons.cleanTexts ? window.CSAddons.cleanTexts(s && s.texts) : [];   // v94
+      if (s && s.view && window.CSMap && window.CSMap.cleanView) { var zv = window.CSMap.cleanView(s.view); if (zv.z > 1) d.view = zv; }   // v96
       b.tables.push(d);
     }
     if (multi) {
@@ -3658,6 +3829,7 @@
     window.CSMap.draw(ldCanvas, { img: MM.img, grid: MM.grid, cols: MM.cols, fog: MM.fogOn ? MM.fog : null, tokens: toks, dm: false, redraw: drawLocalDisplay, minis: minisFor(MM, true), props: propsFor(MM, true),
       aoe: pubAoe, pins: pubPins, strokes: pubStr, hazards: pubHaz, statusesOn: addonMaster('statuses'), texts: pubTxt });
     if (window.CSFx) window.CSFx.attach(ldCanvas, fxFor('display', MM));
+    zmApply(ldCanvas, MM, true);   // v96
     var n = document.getElementById('ld-table'); if (n) n.textContent = fullName(ldIdx);
   }
   window.addEventListener('resize', function () { drawLocalDisplay(); });
@@ -3817,6 +3989,7 @@
     d.ping = cleanPing(s.ping);   // v51 (weather lives in fx, cleaned by CSFx.clean)
     d.props = window.CSMap.cleanProps ? window.CSMap.cleanProps(s.props) : [];   // v52
     if (window.CSAddons && window.CSAddons.cleanTexts && Array.isArray(s.texts)) d.texts = window.CSAddons.cleanTexts(s.texts);   // v94
+    if (s.view && window.CSMap && window.CSMap.cleanView) { var zv2 = window.CSMap.cleanView(s.view); if (zv2.z > 1) d.view = zv2; }   // v96
     return d;
   }
   function idx4(v) { v = Number(v); return v >= 0 && v < 4 && v === Math.floor(v) ? v : null; }
@@ -4260,7 +4433,14 @@
   document.addEventListener('click', function (e) { if (boardSuppressClick && e.target.closest && e.target.closest('.dm-dragsrc')) { e.stopPropagation(); e.preventDefault(); } }, true);
   document.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.dm-dragsrc') && document.body.classList.contains('dmboardon')) e.preventDefault(); });
   if (boardMQ) { var boardMQfn = function () { boardSync(); drawMapSafe(); }; try { boardMQ.addEventListener('change', boardMQfn); } catch (e) { boardMQ.addListener(boardMQfn); } }
-  window.addEventListener('storage', function (e) { if (e.key === 'cs-settings' || e.key === BOARD_KEY) { boardSync(); drawMapSafe(); } });
+  window.addEventListener('storage', function (e) { if (e.key === 'cs-settings' || e.key === BOARD_KEY) { boardSync(); drawMapSafe(); if (e.key === 'cs-settings') {
+      var before = {}, after = {};
+      try { before = JSON.parse(e.oldValue || '{}') || {}; after = JSON.parse(e.newValue || '{}') || {}; } catch (x) { /* ignore */ }
+      if ((before.zoomView === true) !== (after.zoomView === true) || (before.autoHideBar === true) !== (after.autoHideBar === true)) {
+        try { renderMapTools(); } catch (x) { /* ignore */ }
+        broadcastMap();
+      }
+    } } });   // v96: settings changed in another tab reach the Table
 
   /* v80: control hooks for the AI Dungeon Master panel (ai-dm.js). Only used when dm.html?aidm=1 and the AI DM switch is on. */
   var CSDM_API = {

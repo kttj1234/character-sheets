@@ -74,6 +74,7 @@
       o.style.width = w + 'px'; o.style.height = h + 'px';
     }
     o.style.left = c.offsetLeft + 'px'; o.style.top = c.offsetTop + 'px';
+    if (c.hasAttribute('data-view') || o.hasAttribute('data-zoomed')) zoomOverlay(c, o);
     o.hidden = !!c.hidden;
     return !c.hidden;
   };
@@ -753,8 +754,14 @@
       o.style.width = w + 'px'; o.style.height = h + 'px';
     }
     o.style.left = c.offsetLeft + 'px'; o.style.top = c.offsetTop + 'px';
+    if (o.style.transform !== (c.hasAttribute('data-view') ? c.style.transform : '') && (c.hasAttribute('data-view') || o.hasAttribute('data-zoomed'))) zoomOverlay(c, o);
     o.hidden = !!c.hidden;
     return !c.hidden;
+  }
+  function zoomOverlay(c, o) {   // v96: overlays created after zooming follow the map
+    var tr = c.hasAttribute('data-view') ? c.style.transform : '';
+    o.style.transform = tr; o.style.transformOrigin = tr ? 'center center' : '';
+    if (tr) o.setAttribute('data-zoomed', '1'); else o.removeAttribute('data-zoomed');
   }
   function pingFrame() {
     praf = 0;
