@@ -1211,3 +1211,23 @@ body.aidmplayer{padding-bottom:190px}
 #td-bar.tdautohide,#td-bar.tdautohide ~ .tdstage .tdtname{transition:opacity .35s}
 body.tdidle .tdbar,body.tdidle .tdtname{opacity:0;pointer-events:none}
 body.tdidle,body.tdidle *{cursor:none!important}
+
+/* v97: centered Stats and Statuses windows in DM tools */
+@media screen {
+.modal.dm-token-modal{position:fixed;inset:0;z-index:125;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.5);overflow:hidden;overscroll-behavior:contain}
+.modal.dm-token-modal .mbox.dm-token-modal-box{position:relative;inset:auto;margin:0;width:100%;max-width:520px;max-height:min(90vh,100%);max-height:min(90dvh,100%);box-sizing:border-box;background:var(--bg);color:var(--ink);opacity:1;border:1px solid var(--line);border-radius:18px;padding:0 18px 18px;gap:10px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;transform:none}
+.dm-token-modal-box>*{flex-shrink:0}
+.dm-token-modal-hd{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 -18px;padding:14px 18px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.dm-token-modal-hd h2{margin:0;min-width:0;font-size:21px;line-height:1.25;overflow-wrap:anywhere}
+.dm-token-modal-x{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:26px;line-height:1;cursor:pointer}
+.dm-token-modal-box .dmmonmeta,.dm-token-modal-box .dmmonstats,.dm-token-modal-box .dmmontraits{margin-bottom:0}
+.dm-token-modal-box .dmmontraits{white-space:pre-wrap;overflow-wrap:anywhere}
+.dm-token-modal-box .tokstgrid{margin:0}
+.dm-token-modal-box .tokpoprow{margin:0}
+.dm-token-modal-box .tokstopt{min-width:0;white-space:normal;overflow-wrap:anywhere}
+@media (max-width:600px){
+ .modal.dm-token-modal{padding:5vh 10px}
+ .modal.dm-token-modal .mbox.dm-token-modal-box{max-width:none;padding:0 14px 14px}
+ .dm-token-modal-hd{margin:0 -14px;padding:12px 14px 10px}
+}
+}

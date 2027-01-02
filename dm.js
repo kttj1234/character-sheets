@@ -1981,8 +1981,55 @@
   function monsterStat(name, ruleset) {
     return window.MONSTERS_2024 ? window.MONSTERS_2024.get(name, ruleset || '2014') : null;
   }
+  /* v97: shared centered modal for DM monster/NPC Stats and Statuses. */
+  function dmTokenModal(o) {
+    var previous = o.returnFocus || document.activeElement;
+    var returnSelector = o.selector || '';
+    var downTarget = null;
+    var dlg;
+    function close() {
+      if (!dlg || !dlg.isConnected) return;
+      dlg.remove();
+      var target = previous && previous.isConnected ? previous : null;
+      if (!target && returnSelector) target = document.querySelector(returnSelector);
+      if (target && target.focus) { try { target.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+    }
+    var x = el('button', { type: 'button', class: 'dm-token-modal-x' + (o.status ? ' tokpopx' : ''), 'aria-label': o.closeLabel || 'Close', title: 'Close', text: '\u00d7', onclick: close });
+    var head = el('div', { class: 'dm-token-modal-hd' + (o.status ? ' tokpophd' : '') }, [el('h2', { text: o.title }), x]);
+    var boxProps = { class: 'mbox dm-token-modal-box' + (o.status ? ' tokstatuspop tokstatuscentered' : '') };
+    if (o.status) { boxProps.id = 'tok-status-pop'; boxProps['data-token'] = o.token; }
+    var box = el('div', boxProps, [head].concat(o.body));
+    dlg = el('div', { class: 'modal dm-token-modal', id: o.id, role: 'dialog', 'aria-modal': 'true', 'aria-label': o.label }, [box]);
+    dlg._dmClose = close;
+    dlg.addEventListener('pointerdown', function (e) { downTarget = e.target; });
+    dlg.addEventListener('click', function (e) {
+      if (e.target === dlg && (!downTarget || downTarget === dlg)) close();
+      downTarget = null;
+    });
+    document.body.append(dlg);
+    x.focus({ preventScroll: true });
+    return dlg;
+  }
+  function cssTokenId(id) { return window.CSS && CSS.escape ? CSS.escape(String(id)) : String(id); }
+  document.addEventListener('keydown', function (e) {
+    var open = document.querySelectorAll('.dm-token-modal');
+    if (!open.length) return;
+    var dlg = open[open.length - 1];
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      dlg._dmClose();
+    } else if (e.key === 'Tab') {
+      var items = Array.prototype.filter.call(dlg.querySelectorAll('button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href], [tabindex="0"]'), function (n) { return n.offsetParent !== null; });
+      if (!items.length) return;
+      var first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !dlg.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !dlg.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    }
+  }, true);
+
   function openMonsterStats(t) {
     closeDmDlg('dm-monster-stats');
+    var origin = document.activeElement, focusedSwap = false;
     var rs = t.ruleset === '2024' ? '2024' : '2014';
     function draw(curRs) {
       closeDmDlg('dm-monster-stats');
@@ -2006,20 +2053,21 @@
         body.push(el('p', { class: 'phint', text: 'Custom monster (' + (t.size || 'Medium') + ', ' + curRs + ' rules). No bundled stat block.' }));
       }
       var altRs = curRs === '2024' ? '2014' : '2024';
-      var dlg = el('div', { class: 'dmoverlay', id: 'dm-monster-stats', role: 'dialog', 'aria-modal': 'true', 'aria-label': t.name + ' stats' }, [
-        el('div', { class: 'dmbox' }, [
-          el('div', { class: 'dmhd' }, [el('h2', { text: t.name }), el('button', { type: 'button', class: 'btn alt small', text: 'Close', onclick: function () { closeDmDlg('dm-monster-stats'); } })])
-        ].concat(body, [
+      var swapping = focusedSwap;
+      var dlg = dmTokenModal({
+        id: 'dm-monster-stats', title: t.name, label: t.name + ' stats', closeLabel: 'Close stats',
+        returnFocus: origin, selector: '[data-monster-stats="' + cssTokenId(t.id) + '"]',
+        body: body.concat([
           el('div', { class: 'dmmonfoot' }, [
             el('button', { type: 'button', class: 'btn alt small', id: 'dm-mon-swap-rs', text: 'Use ' + altRs + ' stats', onclick: function () {
               t.ruleset = altRs;
+              focusedSwap = true;
               saveMap(); renderTokenList(); draw(altRs);
             } })
           ])
-        ]))
-      ]);
-      dlg.addEventListener('click', function (e) { if (e.target === dlg) closeDmDlg('dm-monster-stats'); });
-      document.body.append(dlg);
+        ])
+      });
+      if (swapping) { var sw = dlg.querySelector('#dm-mon-swap-rs'); if (sw) sw.focus({ preventScroll: true }); }
     }
     draw(rs);
   }
@@ -2626,7 +2674,11 @@
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeColorPop(); });
   function withPick(t) { var c = {}, pk = tokenPick(t); Object.keys(t).forEach(function (k) { c[k] = t[k]; }); if (pk) c.pick = pk; else delete c.pick; return c; }
-  function closeStatusPop() { var p = document.getElementById('tok-status-pop'); if (p) p.remove(); }
+  function closeStatusPop() {
+    var d = document.getElementById('tok-status-modal');
+    if (d && d._dmClose) { d._dmClose(); return; }
+    var p = document.getElementById('tok-status-pop'); if (p) p.remove();
+  }
   function openStatusPop(t, anchor) {
     var was = document.getElementById('tok-status-pop');
     var same = was && was.getAttribute('data-token') === t.id;
@@ -2647,16 +2699,14 @@
           saveMap(); drawMap(); broadcastMap(); renderTokenList();
         } });
     });
-    var pop = el('div', { class: 'tokpop tokstatuspop', id: 'tok-status-pop', role: 'dialog', 'aria-label': 'Statuses for ' + t.name, 'data-token': t.id }, [
-      el('div', { class: 'tokpophd' }, [el('span', { text: 'Statuses: ' + t.name }),
-        el('button', { type: 'button', class: 'tokpopx', 'aria-label': 'Close statuses', text: '×', onclick: closeStatusPop })]),
-      el('div', { class: 'tokstgrid' }, btns),
-      el('div', { class: 'tokpoprow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'tok-status-clear', text: 'Clear all', onclick: function () { delete t.statuses; closeStatusPop(); saveMap(); drawMap(); broadcastMap(); renderTokenList(); } })])]);
-    document.body.append(pop);
-    var a = anchor.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
-    var left = Math.max(6, Math.min(window.innerWidth - pw - 6, a.left));
-    var top = a.bottom + 6 + ph > window.innerHeight && a.top - ph - 6 > 0 ? a.top - ph - 6 : a.bottom + 6;
-    pop.style.left = Math.round(left + window.scrollX) + 'px'; pop.style.top = Math.round(top + window.scrollY) + 'px';
+    dmTokenModal({
+      id: 'tok-status-modal', status: true, token: t.id, title: 'Statuses: ' + t.name,
+      label: 'Statuses for ' + t.name, closeLabel: 'Close statuses', returnFocus: anchor,
+      selector: '[data-token-statuses="' + cssTokenId(t.id) + '"]',
+      body: [
+        el('div', { class: 'tokstgrid' }, btns),
+        el('div', { class: 'tokpoprow' }, [el('button', { type: 'button', class: 'btn alt small', id: 'tok-status-clear', text: 'Clear all', onclick: function () { delete t.statuses; closeStatusPop(); saveMap(); drawMap(); broadcastMap(); renderTokenList(); } })])]
+    });
   }
   document.addEventListener('click', function (e) {
     var p = document.getElementById('tok-status-pop');
@@ -3912,7 +3962,7 @@
     dlg.addEventListener('click', function (e) { if (e.target === dlg) closeDmDlg('dm-backup-dlg'); });
     document.body.append(dlg);
   }
-  function closeDmDlg(id) { var d = document.getElementById(id); if (d) d.remove(); }
+  function closeDmDlg(id) { var d = document.getElementById(id); if (d) { if (d._dmClose) d._dmClose(); else d.remove(); } }
   function doTableBackup(withSheets) {
     dmLib().then(function () {
       clearTimeout(saveT);
